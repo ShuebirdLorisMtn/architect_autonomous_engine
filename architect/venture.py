@@ -170,6 +170,16 @@ class VentureRepository:
               fetched_at TEXT NOT NULL, status TEXT NOT NULL, result_json TEXT NOT NULL,
               FOREIGN KEY(opportunity_id) REFERENCES opportunities(id),
               FOREIGN KEY(evidence_id) REFERENCES opportunity_evidence(id));
+            CREATE TRIGGER IF NOT EXISTS prevent_source_fetch_update
+            BEFORE UPDATE ON source_fetches
+            BEGIN
+              SELECT RAISE(ABORT, 'Source fetch records are immutable');
+            END;
+            CREATE TRIGGER IF NOT EXISTS prevent_source_fetch_delete
+            BEFORE DELETE ON source_fetches
+            BEGIN
+              SELECT RAISE(ABORT, 'Source fetch records are immutable');
+            END;
             CREATE TABLE IF NOT EXISTS venture_assessments(
               id TEXT PRIMARY KEY, opportunity_id TEXT NOT NULL, assessment_json TEXT NOT NULL,
               created_at TEXT NOT NULL,
