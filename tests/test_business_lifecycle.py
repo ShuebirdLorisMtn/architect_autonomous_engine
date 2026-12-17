@@ -73,6 +73,25 @@ class BusinessContinuityTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.repo.update_reinvestment_rate("business-1", 1.1)
 
+    def test_allocation_blocks_distribution_when_obligations_exceed_profit(self):
+        result = calculate_profit_allocation(
+            net_profit=1000, taxes_due=800, debt_obligations=500,
+            working_capital_need=0, maintenance_and_capex=0,
+            reserve_contribution=0, reinvestment_rate=0.25,
+        )
+        self.assertTrue(result["allocation_blocked"])
+        self.assertEqual(result["obligation_shortfall"], 300)
+        self.assertEqual(result["creator_distribution"], 0)
+        self.assertEqual(result["business_reinvestment"], 0)
+
+    def test_allocation_rejects_non_finite_inputs(self):
+        with self.assertRaises(ValueError):
+            calculate_profit_allocation(
+                net_profit=float("nan"), taxes_due=0, debt_obligations=0,
+                working_capital_need=0, maintenance_and_capex=0,
+                reserve_contribution=0, reinvestment_rate=0.5,
+            )
+
     def test_allocation_does_not_invent_profit(self):
         with self.assertRaises(ValueError):
             calculate_profit_allocation(
