@@ -266,7 +266,7 @@ class AgencyManager:
             "instruction": (
                 "Use only the supplied evidence and accepted dependency handoffs. "
                 "Do not imply that a URL was opened or independently verified unless it was. "
-                "A source fetch record establishes only page reachability and returned metadata, not "
+                "A source fetch record establishes only endpoint reachability and returned content or metadata, not "
                 "the truth of the source claim, demand, market size, supplier capability, or economics. "
                 "Mark missing information unknown. Do not fabricate research, citations, quotes, "
                 "customers, supplier data, market size, prices, or financial results."
@@ -293,7 +293,7 @@ class AgencyManager:
                 + "\n".join(
                     "- " + item["source_name"] + " — " + item["source_url"]
                     + " (" + item["evidence_type"] + ", confidence " + str(item["confidence"]) + ")"
-                    + ("\n  Latest page check: " + item["source_fetch_checks"][0]["status"]
+                    + ("\n  Latest source check: " + item["source_fetch_checks"][0]["status"]
                        + "; title: " + (item["source_fetch_checks"][0].get("page_title") or "not extracted")
                        + "; fetched: " + item["source_fetch_checks"][0]["fetched_at"]
                        if item["source_fetch_checks"] else "")
@@ -487,13 +487,65 @@ class AgencyManager:
                 domain = str(fetched.get("domain") or "").lower().removeprefix("www.")
                 if (
                     fetched.get("status") not in (
-                        "reachable_metadata_only", "reachable_unsupported_content_type"
+                        "reachable_metadata_only", "reachable_unsupported_content_type",
+                        "reachable_api_data",
                     )
                     or not domain
                     or fetched.get("source_tier_candidate") == "aggregator_or_syndication_candidate"
                 ):
                     continue
                 reachable_by_domain.setdefault(domain, (source, fetched))
+
+            if awards and procurement_adapter.last_response:
+                procurement_response = procurement_adapter.last_response
+                award_lines = [
+                    str(item.get("awarding_agency") or "Unknown agency") + " | "
+                    + str(item.get("recipient_name") or "Unknown recipient") + " | "
+                    + str(item.get("award_amount") or "Amount unavailable") + " | "
+                    + str(item.get("description") or "Description unavailable")[:180]
+                    for item in awards[:4]
+                ]
+                procurement_claim = (
+                    "The USAspending.gov public API returned "
+                    + str(len(awards)) + " matching federal contract-award records for query '"
+                    + topic + "' in the requested time window. This is federal procurement activity, "
+                    "not proof of private-market demand, profitability, or a viable business. "
+                    + "Examples: " + " || ".join(award_lines)
+                )
+                procurement_source = {
+                    "topic": "Federal procurement records matching " + topic,
+                    "source": procurement_adapter.endpoint,
+                    "source_name": "USAspending.gov public contract-award API",
+                    "published_at": procurement_response["fetched_at"],
+                    "signal_type": "government_procurement_data",
+                    "query": topic,
+                    "claim": procurement_claim,
+                    "award_records": awards,
+                }
+                procurement_fetch = {
+                    "requested_url": procurement_adapter.endpoint,
+                    "final_url": procurement_adapter.endpoint,
+                    "domain": "api.usaspending.gov",
+                    "fetched_at": procurement_response["fetched_at"],
+                    "http_status": 200,
+                    "content_type": "application/json",
+                    "content_sha256": procurement_response["response_sha256"],
+                    "status": "reachable_api_data",
+                    "source_tier_candidate": "government_api",
+                    "page_title": "USAspending.gov federal contract award search",
+                    "page_description": (
+                        str(len(awards)) + " matching federal contract-award records for " + topic
+                    ),
+                    "canonical_url": procurement_adapter.endpoint,
+                    "excerpt": procurement_claim[:1200],
+                    "error": None,
+                }
+                self.venture.record_signal_investigation_source(
+                    signal_id, procurement_source, procurement_fetch
+                )
+                reachable_by_domain.setdefault(
+                    "api.usaspending.gov", (procurement_source, procurement_fetch)
+                )
 
             if len(reachable_by_domain) < 3:
                 result = {
@@ -535,20 +587,31 @@ class AgencyManager:
             current = self.venture.get_opportunity(opportunity["id"])
             existing_urls = {item["source_url"] for item in current["evidence"]}
             added_evidence = 0
-            selected_sources = list(reachable_by_domain.values())[:5]
+            selected_sources = list(reachable_by_domain.values())[:6]
             for source, fetched in selected_sources:
                 source_url = source["source"]
-                if source_url in existing_urls:
+                is_public_data = source.get("signal_type") == "government_procurement_data"
+                if source_url in existing_urls and not is_public_data:
                     continue
+                if is_public_data:
+                    evidence_claim = source["claim"]
+                    evidence_type = "public_data"
+                    confidence = 0.8
+                else:
+                    evidence_claim = (
+                        "Secondary-source headline: " + source["topic"] +
+                        ". This is a reported claim for research, not direct buyer evidence or proof of demand."
+                    )
+                    evidence_type = "hypothesis"
+                    confidence = 0.2
                 evidence_id = self.venture.add_evidence(
                     opportunity["id"],
                     source.get("source_name") or "Unknown publisher",
                     source_url,
                     source.get("published_at") or source.get("observed_at") or _now(),
-                    "Secondary-source headline: " + source["topic"] +
-                    ". This is a reported claim for research, not direct buyer evidence or proof of demand.",
-                    "hypothesis",
-                    0.2,
+                    evidence_claim,
+                    evidence_type,
+                    confidence,
                 )
                 self.venture.record_source_fetch_result(
                     opportunity["id"], evidence_id, fetched
@@ -568,6 +631,7 @@ class AgencyManager:
                 "customer_validation": "not_performed",
                 "supplier_validation": "not_performed",
                 "direct_buyer_evidence": "not_obtained",
+                "federal_procurement_awards_found": len(awards),
                 "reachable_source_domains": sorted(reachable_by_domain),
                 "source_tier_candidate_counts": source_tier_counts,
                 "evidence_records_added": added_evidence,
