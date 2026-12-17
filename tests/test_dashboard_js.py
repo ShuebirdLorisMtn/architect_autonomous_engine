@@ -16,7 +16,9 @@ class DashboardJavaScriptTests(unittest.TestCase):
         self.assertIn('data-tab="businesses"', html)
         self.assertIn('id="tab-businesses"', html)
         self.assertIn("verifyEvidenceSource", html)
+        self.assertIn("showEvidenceFetchHistory", html)
         self.assertIn("/verify", html)
+        self.assertIn("/fetches", html)
 
     def test_inline_dashboard_script_parses(self):
         root = Path(__file__).resolve().parents[1]
