@@ -24,6 +24,8 @@ class DashboardJavaScriptTests(unittest.TestCase):
         self.assertIn("/sources", html)
         self.assertIn("/events", html)
         self.assertIn('id="signalInvestigations"', html)
+        self.assertIn("Hypothesis only", html)
+        self.assertIn("not qualified opportunities or businesses", html)
         self.assertIn("/verify", html)
         self.assertIn("/fetches", html)
 
