@@ -272,7 +272,7 @@ class ArchitectPlatformTests(unittest.TestCase):
             second["id"], "work-package://" + second["id"]
         )
         self.manager.model = ReviewModel('{"decision":"accept","criteria":[]}')
-        rejected = self.manager.execute_work_package_review(second["id"])
+        rejected = self.manager.execute_next_ready_work_package()
         self.assertEqual(rejected["status"], "revision_required")
         self.assertIn("omitted or duplicated", rejected["review_notes"])
 
