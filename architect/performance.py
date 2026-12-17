@@ -1,0 +1,212 @@
+"""Evidence-based agent performance, recognition and advancement.
+
+Performance recognition is deliberately separate from permissions. Nothing in this
+module grants spending, publishing, contracting, deployment or other action authority.
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+WEIGHTS = {
+    "accuracy": 0.25,
+    "work_quality": 0.25,
+    "real_world_results": 0.20,
+    "initiative": 0.15,
+    "teamwork": 0.10,
+    "resource_discipline": 0.05,
+}
+REQUIRED_SCORES = set(WEIGHTS) - {"real_world_results"}
+RECOGNITION_CATEGORIES = {
+    "truthfulness", "quality", "impact", "initiative", "collaboration",
+    "efficiency", "risk_prevention",
+}
+LEVELS = ("Apprentice", "Proven Specialist", "Senior Specialist", "Department Leader")
+
+
+def _now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _required(value, label):
+    value = str(value or "").strip()
+    if not value:
+        raise ValueError(f"{label} is required")
+    return value
+
+
+def _score(value, label):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 5:
+        raise ValueError(f"{label} must be a number from 0 to 5")
+    return float(value)
+
+
+def calculate_score(scores):
+    if not isinstance(scores, dict):
+        raise ValueError("scores must be an object")
+    missing = REQUIRED_SCORES - set(scores)
+    if missing:
+        raise ValueError("Missing required score dimensions: " + ", ".join(sorted(missing)))
+    unknown = set(scores) - set(WEIGHTS)
+    if unknown:
+        raise ValueError("Unknown score dimensions: " + ", ".join(sorted(unknown)))
+    checked = {key: _score(value, key) for key, value in scores.items()}
+    active_weight = sum(WEIGHTS[key] for key in checked)
+    total = sum(checked[key] * WEIGHTS[key] for key in checked) / active_weight
+    return round(total, 3), checked
+
+
+class AgentPerformanceRepository:
+    """Persistent scorecards and recognition; no automatic permission changes."""
+
+    def __init__(self, path):
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self.db() as conn:
+            conn.executescript("""
+            CREATE TABLE IF NOT EXISTS agent_evaluations(
+              id TEXT PRIMARY KEY, agent TEXT NOT NULL, reviewer TEXT NOT NULL,
+              period TEXT NOT NULL, evidence_ref TEXT NOT NULL, notes TEXT NOT NULL,
+              scores_json TEXT NOT NULL, total_score REAL NOT NULL,
+              outcome_verified INTEGER NOT NULL, integrity_flag INTEGER NOT NULL,
+              created_at TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS agent_recognitions(
+              id TEXT PRIMARY KEY, agent TEXT NOT NULL, category TEXT NOT NULL,
+              description TEXT NOT NULL, evidence_ref TEXT NOT NULL,
+              awarded_by TEXT NOT NULL, created_at TEXT NOT NULL);
+            """)
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_agent_eval ON agent_evaluations(agent,created_at)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_agent_recognition ON agent_recognitions(agent,created_at)")
+
+    def db(self):
+        conn = sqlite3.connect(self.path, timeout=30)
+        conn.row_factory = sqlite3.Row
+        return _Connection(conn)
+
+    def record_evaluation(self, agent, reviewer, period, evidence_ref, notes, scores,
+                          outcome_verified=False, integrity_flag=False):
+        agent = _required(agent, "agent")
+        reviewer = _required(reviewer, "reviewer")
+        if reviewer.casefold() == agent.casefold():
+            raise ValueError("An agent cannot review its own performance")
+        period = _required(period, "period")
+        evidence_ref = _required(evidence_ref, "evidence_ref")
+        notes = _required(notes, "notes")
+        if not isinstance(outcome_verified, bool) or not isinstance(integrity_flag, bool):
+            raise ValueError("outcome_verified and integrity_flag must be booleans")
+        if outcome_verified and "real_world_results" not in (scores or {}):
+            raise ValueError("Verified outcomes require a real_world_results score")
+        total, checked = calculate_score(scores)
+        evaluation_id = str(uuid.uuid4())
+        with self.db() as conn:
+            conn.execute(
+                "INSERT INTO agent_evaluations VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                (evaluation_id, agent, reviewer, period, evidence_ref, notes,
+                 json.dumps(checked, sort_keys=True), total, int(outcome_verified),
+                 int(integrity_flag), _now()),
+            )
+        return self.evaluation(evaluation_id)
+
+    def evaluation(self, evaluation_id):
+        with self.db() as conn:
+            row = conn.execute("SELECT * FROM agent_evaluations WHERE id=?", (evaluation_id,)).fetchone()
+        if not row:
+            return None
+        item = dict(row)
+        item["scores"] = json.loads(item.pop("scores_json"))
+        item["outcome_verified"] = bool(item["outcome_verified"])
+        item["integrity_flag"] = bool(item["integrity_flag"])
+        return item
+
+    def evaluations(self, agent=None, limit=500):
+        with self.db() as conn:
+            if agent:
+                rows = conn.execute(
+                    "SELECT id FROM agent_evaluations WHERE agent=? ORDER BY created_at DESC LIMIT ?",
+                    (agent, int(limit)))
+            else:
+                rows = conn.execute(
+                    "SELECT id FROM agent_evaluations ORDER BY created_at DESC LIMIT ?", (int(limit),))
+            ids = [row["id"] for row in rows]
+        return [self.evaluation(item) for item in ids]
+
+    def record_recognition(self, agent, category, description, evidence_ref, awarded_by):
+        agent = _required(agent, "agent")
+        if category not in RECOGNITION_CATEGORIES:
+            raise ValueError("Unknown recognition category")
+        description = _required(description, "description")
+        evidence_ref = _required(evidence_ref, "evidence_ref")
+        awarded_by = _required(awarded_by, "awarded_by")
+        rid = str(uuid.uuid4())
+        with self.db() as conn:
+            conn.execute("INSERT INTO agent_recognitions VALUES(?,?,?,?,?,?,?)",
+                         (rid, agent, category, description, evidence_ref, awarded_by, _now()))
+        return rid
+
+    def profile(self, agent):
+        agent = _required(agent, "agent")
+        evaluations = self.evaluations(agent)
+        recognitions = self.recognitions(agent)
+        recent = evaluations[:10]
+        averages = {}
+        for dimension in WEIGHTS:
+            values = [row["scores"][dimension] for row in recent if dimension in row["scores"]]
+            if values:
+                averages[dimension] = round(sum(values) / len(values), 2)
+        average = round(sum(row["total_score"] for row in recent) / len(recent), 2) if recent else None
+        integrity_issues = sum(1 for row in evaluations if row["integrity_flag"])
+        verified_outcomes = sum(1 for row in evaluations if row["outcome_verified"])
+        level = "Apprentice"
+        if (len(evaluations) >= 5 and verified_outcomes >= 2 and average is not None
+                and average >= 3.8 and integrity_issues == 0):
+            level = "Proven Specialist"
+        if (len(evaluations) >= 10 and verified_outcomes >= 5 and average is not None
+                and average >= 4.2 and integrity_issues == 0):
+            level = "Senior Specialist"
+        if (len(evaluations) >= 20 and verified_outcomes >= 10 and average is not None
+                and average >= 4.5 and integrity_issues == 0):
+            level = "Department Leader"
+        strengths = [key for key, value in averages.items() if value >= 4.2]
+        development = [key for key, value in averages.items() if value < 3.0]
+        return {
+            "agent": agent, "level": level, "evaluation_count": len(evaluations),
+            "recent_average": average, "dimension_averages": averages,
+            "strengths": strengths, "development_areas": development,
+            "verified_outcomes": verified_outcomes, "integrity_flags": integrity_issues,
+            "recognition_count": len(recognitions),
+            "autonomy_permissions_changed": False,
+            "permissions_note": "Recognition and advancement never grant action permissions or bypass owner approval.",
+        }
+
+    def profiles(self):
+        names = sorted({row["agent"] for row in self.evaluations()})
+        return [self.profile(name) for name in names]
+
+    def recognitions(self, agent=None, limit=500):
+        with self.db() as conn:
+            if agent:
+                rows = conn.execute(
+                    "SELECT * FROM agent_recognitions WHERE agent=? ORDER BY created_at DESC LIMIT ?",
+                    (agent, int(limit)))
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM agent_recognitions ORDER BY created_at DESC LIMIT ?", (int(limit),))
+            return [dict(row) for row in rows]
+
+
+class _Connection:
+    def __init__(self, conn):
+        self.conn = conn
+
+    def __enter__(self):
+        return self.conn
+
+    def __exit__(self, kind, value, traceback):
+        if kind:
+            self.conn.rollback()
+        else:
+            self.conn.commit()
+        self.conn.close()
