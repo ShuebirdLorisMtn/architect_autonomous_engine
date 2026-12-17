@@ -29,7 +29,7 @@ class BusinessContinuityTests(unittest.TestCase):
     def test_registration_is_pre_operational_until_approved_launch(self):
         self.assertEqual(self.profile["operating_status"], "pre_operational")
         with self.assertRaises(ValueError):
-            self.repo.update_sale_status("business-1", "listed")
+            self.repo.update_sale_status("business-1", "listed", "evidence://listing")
         with self.assertRaises(ValueError):
             self.repo.activate("business-1", "invented-approval", "artifact://launch")
         approval = self.repo.request_activation_approval(
@@ -44,29 +44,45 @@ class BusinessContinuityTests(unittest.TestCase):
     def test_listing_never_suspends_operations(self):
         self.activate_business()
         for state in ("listed", "buyer_review", "due_diligence", "offer_received"):
-            item = self.repo.update_sale_status("business-1", state)
+            item = self.repo.update_sale_status(
+                "business-1", state, f"evidence://sale/{state}"
+            )
             self.assertEqual(item["operating_status"], "operating")
             self.assertEqual(item["sale_status"], state)
 
     def test_sale_process_cannot_skip_intermediate_stages(self):
         self.activate_business()
         with self.assertRaises(ValueError):
-            self.repo.update_sale_status("business-1", "due_diligence")
+            self.repo.update_sale_status("business-1", "due_diligence", "evidence://invalid-skip")
         self.assertEqual(self.repo.get("business-1")["sale_status"], "not_listed")
         self.repo.update_sale_status("business-1", "listed")
         with self.assertRaises(ValueError):
-            self.repo.update_sale_status("business-1", "offer_received")
+            self.repo.update_sale_status("business-1", "offer_received", "evidence://invalid-offer")
         self.assertEqual(self.repo.get("business-1")["operating_status"], "operating")
+
+    def test_sale_stage_changes_require_and_preserve_evidence(self):
+        self.activate_business()
+        with self.assertRaises(ValueError):
+            self.repo.update_sale_status("business-1", "listed")
+        self.assertEqual(self.repo.sale_history("business-1"), [])
+        self.repo.update_sale_status("business-1", "listed", "source://verified-listing")
+        self.repo.update_sale_status("business-1", "buyer_review", "artifact://buyer-interest")
+        history = self.repo.sale_history("business-1")
+        self.assertEqual(len(history), 2)
+        self.assertEqual(history[0]["previous_status"], "not_listed")
+        self.assertEqual(history[0]["new_status"], "listed")
+        self.assertEqual(history[0]["evidence_ref"], "source://verified-listing")
+        self.assertEqual(history[1]["evidence_ref"], "artifact://buyer-interest")
 
     def test_sale_requires_offer_and_recorded_approved_owner_authorization(self):
         self.activate_business()
         with self.assertRaises(ValueError):
             self.repo.complete_sale("business-1", "invented-approval", "transfer-doc")
         with self.assertRaises(ValueError):
-            self.repo.update_sale_status("business-1", "offer_received")
+            self.repo.update_sale_status("business-1", "offer_received", "evidence://signed-offer")
         self.repo.update_sale_status("business-1", "listed")
-        self.repo.update_sale_status("business-1", "buyer_review")
-        self.repo.update_sale_status("business-1", "due_diligence")
+        self.repo.update_sale_status("business-1", "buyer_review", "evidence://buyer-review")
+        self.repo.update_sale_status("business-1", "due_diligence", "evidence://due-diligence")
         self.repo.update_sale_status("business-1", "offer_received")
         approval = self.repo.request_sale_approval(
             "business-1", "Review signed purchase agreement and transfer evidence"
