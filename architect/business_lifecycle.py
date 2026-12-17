@@ -95,6 +95,14 @@ class BusinessContinuityRepository:
                     created_at TEXT NOT NULL,
                     decided_at TEXT
                 );
+                CREATE TABLE IF NOT EXISTS business_sale_stage_events (
+                    id TEXT PRIMARY KEY,
+                    business_id TEXT NOT NULL,
+                    previous_status TEXT NOT NULL,
+                    new_status TEXT NOT NULL,
+                    evidence_ref TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
             """)
 
     def _db(self):
@@ -128,29 +136,31 @@ class BusinessContinuityRepository:
                 "SELECT * FROM business_continuity ORDER BY updated_at DESC"
             )]
 
-    def update_sale_status(self, business_id, sale_status):
+    def update_sale_status(self, business_id, sale_status, evidence_ref=None):
         if sale_status not in self.SALE_STATES - {"sold"}:
             raise ValueError("Invalid sale-process status; use complete_sale for a completed transfer")
         with self._db() as db:
             row = db.execute(
-                "SELECT operating_status FROM business_continuity WHERE business_id=?",
+                "SELECT operating_status,sale_status FROM business_continuity WHERE business_id=?",
                 (business_id,),
             ).fetchone()
             if not row:
                 raise ValueError("Business continuity profile not found")
             if row["operating_status"] != "operating":
                 raise ValueError("Only an operating business can be marketed for sale")
-            current_status = db.execute(
-                "SELECT sale_status FROM business_continuity WHERE business_id=?",
-                (business_id,),
-            ).fetchone()["sale_status"]
+            current_status = row["sale_status"]
+            if sale_status == current_status:
+                return dict(row) | self.get(business_id)
+            evidence_ref = str(evidence_ref or "").strip()
+            if not evidence_ref:
+                raise ValueError("Every sale-stage transition requires a traceable evidence reference")
             progression = {
                 "not_listed": "listed",
                 "listed": "buyer_review",
                 "buyer_review": "due_diligence",
                 "due_diligence": "offer_received",
             }
-            if sale_status != current_status and progression.get(current_status) != sale_status:
+            if progression.get(current_status) != sale_status:
                 raise ValueError(
                     "Sale status must advance one evidenced stage at a time: "
                     "not_listed → listed → buyer_review → due_diligence → offer_received"
@@ -159,7 +169,18 @@ class BusinessContinuityRepository:
                 "UPDATE business_continuity SET sale_status=?,updated_at=? WHERE business_id=?",
                 (sale_status, _now(), business_id),
             )
+            db.execute(
+                "INSERT INTO business_sale_stage_events VALUES(?,?,?,?,?,?)",
+                (str(uuid.uuid4()), business_id, current_status, sale_status, evidence_ref, _now()),
+            )
         return self.get(business_id)
+
+    def sale_history(self, business_id):
+        with self._db() as db:
+            return [dict(row) for row in db.execute(
+                "SELECT * FROM business_sale_stage_events WHERE business_id=? ORDER BY created_at,id",
+                (business_id,),
+            )]
 
     def update_reinvestment_rate(self, business_id, rate):
         if (isinstance(rate, bool) or not isinstance(rate, (int, float)) or
