@@ -201,3 +201,12 @@ The planner creates one accountable work package per specialist role, with role-
 The scheduler performs an initial public-signal scan when it starts, then repeats at `ARCHITECT_DISCOVERY_INTERVAL_MINUTES` (default 1440). Results and run history are persistent; repeated identical source/topic pairs are deduplicated. `GET /api/discovery-runs` exposes scan history. Scanning is research-only and never creates businesses, spends money, or contacts anyone.
 
 Business continuity records begin in `pre_operational`, not `operating`. A built business must pass a documented, owner-approved activation gate before it is represented as live. Endpoints: `POST /api/business-continuity/{business_id}/request-activation-approval` and `POST /api/business-continuity/{business_id}/activate`. Sale completion and wind-down likewise require matching approved records in the owner approval queue; sale completion also requires an offer to have been recorded.
+
+### Owner-gated opportunity-to-business lifecycle
+
+- `POST /api/opportunities/{id}/request-assessment-approval`
+- `POST /api/opportunities/{id}/approve-assessment`
+- `POST /api/opportunities/{id}/request-build-approval`
+- `POST /api/opportunities/{id}/build`
+
+Assessment authorization requires at least three distinct evidence sources and two direct observations, followed by an explicit owner decision. Build authorization is a separate approval and includes the business-specific reinvestment rate and scale facts. An approved build creates a venture record and a `pre_operational` continuity profile; it does not claim that a live business has launched. Activation is a separate approval-gated transition backed by launch evidence.
