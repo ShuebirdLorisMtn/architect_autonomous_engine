@@ -85,6 +85,37 @@ class VentureFoundationTests(unittest.TestCase):
         self.assertEqual(built["stage"], "building")
         self.assertEqual(built["opportunity_id"], opp["id"])
 
+    def test_source_reachability_is_persisted_without_upgrading_claim_confidence(self):
+        opp = self.repo.create_opportunity(
+            "Evidence-backed candidate", "Unverified problem hypothesis",
+            "Buyer group to be identified", "United States",
+        )
+        evidence_id = self.repo.add_evidence(
+            opp["id"], "Publisher", "https://publisher.example/report",
+            "2026-12-17T00:00:00Z", "The publisher reports an industry issue.",
+            "observation", 0.4,
+        )
+        class StubVerifier:
+            def verify_url(self, url):
+                return {
+                    "requested_url": url, "final_url": url,
+                    "domain": "publisher.example", "fetched_at": "2026-12-17T00:00:00Z",
+                    "http_status": 200, "content_type": "text/html",
+                    "content_sha256": "abc123", "status": "reachable_metadata_only",
+                    "page_title": "Industry report", "page_description": "Publisher summary",
+                    "canonical_url": url, "excerpt": "Short source excerpt.",
+                    "error": None,
+                }
+        result = self.repo.verify_evidence_source(opp["id"], evidence_id, StubVerifier())
+        self.assertEqual(result["status"], "reachable_metadata_only")
+        self.assertIn("does not verify the evidence claim", result["warning"])
+        history = self.repo.source_fetches(opp["id"], evidence_id)
+        self.assertEqual(len(history), 1)
+        self.assertEqual(history[0]["page_title"], "Industry report")
+        saved = self.repo.get_opportunity(opp["id"])["evidence"][0]
+        self.assertEqual(saved["confidence"], 0.4)
+        self.assertEqual(saved["evidence_type"], "observation")
+
     def test_market_signals_are_stored_as_signals_not_businesses(self):
         ids = self.repo.record_market_signals([
             {"topic": "Observed topic", "approx_traffic": "10K+", "source": "https://trends.google.com/trending/rss?geo=US"}
