@@ -90,6 +90,12 @@ def make_handler(manager):
                         data.get("evidence_ref"), data.get("notes"), data.get("scores"),
                         data.get("outcome_verified", False), data.get("integrity_flag", False))
                     return self.send_json(item, 201)
+                if self.path=="/api/agent-performance/team-recognitions":
+                    ids = manager.performance.record_shared_recognition(
+                        data.get("agents"), data.get("category"), data.get("description"),
+                        data.get("evidence_ref"), data.get("awarded_by"))
+                    return self.send_json({"ids": ids, "contributors_credited": len(ids),
+                                           "status": "shared_recognition_recorded"}, 201)
                 if self.path=="/api/agent-performance/recognitions":
                     rid = manager.performance.record_recognition(
                         data.get("agent"), data.get("category"), data.get("description"),
