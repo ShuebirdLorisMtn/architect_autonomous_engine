@@ -40,6 +40,9 @@ class DashboardJavaScriptTests(unittest.TestCase):
         self.assertIn("Annual payroll ($1,000)", html)
         self.assertIn("source_tier_candidate", html)
         self.assertIn("not qualified opportunities or businesses", html)
+        self.assertIn("Run local evidence assessment", html)
+        self.assertIn("/assess-auto", html)
+        self.assertIn("runOpportunityAssessment", html)
         self.assertIn("/verify", html)
         self.assertIn("/fetches", html)
 
