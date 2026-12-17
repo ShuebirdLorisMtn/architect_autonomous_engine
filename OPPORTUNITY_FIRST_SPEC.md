@@ -195,7 +195,7 @@ The overall platform must not be labelled fully operational until discovery-to-a
 
 ## Current status
 
-This document defines the intended product architecture. It does not claim these capabilities are implemented. The existing project-first workspace, planning agents, Google Trends RSS signal, and inactive provider contracts are only partial foundation components and must be refactored or extended to meet this specification.
+This document defines the intended product architecture. It does not claim these capabilities are implemented. The current branch contains an opportunity/evidence repository, Google Trends and Google News RSS signal collection, safe HTTPS source-reachability metadata checks, specialist work-package execution and assigned-agent artifact review, owner-gated build/activation/sale controls, and partial financial/continuity records. These remain foundation components: market signals are not automatically converted into qualified opportunities; source reachability does not verify claims; direct buyer evidence, multi-source primary research, supplier validation, real commerce, accounting reconciliation, ongoing customer operations, and completed buyer transactions are not integrated end to end.
 
 
 ## Continuous operation while marketed for sale
