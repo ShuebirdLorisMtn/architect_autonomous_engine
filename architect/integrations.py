@@ -501,7 +501,7 @@ class IntegrationRegistry:
             IntegrationStatus("USAspending.gov API", "Government procurement", "available",
                 "Federal contract awards are public-data signals, not open solicitations or direct buyer validation."),
             IntegrationStatus("Census County Business Patterns 2023", "Market structure", "available",
-                "State-level employer establishments, employment and payroll by 2017 NAICS; nonemployers excluded and payroll/employment carry noise flags."),
+                "State-level employer establishments, employment and payroll by 2017 NAICS; nonemployers excluded, payroll/employment carry noise flags, and award-code joins remain provisional pending concordance review."),
             IntegrationStatus("Public source reachability", "Evidence", "available",
                 "Safe HTTPS page checks and public API response capture; reachability does not prove claims."),
             IntegrationStatus("Supplier verification", "Sourcing", "not_configured",
