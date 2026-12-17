@@ -80,6 +80,15 @@ class BusinessContinuityRepository:
                     created_at TEXT NOT NULL,
                     UNIQUE(business_id, period)
                 );
+                CREATE TABLE IF NOT EXISTS approvals (
+                    id TEXT PRIMARY KEY,
+                    project_id TEXT NOT NULL,
+                    action TEXT NOT NULL,
+                    details TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    decided_at TEXT
+                );
             """)
 
     def _db(self):
@@ -142,18 +151,53 @@ class BusinessContinuityRepository:
                 raise ValueError("Business continuity profile not found")
         return self.get(business_id)
 
+    def request_sale_approval(self, business_id, details):
+        return self._request_transition_approval(business_id, "complete_business_sale", details)
+
+    def request_wind_down_approval(self, business_id, details):
+        return self._request_transition_approval(business_id, "business_wind_down", details)
+
+    def _request_transition_approval(self, business_id, action, details):
+        details = str(details or "").strip()
+        if not details:
+            raise ValueError("Approval details are required")
+        with self._db() as db:
+            row = db.execute(
+                "SELECT operating_status FROM business_continuity WHERE business_id=?",
+                (business_id,),
+            ).fetchone()
+            if not row or row["operating_status"] != "operating":
+                raise ValueError("An operating business is required")
+            approval_id = str(uuid.uuid4())
+            db.execute(
+                "INSERT INTO approvals VALUES(?,?,?,?,?,?,?)",
+                (approval_id, business_id, action, details, "pending", _now(), None),
+            )
+        return {"approval_id": approval_id, "status": "pending", "action": action}
+
+    def _require_approved_transition(self, db, business_id, approval_id, action):
+        row = db.execute(
+            "SELECT project_id,action,status FROM approvals WHERE id=?", (approval_id,)
+        ).fetchone()
+        if (not row or row["project_id"] != business_id or
+                row["action"] != action or row["status"] != "approved"):
+            raise ValueError("A matching, explicitly approved owner authorization record is required")
+
     def complete_sale(self, business_id, owner_approval_ref, transfer_evidence):
         if not owner_approval_ref or not transfer_evidence:
             raise ValueError("Completed sale requires owner approval and transfer evidence")
         with self._db() as db:
             row = db.execute(
-                "SELECT operating_status FROM business_continuity WHERE business_id=?",
+                "SELECT operating_status,sale_status FROM business_continuity WHERE business_id=?",
                 (business_id,),
             ).fetchone()
             if not row:
                 raise ValueError("Business continuity profile not found")
             if row["operating_status"] != "operating":
                 raise ValueError("Business is not in an operating state")
+            if row["sale_status"] != "offer_received":
+                raise ValueError("A documented offer must be recorded before completing a sale")
+            self._require_approved_transition(db, business_id, owner_approval_ref, "complete_business_sale")
             db.execute(
                 "UPDATE business_continuity SET operating_status='transferred',sale_status='sold',"
                 "owner_approval_ref=?,updated_at=? WHERE business_id=?",
@@ -165,6 +209,7 @@ class BusinessContinuityRepository:
         if not owner_approval_ref or not continuity_plan:
             raise ValueError("Wind-down requires explicit owner approval and a continuity plan")
         with self._db() as db:
+            self._require_approved_transition(db, business_id, owner_approval_ref, "business_wind_down")
             cur = db.execute(
                 "UPDATE business_continuity SET operating_status='wind_down_approved',"
                 "owner_approval_ref=?,updated_at=? WHERE business_id=? AND operating_status='operating'",
