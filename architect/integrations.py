@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import re
 from concurrent.futures import ThreadPoolExecutor
 import urllib.parse
 import urllib.request
@@ -223,10 +224,20 @@ class USASpendingAPI:
     def search_awards(self, topic, limit=10, years=5):
         end_date = datetime.now(timezone.utc).date()
         start_date = end_date - timedelta(days=365 * max(1, min(int(years), 10)))
+        stopwords = {
+            "the", "and", "for", "from", "with", "that", "this", "into",
+            "after", "before", "amid", "over", "under", "near", "across",
+            "report", "reports", "reported", "says", "said",
+        }
+        terms = [
+            word for word in re.findall(r"[A-Za-z0-9]{3,}", str(topic or "").lower())
+            if word not in stopwords
+        ][:6]
+        search_phrase = " ".join(terms) or str(topic or "").strip()[:100]
         payload = {
             "filters": {
                 "award_type_codes": ["A", "B", "C", "D"],
-                "keywords": [str(topic or "").strip()[:180]],
+                "keywords": [search_phrase],
                 "time_period": [{
                     "start_date": start_date.isoformat(),
                     "end_date": end_date.isoformat(),
