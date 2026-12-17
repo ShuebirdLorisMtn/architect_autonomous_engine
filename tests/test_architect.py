@@ -160,7 +160,8 @@ class ArchitectPlatformTests(unittest.TestCase):
         ]
         with patch("architect.orchestrator.GoogleNewsRSS") as news, patch(
             "architect.orchestrator.SourceVerifier", return_value=FakeVerifier()
-        ):
+        ), patch("architect.orchestrator.USASpendingAPI") as spending:
+            spending.return_value.search_awards.return_value = []
             news.return_value.fetch_primary_topic.return_value = primary
             news.return_value.fetch_topic.return_value = related
             result = self.manager.investigate_next_signal()
@@ -219,7 +220,8 @@ class ArchitectPlatformTests(unittest.TestCase):
                 }
         with patch("architect.orchestrator.GoogleNewsRSS") as news, patch(
             "architect.orchestrator.SourceVerifier", return_value=FakeVerifier()
-        ):
+        ), patch("architect.orchestrator.USASpendingAPI") as spending:
+            spending.return_value.search_awards.return_value = []
             news.return_value.fetch_primary_topic.return_value = []
             news.return_value.fetch_topic.return_value = related
             result = self.manager.investigate_next_signal()
@@ -253,7 +255,8 @@ class ArchitectPlatformTests(unittest.TestCase):
                 }
         with patch("architect.orchestrator.GoogleNewsRSS") as news, patch(
             "architect.orchestrator.SourceVerifier", return_value=FakeVerifier()
-        ):
+        ), patch("architect.orchestrator.USASpendingAPI") as spending:
+            spending.return_value.search_awards.return_value = []
             news.return_value.fetch_primary_topic.return_value = []
             news.return_value.fetch_topic.return_value = related
             result = self.manager.investigate_next_signal()
