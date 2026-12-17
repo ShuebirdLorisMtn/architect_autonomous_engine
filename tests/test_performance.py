@@ -1,0 +1,74 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from architect.performance import AgentPerformanceRepository, calculate_score
+
+
+class AgentPerformanceTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.repo = AgentPerformanceRepository(Path(self.temp.name) / "performance.sqlite")
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def scores(self, outcome=4.5):
+        return {
+            "accuracy": 4.5, "work_quality": 4.5, "initiative": 4.0,
+            "teamwork": 4.0, "resource_discipline": 4.5,
+            "real_world_results": outcome,
+        }
+
+    def test_weighted_score_renormalizes_when_outcome_is_not_mature(self):
+        score, checked = calculate_score({
+            "accuracy": 4, "work_quality": 4, "initiative": 4,
+            "teamwork": 4, "resource_discipline": 4,
+        })
+        self.assertEqual(score, 4.0)
+        self.assertNotIn("real_world_results", checked)
+
+    def test_rejects_self_review_and_unverified_outcome_claim(self):
+        with self.assertRaises(ValueError):
+            self.repo.record_evaluation("Market Research", "market research", "week 1",
+                "audit:1", "Review", self.scores(), True)
+        with self.assertRaises(ValueError):
+            self.repo.record_evaluation("Market Research", "Chief Architect", "week 1",
+                "audit:2", "Review", self.scores(), False)
+
+    def test_advancement_requires_repeated_reviews_and_verified_outcomes(self):
+        for i in range(4):
+            self.repo.record_evaluation("Market Research", "Chief Architect", f"week {i}",
+                f"audit:{i}", "Evidence-backed review", self.scores(), True)
+        self.assertEqual(self.repo.profile("Market Research")["level"], "Apprentice")
+        self.repo.record_evaluation("Market Research", "Agency Manager", "week 5",
+            "audit:5", "Evidence-backed review", self.scores(), True)
+        profile = self.repo.profile("Market Research")
+        self.assertEqual(profile["level"], "Proven Specialist")
+        self.assertFalse(profile["autonomy_permissions_changed"])
+
+    def test_integrity_flag_blocks_advancement(self):
+        for i in range(5):
+            self.repo.record_evaluation("Finance", "Chief Architect", f"week {i}",
+                f"audit:{i}", "Review", self.scores(), True, integrity_flag=(i == 4))
+        self.assertEqual(self.repo.profile("Finance")["level"], "Apprentice")
+        self.assertEqual(self.repo.profile("Finance")["integrity_flags"], 1)
+
+    def test_recognition_requires_evidence_and_does_not_change_permissions(self):
+        with self.assertRaises(ValueError):
+            self.repo.record_recognition("Analytics", "impact", "Prevented a bad decision", "", "Owner")
+        self.repo.record_recognition("Analytics", "risk_prevention",
+            "Identified an unsupported revenue assumption before commitment",
+            "audit:event-27", "Owner")
+        self.assertEqual(self.repo.profile("Analytics")["recognition_count"], 1)
+        self.assertFalse(self.repo.profile("Analytics")["autonomy_permissions_changed"])
+
+    def test_scores_are_bounded(self):
+        bad = self.scores()
+        bad["accuracy"] = 6
+        with self.assertRaises(ValueError):
+            calculate_score(bad)
+
+
+if __name__ == "__main__":
+    unittest.main()
