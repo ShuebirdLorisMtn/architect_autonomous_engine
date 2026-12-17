@@ -103,7 +103,7 @@ class AgencyManager:
         if len(sources) < 3 or len(domains) < 3 or observations < 2:
             raise ValueError(
                 "Owner assessment review requires at least three distinct reachable source domains "
-                "and two direct observations. Page reachability does not verify claim truth."
+                "and two direct observations. Source reachability or dataset retrieval does not verify claim truth."
             )
         details = json.dumps({
             "assessment_id": assessment_id,
