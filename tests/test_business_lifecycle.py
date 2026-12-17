@@ -14,18 +14,42 @@ class BusinessContinuityTests(unittest.TestCase):
         path = Path(self.tmp.name) / "business.db"
         self.repo = BusinessContinuityRepository(path)
         self.store = Store(path)
-        self.repo.register("business-1", 0.30)
+        self.profile = self.repo.register("business-1", 0.30)
 
     def tearDown(self):
         self.tmp.cleanup()
 
+    def activate_business(self):
+        approval = self.repo.request_activation_approval(
+            "business-1", "Launch checklist, compliance clearance, live fulfillment test"
+        )
+        self.store.decide_approval(approval["approval_id"], "approved")
+        return self.repo.activate("business-1", approval["approval_id"], "artifact://launch-proof")
+
+    def test_registration_is_pre_operational_until_approved_launch(self):
+        self.assertEqual(self.profile["operating_status"], "pre_operational")
+        with self.assertRaises(ValueError):
+            self.repo.update_sale_status("business-1", "listed")
+        with self.assertRaises(ValueError):
+            self.repo.activate("business-1", "invented-approval", "artifact://launch")
+        approval = self.repo.request_activation_approval(
+            "business-1", "Verified operational readiness"
+        )
+        with self.assertRaises(ValueError):
+            self.repo.activate("business-1", approval["approval_id"], "artifact://launch")
+        self.store.decide_approval(approval["approval_id"], "approved")
+        item = self.repo.activate("business-1", approval["approval_id"], "artifact://launch")
+        self.assertEqual(item["operating_status"], "operating")
+
     def test_listing_never_suspends_operations(self):
+        self.activate_business()
         for state in ("listed", "buyer_review", "due_diligence", "offer_received"):
             item = self.repo.update_sale_status("business-1", state)
             self.assertEqual(item["operating_status"], "operating")
             self.assertEqual(item["sale_status"], state)
 
     def test_sale_requires_offer_and_recorded_approved_owner_authorization(self):
+        self.activate_business()
         with self.assertRaises(ValueError):
             self.repo.complete_sale("business-1", "invented-approval", "transfer-doc")
         self.repo.update_sale_status("business-1", "offer_received")
@@ -40,6 +64,7 @@ class BusinessContinuityTests(unittest.TestCase):
         self.assertEqual(item["sale_status"], "sold")
 
     def test_wind_down_requires_recorded_owner_approval_and_plan(self):
+        self.activate_business()
         with self.assertRaises(ValueError):
             self.repo.approve_wind_down("business-1", "invented-approval", "customer transition")
         approval = self.repo.request_wind_down_approval(
@@ -52,6 +77,7 @@ class BusinessContinuityTests(unittest.TestCase):
         self.assertEqual(item["operating_status"], "wind_down_approved")
 
     def test_profit_is_allocated_only_after_obligations_and_reserves(self):
+        self.activate_business()
         result = calculate_profit_allocation(
             net_profit=10000, taxes_due=1500, debt_obligations=500,
             working_capital_need=1000, maintenance_and_capex=500,
@@ -62,6 +88,7 @@ class BusinessContinuityTests(unittest.TestCase):
         self.assertEqual(result["creator_distribution"], 4200)
 
     def test_reinvestment_rate_is_business_specific_and_bounded(self):
+        self.activate_business()
         self.repo.update_reinvestment_rate("business-1", 0.65)
         result = self.repo.record_period_allocation(
             "business-1", "2026-Q4", net_profit=1000, taxes_due=0,
