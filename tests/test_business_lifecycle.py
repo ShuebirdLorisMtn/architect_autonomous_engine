@@ -5,12 +5,15 @@ from pathlib import Path
 from architect.business_lifecycle import (
     BusinessContinuityRepository, calculate_profit_allocation,
 )
+from architect.store import Store
 
 
 class BusinessContinuityTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.repo = BusinessContinuityRepository(Path(self.tmp.name) / "business.db")
+        path = Path(self.tmp.name) / "business.db"
+        self.repo = BusinessContinuityRepository(path)
+        self.store = Store(path)
         self.repo.register("business-1", 0.30)
 
     def tearDown(self):
@@ -22,19 +25,30 @@ class BusinessContinuityTests(unittest.TestCase):
             self.assertEqual(item["operating_status"], "operating")
             self.assertEqual(item["sale_status"], state)
 
-    def test_sale_requires_owner_approval_and_transfer_evidence(self):
+    def test_sale_requires_offer_and_recorded_approved_owner_authorization(self):
         with self.assertRaises(ValueError):
-            self.repo.complete_sale("business-1", "", "transfer-doc")
+            self.repo.complete_sale("business-1", "invented-approval", "transfer-doc")
+        self.repo.update_sale_status("business-1", "offer_received")
+        approval = self.repo.request_sale_approval(
+            "business-1", "Review signed purchase agreement and transfer evidence"
+        )
         with self.assertRaises(ValueError):
-            self.repo.complete_sale("business-1", "approval-1", "")
-        item = self.repo.complete_sale("business-1", "approval-1", "transfer-doc")
+            self.repo.complete_sale("business-1", approval["approval_id"], "transfer-doc")
+        self.store.decide_approval(approval["approval_id"], "approved")
+        item = self.repo.complete_sale("business-1", approval["approval_id"], "transfer-doc")
         self.assertEqual(item["operating_status"], "transferred")
         self.assertEqual(item["sale_status"], "sold")
 
-    def test_wind_down_requires_explicit_approval_and_plan(self):
+    def test_wind_down_requires_recorded_owner_approval_and_plan(self):
         with self.assertRaises(ValueError):
-            self.repo.approve_wind_down("business-1", "", "customer transition")
-        item = self.repo.approve_wind_down("business-1", "approval-2", "customer transition")
+            self.repo.approve_wind_down("business-1", "invented-approval", "customer transition")
+        approval = self.repo.request_wind_down_approval(
+            "business-1", "Customer transition, liabilities, and service continuity plan"
+        )
+        self.store.decide_approval(approval["approval_id"], "approved")
+        item = self.repo.approve_wind_down(
+            "business-1", approval["approval_id"], "customer transition"
+        )
         self.assertEqual(item["operating_status"], "wind_down_approved")
 
     def test_profit_is_allocated_only_after_obligations_and_reserves(self):
