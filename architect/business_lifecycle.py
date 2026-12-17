@@ -148,7 +148,8 @@ class BusinessContinuityRepository:
 
     def request_listing_approval(self, business_id, details):
         return self._request_transition_approval(
-            business_id, "list_business_for_sale", details
+            business_id, "list_business_for_sale", details,
+            required_sale_status="not_listed",
         )
 
     def update_sale_status(
@@ -242,22 +243,30 @@ class BusinessContinuityRepository:
         return self.get(business_id)
 
     def request_sale_approval(self, business_id, details):
-        return self._request_transition_approval(business_id, "complete_business_sale", details)
+        return self._request_transition_approval(
+            business_id, "complete_business_sale", details,
+            required_sale_status="offer_received",
+        )
 
     def request_wind_down_approval(self, business_id, details):
         return self._request_transition_approval(business_id, "business_wind_down", details)
 
-    def _request_transition_approval(self, business_id, action, details, required_status="operating"):
+    def _request_transition_approval(
+        self, business_id, action, details, required_status="operating",
+        required_sale_status=None,
+    ):
         details = str(details or "").strip()
         if not details:
             raise ValueError("Approval details are required")
         with self._db() as db:
             row = db.execute(
-                "SELECT operating_status FROM business_continuity WHERE business_id=?",
+                "SELECT operating_status,sale_status FROM business_continuity WHERE business_id=?",
                 (business_id,),
             ).fetchone()
             if not row or row["operating_status"] != required_status:
                 raise ValueError("Business is not in the state required for this transition")
+            if required_sale_status and row["sale_status"] != required_sale_status:
+                raise ValueError("Business is not in the sale-process state required for this approval")
             approval_id = str(uuid.uuid4())
             db.execute(
                 "INSERT INTO approvals VALUES(?,?,?,?,?,?,?)",
