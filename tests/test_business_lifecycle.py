@@ -122,9 +122,12 @@ class BusinessContinuityTests(unittest.TestCase):
         self.activate_business()
         self.repo.update_reinvestment_rate("business-1", 0.65)
         result = self.repo.record_period_allocation(
-            "business-1", "2026-Q4", net_profit=1000, taxes_due=0,
-            debt_obligations=0, working_capital_need=0,
-            maintenance_and_capex=0, reserve_contribution=0,
+            "business-1", "2026-Q4",
+            reconciliation_confirmed=True,
+            evidence_ref="ledger://reconciled/2026-Q4",
+            net_profit=1000, taxes_due=0, debt_obligations=0,
+            working_capital_need=0, maintenance_and_capex=0,
+            reserve_contribution=0,
         )
         self.assertEqual(result["business_reinvestment"], 650)
         self.assertEqual(result["creator_distribution"], 350)
