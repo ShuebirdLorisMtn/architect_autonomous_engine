@@ -549,6 +549,10 @@ class AgencyManager:
                 added_evidence += 1
 
             plan = self.opportunity_planner.plan(opportunity["id"])
+            source_tier_counts = {}
+            for _, fetched in reachable_by_domain.values():
+                tier = fetched.get("source_tier_candidate", "other_publisher")
+                source_tier_counts[tier] = source_tier_counts.get(tier, 0) + 1
             result = {
                 "signal_topic": topic,
                 "opportunity_id": opportunity["id"],
@@ -558,6 +562,7 @@ class AgencyManager:
                 "supplier_validation": "not_performed",
                 "direct_buyer_evidence": "not_obtained",
                 "reachable_source_domains": sorted(reachable_by_domain),
+                "source_tier_candidate_counts": source_tier_counts,
                 "evidence_records_added": added_evidence,
                 "work_packages_created": len(plan["work_packages"]),
                 "warning": "This creates a research hypothesis only. It is not a qualified opportunity, business, proof of demand, or authorization to build.",
