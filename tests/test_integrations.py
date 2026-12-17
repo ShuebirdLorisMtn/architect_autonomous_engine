@@ -33,6 +33,17 @@ class ResearchAdapterTests(unittest.TestCase):
         self.assertIn("not verified demand", first["interpretation_limit"])
 
     @patch("architect.integrations.urllib.request.urlopen")
+    def test_topic_search_includes_government_and_academic_source_leads(self, mocked_open):
+        mocked_open.side_effect = lambda *args, **kwargs: io.BytesIO(NEWS_XML)
+        adapter = GoogleNewsRSS()
+        rows = adapter.fetch_primary_topic("industrial maintenance backlog", limit=1)
+        self.assertEqual(len(rows), 2)
+        self.assertTrue(all(row["signal_type"] == "public_source_candidate" for row in rows))
+        self.assertTrue(any("site:.gov" in row["query"] for row in rows))
+        self.assertTrue(any("site:.edu" in row["query"] for row in rows))
+        self.assertIn("does not by itself prove", rows[0]["interpretation_limit"])
+
+    @patch("architect.integrations.urllib.request.urlopen")
     def test_news_query_failure_does_not_abort_remaining_discovery(self, mocked_open):
         calls = {"count": 0}
         lock = threading.Lock()
