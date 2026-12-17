@@ -146,7 +146,14 @@ class BusinessContinuityRepository:
                 "SELECT * FROM business_continuity ORDER BY updated_at DESC"
             )]
 
-    def update_sale_status(self, business_id, sale_status, evidence_ref=None):
+    def request_listing_approval(self, business_id, details):
+        return self._request_transition_approval(
+            business_id, "list_business_for_sale", details
+        )
+
+    def update_sale_status(
+        self, business_id, sale_status, evidence_ref=None, owner_approval_ref=None
+    ):
         if sale_status not in self.SALE_STATES - {"sold"}:
             raise ValueError("Invalid sale-process status; use complete_sale for a completed transfer")
         with self._db() as db:
@@ -174,6 +181,12 @@ class BusinessContinuityRepository:
                 raise ValueError(
                     "Sale status must advance one evidenced stage at a time: "
                     "not_listed → listed → buyer_review → due_diligence → offer_received"
+                )
+            if sale_status == "listed":
+                if not owner_approval_ref:
+                    raise ValueError("Public sale listing requires a matching approved owner authorization")
+                self._require_approved_transition(
+                    db, business_id, owner_approval_ref, "list_business_for_sale"
                 )
             db.execute(
                 "UPDATE business_continuity SET sale_status=?,updated_at=? WHERE business_id=?",
