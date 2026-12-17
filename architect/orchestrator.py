@@ -571,6 +571,78 @@ class AgencyManager:
                     "api.usaspending.gov", (procurement_source, procurement_fetch)
                 )
 
+            if census_rows and census_adapter.last_response:
+                census_response = census_adapter.last_response
+                grouped = {}
+                for row in census_rows:
+                    grouped.setdefault(row["naics"], []).append(row)
+                census_lines = []
+                for code, code_rows in sorted(grouped.items()):
+                    establishments = [
+                        row["establishments"] for row in code_rows
+                        if row.get("establishments") is not None
+                    ]
+                    top_states = sorted(
+                        code_rows,
+                        key=lambda row: row["establishments"] if row["establishments"] is not None else -1,
+                        reverse=True,
+                    )[:5]
+                    top_text = ", ".join(
+                        row["state"] + ": " + str(row["establishments"])
+                        for row in top_states
+                    )
+                    census_lines.append(
+                        "NAICS " + code + " (2017): "
+                        + str(sum(establishments)) + " establishments across returned state rows; "
+                        + "top states: " + top_text
+                    )
+                census_claim = (
+                    "The U.S. Census Bureau 2023 County Business Patterns state file reports "
+                    "employer-establishment counts for the matching 2017 NAICS codes. "
+                    + " || ".join(census_lines)
+                    + ". It excludes nonemployer businesses. Employment and payroll measures "
+                    "carry Census noise flags. Establishment counts describe existing employer "
+                    "business locations, not unmet demand, capacity, market share, revenue, or profitability."
+                )
+                census_source = {
+                    "topic": "2023 Census CBP state market structure for NAICS " + ", ".join(naics_codes),
+                    "source": census_adapter.source_url,
+                    "source_name": "U.S. Census Bureau — County Business Patterns 2023 state file",
+                    "published_at": census_response["fetched_at"],
+                    "signal_type": "census_business_pattern_data",
+                    "query": ", ".join(naics_codes),
+                    "claim": census_claim,
+                    "data_rows": census_rows,
+                }
+                census_fetch = {
+                    "requested_url": census_adapter.source_url,
+                    "final_url": census_adapter.source_url,
+                    "domain": "www2.census.gov",
+                    "fetched_at": census_response["fetched_at"],
+                    "http_status": 200,
+                    "content_type": "application/zip",
+                    "content_sha256": census_response["content_sha256"],
+                    "status": "reachable_dataset",
+                    "source_tier_candidate": "government_dataset",
+                    "page_title": "2023 County Business Patterns — State File",
+                    "page_description": "State-level employer establishments, employment and payroll by 2017 NAICS.",
+                    "canonical_url": census_adapter.source_url,
+                    "excerpt": census_claim[:1200],
+                    "dataset_year": census_response["dataset_year"],
+                    "naics_vintage": census_response["naics_vintage"],
+                    "data_file": census_response["data_file"],
+                    "matched_naics_codes": census_response["matched_naics_codes"],
+                    "scope_limitations": census_response["scope_limitations"],
+                    "census_state_rows": census_rows,
+                    "error": None,
+                }
+                self.venture.record_signal_investigation_source(
+                    signal_id, census_source, census_fetch
+                )
+                reachable_by_domain.setdefault(
+                    "www2.census.gov", (census_source, census_fetch)
+                )
+
             if len(reachable_by_domain) < 3:
                 result = {
                     "signal_topic": topic,
