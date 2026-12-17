@@ -435,6 +435,19 @@ class VentureRepository:
             from .source_verification import SourceVerifier
             verifier = SourceVerifier()
         result = verifier.verify_url(evidence["source_url"])
+        return self.record_source_fetch_result(opportunity_id, evidence_id, result)
+
+    def record_source_fetch_result(self, opportunity_id, evidence_id, result):
+        """Persist a previously retrieved source result without making a second network request."""
+        with self.db() as c:
+            evidence = c.execute(
+                "SELECT id FROM opportunity_evidence WHERE id=? AND opportunity_id=?",
+                (evidence_id, opportunity_id),
+            ).fetchone()
+            if not evidence:
+                raise ValueError("Evidence record not found for this opportunity")
+        if not isinstance(result, dict):
+            raise ValueError("Source fetch result must be an object")
         fetch_id = str(uuid.uuid4())
         fetched_at = result.get("fetched_at") or _now()
         with self.db() as c:
