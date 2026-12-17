@@ -156,7 +156,11 @@ class AgencyManager:
             return {"status": "paused", "reason": "Local model execution is not configured"}
         packages = self.work_packages.list()
         for package in packages:
-            if package["status"] == "in_review":
+            if (
+                package["status"] == "in_review"
+                and package["project_id"].startswith("opportunity:")
+                and package.get("reviewer_agent")
+            ):
                 return self.execute_work_package_review(package["id"])
         for package in packages:
             if package["status"] != "queued":
