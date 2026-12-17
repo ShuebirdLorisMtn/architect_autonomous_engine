@@ -83,6 +83,19 @@ class WorkPackageTests(unittest.TestCase):
         reviewed = self.repo.review(package["id"], "strategy", True, "Evidence meets criteria")
         self.assertEqual(reviewed["status"], "accepted")
 
+    def test_failed_execution_can_be_retried_with_history_preserved(self):
+        package = self.make()
+        self.repo.start(package["id"])
+        failed = self.repo.fail(package["id"], "research", "Provider timed out")
+        self.assertEqual(failed["status"], "failed")
+        retried = self.repo.retry(package["id"])
+        self.assertEqual(retried["status"], "queued")
+        history = self.repo.events(package["id"])
+        self.assertEqual(
+            [item["event_type"] for item in history],
+            ["created", "started", "failed", "requeued"],
+        )
+
     def test_failed_review_returns_work_for_revision_and_lead_can_resubmit(self):
         package = self.make()
         self.repo.start(package["id"])
