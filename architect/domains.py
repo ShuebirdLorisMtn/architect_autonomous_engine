@@ -22,7 +22,7 @@ def registrable_domain(value):
     raw = str(value or "").strip()
     parsed = urlparse(raw if "://" in raw else "//" + raw)
     host = (parsed.hostname or "").lower().rstrip(".")
-    if not host:
+    if not host or any(character.isspace() for character in host):
         return ""
     if host == "localhost" or all(part.isdigit() for part in host.split(".")):
         return host
