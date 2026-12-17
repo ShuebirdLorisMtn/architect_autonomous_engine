@@ -231,6 +231,62 @@ class ArchitectPlatformTests(unittest.TestCase):
         self.assertEqual(unchanged["stage"], "approved_to_build")
         self.assertEqual(unchanged["evidence"], [])
 
+    def test_federal_procurement_data_is_not_mistaken_for_direct_buyer_observation(self):
+        self.manager.venture.record_market_signals([{
+            "topic": "Industrial equipment maintenance",
+            "source": "https://news.google.com/rss/articles/procurement-seed",
+            "signal_type": "industry_news", "query": "equipment maintenance",
+        }], "United States")
+        related = [
+            {"topic": "Maintenance contract demand", "source": "https://publisher-one.example/a",
+             "source_name": "Publisher One"},
+            {"topic": "Equipment service procurement", "source": "https://publisher-two.example/b",
+             "source_name": "Publisher Two"},
+        ]
+        class FakeVerifier:
+            def verify_url(self, url):
+                domain = url.split("/")[2]
+                return {
+                    "domain": domain, "fetched_at": "2026-12-17T00:00:00Z",
+                    "status": "reachable_metadata_only", "http_status": 200,
+                    "content_type": "text/html", "page_title": "Report",
+                    "page_description": "Summary", "excerpt": "Excerpt",
+                    "content_sha256": "hash", "final_url": url,
+                }
+        award = {
+            "award_id": "CONT-123", "recipient_name": "Equipment Services LLC",
+            "award_amount": 1250000.0, "awarding_agency": "Department of Example",
+            "description": "Equipment maintenance contract", "naics": "811310",
+            "start_date": "2025-01-01", "end_date": "2026-12-31",
+        }
+        procurement_response = {
+            "fetched_at": "2026-12-17T00:01:00Z",
+            "response_sha256": "procurement-hash",
+        }
+        with patch("architect.orchestrator.GoogleNewsRSS") as news, patch(
+            "architect.orchestrator.SourceVerifier", return_value=FakeVerifier()
+        ), patch("architect.orchestrator.USASpendingAPI") as spending:
+            news.return_value.fetch_primary_topic.return_value = []
+            news.return_value.fetch_topic.return_value = related
+            spending.return_value.search_awards.return_value = [award]
+            spending.return_value.last_response = procurement_response
+            result = self.manager.investigate_next_signal()
+        self.assertEqual(result["status"], "opportunity_created")
+        self.assertEqual(result["federal_procurement_awards_found"], 1)
+        self.assertEqual(result["source_tier_candidate_counts"], {
+            "other_publisher": 2, "government_api": 1,
+        })
+        opportunity = self.manager.venture.get_opportunity(result["opportunity_id"])
+        public_data = [e for e in opportunity["evidence"] if e["evidence_type"] == "public_data"]
+        self.assertEqual(len(public_data), 1)
+        self.assertIn("federal contract-award records", public_data[0]["claim"])
+        with self.assertRaisesRegex(ValueError, "two direct observations"):
+            self.manager.request_assessment_approval(
+                opportunity["id"],
+                self.manager.venture.assess(opportunity["id"], {"review": "procurement evidence only"})["id"],
+            )
+        self.assertEqual(len(self.manager.business_continuity.list()), 0)
+
     def test_signal_investigation_does_not_create_opportunity_without_three_domains(self):
         self.manager.venture.record_market_signals([{
             "topic": "Possible local service gap",
