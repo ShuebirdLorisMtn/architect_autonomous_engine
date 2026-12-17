@@ -72,10 +72,10 @@ class ResearchAdapterTests(unittest.TestCase):
 
     def test_census_cbp_state_data_filters_naics_and_all_legal_forms(self):
         content = (
-            "01,811310,-,G,100,H,5000,J,20000,12\\n"
-            "12,811310,-,G,200,G,10000,H,40000,20\\n"
-            "12,811310,C,G,10,G,500,G,1000,1\\n"
-            "01,541330,-,G,20,G,1000,G,5000,5\\n"
+            "01,811310,-,G,100,H,5000,J,20000,12\n"
+            "12,811310,-,G,200,G,10000,H,40000,20\n"
+            "12,811310,C,G,10,G,500,G,1000,1\n"
+            "01,541330,-,G,20,G,1000,G,5000,5\n"
         )
         archive_bytes = io.BytesIO()
         with zipfile.ZipFile(archive_bytes, "w", zipfile.ZIP_DEFLATED) as archive:
