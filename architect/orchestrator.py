@@ -366,6 +366,7 @@ class AgencyManager:
         except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
             accepted = False
             notes = "Machine-verifiable review failed; manual correction or review required. " + str(exc)
+        notes = (notes + "\\nExternal source verification: not performed.").strip()
         reviewed_package = self.work_packages.review(
             package_id, reviewer_key, accepted, notes
         )
