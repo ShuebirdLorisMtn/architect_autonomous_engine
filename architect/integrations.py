@@ -161,6 +161,52 @@ class GoogleNewsRSS:
             self.failures.append({"source": self.name, "query": query, "error": str(exc)})
             return []
 
+    def fetch_primary_topic(self, topic, limit=5):
+        """Search government and academic domains; domain type is a lead, not source-truth certification."""
+        phrase = '"' + str(topic or "").strip().replace('"', "")[:160] + '"'
+        queries = [phrase + " site:.gov", phrase + " site:.edu"]
+
+        def fetch_one(index, query):
+            params = urllib.parse.urlencode({"q": query, "hl": "en-US", "gl": "US", "ceid": "US:en"})
+            url = "https://news.google.com/rss/search?" + params
+            request = urllib.request.Request(url, headers={"User-Agent": "TheArchitect/2.0"})
+            try:
+                with urllib.request.urlopen(request, timeout=8) as response:
+                    root = ET.fromstring(response.read())
+                rows = []
+                for item in root.findall(".//item")[:max(1, min(int(limit), 10))]:
+                    title = (item.findtext("title") or "").strip()
+                    link = (item.findtext("link") or "").strip()
+                    published = (item.findtext("pubDate") or "").strip()
+                    source_el = item.find("source")
+                    publisher = (source_el.text or "").strip() if source_el is not None else "Google News RSS"
+                    if title and link:
+                        rows.append({
+                            "topic": title,
+                            "approx_traffic": None,
+                            "source": link,
+                            "source_name": publisher,
+                            "signal_type": "public_source_candidate",
+                            "query": query,
+                            "published_at": published,
+                            "observed_at": datetime.now(timezone.utc).isoformat(),
+                            "interpretation_limit": "Government/academic domain match is a source lead; it does not by itself prove the reported claim or buyer demand.",
+                        })
+                return index, rows, None
+            except Exception as exc:
+                return index, [], {"source": self.name, "query": query, "error": str(exc)}
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(
+                lambda pair: fetch_one(pair[0], pair[1]), enumerate(queries)
+            ))
+        rows = []
+        for _, found, failure in sorted(results, key=lambda item: item[0]):
+            rows.extend(found)
+            if failure:
+                self.failures.append(failure)
+        return rows
+
 
 class IntegrationRegistry:
     def statuses(self):
