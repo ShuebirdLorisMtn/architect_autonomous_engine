@@ -230,3 +230,9 @@ Manual opportunity creation is disabled at the API boundary. A future research i
 An opportunity with sourced evidence can receive an idempotent 12-specialist research plan. Each role owns one unique deliverable with acceptance criteria, explicit dependencies, and independent review. Downstream work waits for accepted dependencies. This plan is a research and diligence workflow, not a declaration that a business should be built.
 
 Sale and wind-down transitions require real approval records in the shared owner-approval queue. Request the relevant approval, review it in the owner queue, and only then submit the completion evidence. A sale cannot complete until an offer has been recorded. A non-empty approval string alone is never sufficient.
+
+## Owner-gated build and operating activation
+
+Assessment approval and build authorization are distinct owner decisions. Assessment approval requires at least three distinct evidence sources and two direct observations. Build authorization is separately requested with the proposed business name, evidence-based scale facts, and its own reinvestment rate. A matching approved authorization record is required before a venture business record can be created.
+
+A created venture begins in a pre-operational state. It must not be represented as trading, serving customers, earning revenue, or sale-eligible until it passes a separate owner-approved activation gate supported by actual launch evidence. Once operating, sale listing and buyer diligence do not suspend operations. A completed transfer requires an offer, transfer evidence, and a matching approved owner authorization.
