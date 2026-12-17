@@ -59,6 +59,7 @@ def make_handler(manager):
             if path=="/api/agent-performance":
                 return self.send_json({"profiles": manager.performance.profiles(), "evaluations": manager.performance.evaluations(), "recognitions": manager.performance.recognitions()})
             if path=="/api/signals": return self.send_json(manager.venture.market_signals())
+            if path=="/api/discovery-runs": return self.send_json(manager.venture.discovery_runs())
             if path=="/api/projects": return self.send_json(manager.store.projects())
             if path=="/api/approvals": return self.send_json(manager.store.approvals())
             if path=="/api/schedules": return self.send_json(manager.store.schedules())
@@ -191,9 +192,7 @@ def make_handler(manager):
                     return self.send_json({"id":sid,"status":"created"},201)
                 if self.path=="/api/research/trends":
                     geo=str(data.get("geo","US"))
-                    result=IntegrationRegistry().market_signals(geo)
-                    if result["status"]=="success":
-                        result["stored_count"]=len(manager.venture.record_market_signals(result["items"],geo))
+                    result=manager.scan_market_discovery(geo)
                     return self.send_json(result,200 if result["status"]=="success" else 503)
                 return self.send_json({"error":"Not found"},404)
             except (ValueError,TypeError,KeyError) as exc:
