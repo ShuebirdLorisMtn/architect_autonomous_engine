@@ -113,6 +113,16 @@ The foundation and current automated tests do not establish operational readines
 
 No connector is marked live merely because a plan or adapter interface exists. No fake supplier, price, customer, revenue or deployment claims are produced. Approval records currently record review decisions; they are not a general-purpose execution engine for third-party actions.
 
+## Agent achievement, performance and advancement
+
+The agent performance program rewards evidence-backed contribution rather than output volume or agreement with leadership. It recognizes accuracy, work quality, verified real-world results, initiative, collaboration and resource discipline. It explicitly values truthful uncertainty, correction of mistakes, rejection of weak opportunities and prevention of costly errors. It does not reward verbosity, flattery, optimistic unsupported claims or raw task counts.
+
+Reviews require an independent reviewer, review period, notes and a traceable evidence reference. Outcome scoring is optional until results mature; when omitted, the score is normalized across the dimensions actually assessed. A self-review is rejected. Integrity concerns freeze advancement until resolved. Recognition categories include truthfulness, quality, impact, initiative, collaboration, efficiency and risk prevention.
+
+Advancement is evidence-gated: Proven Specialist requires at least five reviews, two verified outcome observations and a recent average of 3.8/5; Senior Specialist requires ten reviews, five verified outcomes and 4.2/5; Department Leader requires twenty reviews, ten verified outcomes and 4.5/5. Any recorded integrity flag blocks advancement. These are initial conservative thresholds for calibration, not proof of intelligence or human-like feelings. Skill profiles summarize strengths and development areas from reviewed work.
+
+**Advancement is not authorization.** It does not change trust settings, action permissions, budgets or approval requirements. Spending, supplier commitments, contracts, public publishing, customer outreach, deployment and other consequential actions remain governed by the owner-control policy.
+
 ## Tests
 
 ```bash
