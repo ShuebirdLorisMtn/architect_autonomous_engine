@@ -48,10 +48,25 @@ class BusinessContinuityTests(unittest.TestCase):
             self.assertEqual(item["operating_status"], "operating")
             self.assertEqual(item["sale_status"], state)
 
+    def test_sale_process_cannot_skip_intermediate_stages(self):
+        self.activate_business()
+        with self.assertRaises(ValueError):
+            self.repo.update_sale_status("business-1", "due_diligence")
+        self.assertEqual(self.repo.get("business-1")["sale_status"], "not_listed")
+        self.repo.update_sale_status("business-1", "listed")
+        with self.assertRaises(ValueError):
+            self.repo.update_sale_status("business-1", "offer_received")
+        self.assertEqual(self.repo.get("business-1")["operating_status"], "operating")
+
     def test_sale_requires_offer_and_recorded_approved_owner_authorization(self):
         self.activate_business()
         with self.assertRaises(ValueError):
             self.repo.complete_sale("business-1", "invented-approval", "transfer-doc")
+        with self.assertRaises(ValueError):
+            self.repo.update_sale_status("business-1", "offer_received")
+        self.repo.update_sale_status("business-1", "listed")
+        self.repo.update_sale_status("business-1", "buyer_review")
+        self.repo.update_sale_status("business-1", "due_diligence")
         self.repo.update_sale_status("business-1", "offer_received")
         approval = self.repo.request_sale_approval(
             "business-1", "Review signed purchase agreement and transfer evidence"
