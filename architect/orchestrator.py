@@ -206,7 +206,7 @@ class AgencyManager:
             })
         source_evidence = []
         for item in opportunity["evidence"]:
-            fetch_checks = self.venture.source_fetches(opportunity_id, item["id"])
+            fetch_checks = self.venture.source_fetches(opportunity_id, item["id"])[:1]
             source_evidence.append({
                 "source_name": item["source_name"],
                 "source_url": item["source_url"],
