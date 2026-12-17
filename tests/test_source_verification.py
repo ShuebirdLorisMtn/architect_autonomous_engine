@@ -1,0 +1,117 @@
+import hashlib
+import unittest
+
+from architect.source_verification import MAX_BODY_BYTES, SourceVerifier
+
+
+class FakeResponse:
+    def __init__(self, status=200, headers=None, body=b""):
+        self.status = status
+        self.headers = headers or {"Content-Type": "text/html; charset=utf-8"}
+        self.body = body
+
+    def getheaders(self):
+        return list(self.headers.items())
+
+    def read(self, size=-1):
+        return self.body[:size] if size >= 0 else self.body
+
+
+class FakeConnection:
+    def __init__(self, response):
+        self.response = response
+        self.request_args = None
+        self.closed = False
+
+    def request(self, method, path, headers=None):
+        self.request_args = (method, path, headers or {})
+
+    def getresponse(self):
+        return self.response
+
+    def close(self):
+        self.closed = True
+
+
+class SourceVerificationTests(unittest.TestCase):
+    def test_reachable_html_records_metadata_hash_and_limited_excerpt(self):
+        body = (
+            b"<html><head><title>Example Source</title>"
+            b"<meta name='description' content='A public industry report'></head>"
+            b"<body><nav>Navigation text</nav><p>Observed public information.</p>"
+            b"<script>ignore this secret</script></body></html>"
+        )
+        connection = FakeConnection(FakeResponse(body=body))
+        verifier = SourceVerifier(
+            connection_factory=lambda host, ip, timeout: connection,
+            resolver=lambda host: "93.184.216.34",
+        )
+        result = verifier.verify_url("https://source.example/report?q=1")
+        self.assertEqual(result["status"], "reachable_metadata_only")
+        self.assertEqual(result["page_title"], "Example Source")
+        self.assertEqual(result["page_description"], "A public industry report")
+        self.assertIn("Observed public information", result["excerpt"])
+        self.assertNotIn("Navigation text", result["excerpt"])
+        self.assertNotIn("ignore this secret", result["excerpt"])
+        self.assertEqual(result["content_sha256"], hashlib.sha256(body).hexdigest())
+        self.assertEqual(connection.request_args[0], "GET")
+        self.assertEqual(connection.request_args[1], "/report?q=1")
+        self.assertTrue(connection.closed)
+
+    def test_non_https_and_private_addresses_are_rejected_before_connect(self):
+        calls = []
+        verifier = SourceVerifier(
+            connection_factory=lambda *args, **kwargs: calls.append(args),
+            resolver=lambda host: "93.184.216.34",
+        )
+        http = verifier.verify_url("http://source.example/report")
+        private = verifier.verify_url("https://127.0.0.1/admin")
+        self.assertEqual(http["status"], "unreachable_or_rejected")
+        self.assertEqual(private["status"], "unreachable_or_rejected")
+        self.assertEqual(calls, [])
+
+    def test_redirect_to_private_address_is_rejected(self):
+        first = FakeConnection(FakeResponse(
+            status=302,
+            headers={"Location": "https://127.0.0.1/private", "Content-Length": "0"},
+        ))
+        calls = []
+        verifier = SourceVerifier(
+            connection_factory=lambda *args, **kwargs: calls.append(args) or first,
+            resolver=lambda host: "93.184.216.34",
+        )
+        result = verifier.verify_url("https://source.example/redirect")
+        self.assertEqual(result["status"], "unreachable_or_rejected")
+        self.assertEqual(len(calls), 1)
+        self.assertIn("Non-public IP", result["error"])
+
+    def test_unsupported_content_type_is_reachable_but_not_extracted(self):
+        connection = FakeConnection(FakeResponse(
+            headers={"Content-Type": "application/pdf"},
+            body=b"%PDF-1.7",
+        ))
+        verifier = SourceVerifier(
+            connection_factory=lambda *args, **kwargs: connection,
+            resolver=lambda host: "93.184.216.34",
+        )
+        result = verifier.verify_url("https://source.example/report.pdf")
+        self.assertEqual(result["status"], "reachable_unsupported_content_type")
+        self.assertEqual(result["content_type"], "application/pdf")
+        self.assertEqual(result["page_title"], "")
+
+    def test_oversized_source_response_is_rejected(self):
+        connection = FakeConnection(FakeResponse(
+            headers={"Content-Type": "text/html", "Content-Length": str(MAX_BODY_BYTES + 1)},
+            body=b"x",
+        ))
+        verifier = SourceVerifier(
+            connection_factory=lambda *args, **kwargs: connection,
+            resolver=lambda host: "93.184.216.34",
+        )
+        result = verifier.verify_url("https://source.example/large")
+        self.assertEqual(result["status"], "unreachable_or_rejected")
+        self.assertIn("response size", result["error"])
+
+
+if __name__ == "__main__":
+    unittest.main()
