@@ -160,7 +160,11 @@ class ArchitectPlatformTests(unittest.TestCase):
         ]
         with patch("architect.orchestrator.GoogleNewsRSS") as news, patch(
             "architect.orchestrator.SourceVerifier", return_value=FakeVerifier()
-        ), patch("architect.orchestrator.USASpendingAPI") as spending:
+        ), patch("architect.orchestrator.USASpendingAPI") as spending, patch(
+            "architect.orchestrator.CensusCBPStateData"
+        ) as census:
+            census.return_value.failures = []
+            census.return_value.last_response = None
             spending.return_value.search_awards.return_value = []
             spending.return_value.last_response = None
             spending.return_value.failures = []
@@ -223,7 +227,11 @@ class ArchitectPlatformTests(unittest.TestCase):
                 }
         with patch("architect.orchestrator.GoogleNewsRSS") as news, patch(
             "architect.orchestrator.SourceVerifier", return_value=FakeVerifier()
-        ), patch("architect.orchestrator.USASpendingAPI") as spending:
+        ), patch("architect.orchestrator.USASpendingAPI") as spending, patch(
+            "architect.orchestrator.CensusCBPStateData"
+        ) as census:
+            census.return_value.failures = []
+            census.return_value.last_response = None
             spending.return_value.search_awards.return_value = []
             spending.return_value.last_response = None
             spending.return_value.failures = []
@@ -274,7 +282,11 @@ class ArchitectPlatformTests(unittest.TestCase):
         }
         with patch("architect.orchestrator.GoogleNewsRSS") as news, patch(
             "architect.orchestrator.SourceVerifier", return_value=FakeVerifier()
-        ), patch("architect.orchestrator.USASpendingAPI") as spending:
+        ), patch("architect.orchestrator.USASpendingAPI") as spending, patch(
+            "architect.orchestrator.CensusCBPStateData"
+        ) as census:
+            census.return_value.failures = []
+            census.return_value.last_response = None
             news.return_value.fetch_primary_topic.return_value = []
             news.return_value.fetch_topic.return_value = related
             news.return_value.failures = []
@@ -323,7 +335,11 @@ class ArchitectPlatformTests(unittest.TestCase):
                 }
         with patch("architect.orchestrator.GoogleNewsRSS") as news, patch(
             "architect.orchestrator.SourceVerifier", return_value=FakeVerifier()
-        ), patch("architect.orchestrator.USASpendingAPI") as spending:
+        ), patch("architect.orchestrator.USASpendingAPI") as spending, patch(
+            "architect.orchestrator.CensusCBPStateData"
+        ) as census:
+            census.return_value.failures = []
+            census.return_value.last_response = None
             spending.return_value.search_awards.return_value = []
             spending.return_value.last_response = None
             spending.return_value.failures = []
