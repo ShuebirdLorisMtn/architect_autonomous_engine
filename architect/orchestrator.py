@@ -82,6 +82,7 @@ class AgencyManager:
         opportunity = self.venture.get_opportunity(opportunity_id)
         if not opportunity:
             return {"status": "not_found", "reason": "Opportunity not found"}
+        market_participants = self.market_participants.list_for_opportunity(opportunity_id)
         evidence = [
             {
                 "id": item["id"],
@@ -118,6 +119,8 @@ class AgencyManager:
             "Do not invent customers, interviews, purchases, prices, supplier quotes, costs, market sizes, "
             "legal conclusions, operational tests, or evidence IDs. A public dataset or government award "
             "is never a direct buyer observation. A hypothesis is never verified evidence. "
+            "Federal award-recipient leads are unclassified; do not assume they are suppliers, competitors, "
+            "customers, or partners without separate source-backed role evidence. "
             "Mark a dimension verified only when the required evidence type and source status actually exist; "
             "otherwise use partial, unknown, or adverse. Buyer demand requires two observation records from "
             "distinct source URLs. Risk and failure-mode review must cite at least one counter_evidence record. "
@@ -149,6 +152,7 @@ class AgencyManager:
                     for item in packages
                 ],
                 "accepted_work_products": accepted_products,
+                "unclassified_market_participant_leads": market_participants,
             }, ensure_ascii=False, sort_keys=True)
         )
         try:
