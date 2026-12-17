@@ -107,6 +107,7 @@ class ResearchAdapterTests(unittest.TestCase):
         self.assertEqual(by_name["Census County Business Patterns 2023"].status, "available")
         self.assertIn("not open solicitations", by_name["USAspending.gov API"].description)
         self.assertIn("nonemployers excluded", by_name["Census County Business Patterns 2023"].description)
+        self.assertIn("pending concordance review", by_name["Census County Business Patterns 2023"].description)
 
     @patch("architect.integrations.urllib.request.urlopen")
     def test_usaspending_failure_is_recorded_without_fabricating_awards(self, mocked_open):
