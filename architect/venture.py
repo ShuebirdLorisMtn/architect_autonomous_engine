@@ -51,9 +51,11 @@ def evaluate_build_readiness(readiness, evidence):
             dimensions[name] = {"status": "missing", "verified_evidence_ids": []}
             continue
         rationale = str(entry.get("rationale") or "").strip()
+        raw_evidence_ids = entry.get("evidence_ids", [])
+        if not isinstance(raw_evidence_ids, (list, tuple, set)):
+            raw_evidence_ids = []
         evidence_ids = list(dict.fromkeys(
-            str(value) for value in entry.get("evidence_ids", [])
-            if str(value).strip()
+            str(value) for value in raw_evidence_ids if str(value).strip()
         ))
         verified = []
         invalid = []
