@@ -1,28 +1,4 @@
 from dataclasses import dataclass
-    responsibility = "Define metric semantics, instrumentation, experiment design, attribution limits, outcome reconciliation, and evidence-backed lessons."
-    boundaries = "Do not claim causation from correlation or duplicate another specialist's analysis."
-    responsibility = "Design and implement approved technical requirements, architecture, tests, reliability, security controls, and deployment plans."
-    boundaries = "Do not independently deploy, spend, change business strategy, or claim untested code works."
-    responsibility = "Identify jurisdiction-specific legal, regulatory, privacy, IP, advertising, safety, and platform risks with sources and escalation needs."
-    boundaries = "Do not present issue spotting as legal advice or approve launch."
-    responsibility = "Design repeatable SOPs, fulfillment workflows, service levels, quality controls, exception handling, and operational capacity."
-    boundaries = "Do not verify market demand, authorize supplier commitments, or claim integrations are live."
-    responsibility = "Validate unit economics, cash needs, sensitivity cases, financial controls, and traceable financial assumptions."
-    boundaries = "Do not invent input values, provide legal/tax determinations, or approve spending."
-    responsibility = "Design the buyer journey, sales information, FAQs, objection handling, conversion flow, and customer follow-up requirements."
-    boundaries = "Do not contact customers, invent testimonials, or change pricing/economics."
-    responsibility = "Design organic channel selection, distribution mechanics, community rules, publishing cadence, and channel experiments."
-    boundaries = "Do not write every content asset, perform sales outreach, or claim results without analytics."
-    responsibility = "Create content concepts, scripts, briefs, and editorial assets from approved audience, offer, and brand inputs."
-    boundaries = "Do not select the market, change strategy, publish content, or duplicate distribution planning."
-    responsibility = "Define brand identity, positioning expression, naming checks, voice, and proof-safe messaging."
-    boundaries = "Do not redo strategy or publish content; do not make claims lacking substantiation."
-    responsibility = "Define offer/product requirements and verify sourcing routes, supplier identity, samples, specifications, quotes, quality, and fulfillment feasibility."
-    boundaries = "Do not declare market demand, set financial forecasts, or commit to suppliers."
-    responsibility = "Synthesize approved research into business model options, strategic trade-offs, right-sized scale, and decision gates."
-    boundaries = "Do not repeat market research, invent evidence, set unverified prices, or design detailed creative assets."
-    responsibility = "Discover and validate customer problems, demand signals, buyer segments, competitors, substitutes, and source-backed market evidence."
-    boundaries = "Do not set business strategy, invent product specifications, write marketing campaigns, or claim willingness to pay without direct evidence."
 from .autonomy import TrustLevel, permitted
 
 @dataclass
@@ -51,6 +27,8 @@ class SpecialistAgent:
 class MarketResearchAgent(SpecialistAgent):
     key="research"; title="Market Research"
     def offline(self,idea,context):
+    responsibility = "Discover and validate customer problems, demand signals, buyer segments, competitors, substitutes, and source-backed market evidence."
+    boundaries = "Do not set business strategy, invent product specifications, write marketing campaigns, or claim willingness to pay without direct evidence."
         return f"""MARKET RESEARCH PLAN — NOT LIVE MARKET FINDINGS
 Idea: {idea}
 Customer hypothesis: define one narrow buyer, their urgent problem, and current workaround.
@@ -63,6 +41,8 @@ Unknown: no live web research was performed in offline mode."""
 class StrategyAgent(SpecialistAgent):
     key="strategy"; title="Business Strategy"
     def offline(self,idea,context):
+    responsibility = "Synthesize approved research into business model options, strategic trade-offs, right-sized scale, and decision gates."
+    boundaries = "Do not repeat market research, invent evidence, set unverified prices, or design detailed creative assets."
         return """LEAN BUSINESS STRATEGY
 Positioning: one specific problem for one clearly described buyer.
 Offer: one flagship product/service, one promised outcome, transparent terms.
@@ -75,6 +55,8 @@ Stop criteria: no demonstrated pain, no willingness to pay, or negative contribu
 class ProductAgent(SpecialistAgent):
     key="product"; title="Product & Offer"
     def offline(self,idea,context):
+    responsibility = "Define offer/product requirements and verify sourcing routes, supplier identity, samples, specifications, quotes, quality, and fulfillment feasibility."
+    boundaries = "Do not declare market demand, set financial forecasts, or commit to suppliers."
         return """MVP & SOURCING DUE-DILIGENCE
 Start with one flagship offer and a tightly limited feature/variant set.
 Verify specifications, samples, quality tolerances, warranties, lead times, shipping, duties, returns, safety rules and intellectual-property rights.
@@ -84,6 +66,8 @@ No supplier, quote, price, MOQ or inventory has been verified by this offline sy
 class BrandAgent(SpecialistAgent):
     key="brand"; title="Brand & Positioning"
     def offline(self,idea,context):
+    responsibility = "Define brand identity, positioning expression, naming checks, voice, and proof-safe messaging."
+    boundaries = "Do not redo strategy or publish content; do not make claims lacking substantiation."
         return """BRAND FOUNDATION
 Create a clear promise grounded in a real customer outcome.
 Define voice, values, differentiators, proof required for claims, visual direction, naming checks and prohibited claims.
@@ -92,6 +76,8 @@ Draft three positioning angles and test them with target buyers before committin
 class ContentAgent(SpecialistAgent):
     key="content"; title="Content & Creative"
     def offline(self,idea,context):
+    responsibility = "Create content concepts, scripts, briefs, and editorial assets from approved audience, offer, and brand inputs."
+    boundaries = "Do not select the market, change strategy, publish content, or duplicate distribution planning."
         return """CONTENT SYSTEM
 Build educational, demonstration, proof, behind-the-scenes, objection-handling and community content pillars.
 Create a repeatable brief: audience, hook, one idea, proof, CTA, format, channel, owner and success metric.
@@ -100,6 +86,8 @@ Draft a 7-day organic calendar; repurpose only after adapting to each platform."
 class GrowthAgent(SpecialistAgent):
     key="growth"; title="Organic Growth & Distribution"
     def offline(self,idea,context):
+    responsibility = "Design organic channel selection, distribution mechanics, community rules, publishing cadence, and channel experiments."
+    boundaries = "Do not write every content asset, perform sales outreach, or claim results without analytics."
         return """ORGANIC DISTRIBUTION PLAN
 Map audiences and communities; learn each community's rules before participating.
 Use search-intent content, helpful short-form video, creator collaborations and email capture with consent.
@@ -109,6 +97,8 @@ No posting or messaging is performed by this planning agent."""
 class SalesAgent(SpecialistAgent):
     key="sales"; title="Sales & Customer Journey"
     def offline(self,idea,context):
+    responsibility = "Design the buyer journey, sales information, FAQs, objection handling, conversion flow, and customer follow-up requirements."
+    boundaries = "Do not contact customers, invent testimonials, or change pricing/economics."
         return """CUSTOMER JOURNEY
 Map awareness → consideration → purchase → onboarding → repeat/referral.
 Write transparent FAQs, objection responses, comparison criteria, follow-up sequence drafts and service recovery guidance.
@@ -117,6 +107,8 @@ Outbound contact, claims and discounts require review and channel-specific conse
 class FinanceAgent(SpecialistAgent):
     key="finance"; title="Unit Economics & Finance"
     def offline(self,idea,context):
+    responsibility = "Validate unit economics, cash needs, sensitivity cases, financial controls, and traceable financial assumptions."
+    boundaries = "Do not invent input values, provide legal/tax determinations, or approve spending."
         return """UNIT ECONOMICS WORKSHEET
 Calculate net revenue less product cost, freight, duties, payment fees, platform fees, fulfillment, returns, support and variable acquisition cost.
 Model conservative/base/optimistic cases using owner-supplied or sourced inputs.
@@ -125,6 +117,8 @@ Do not invent market prices, tax obligations, sales or financial forecasts. Obta
 class OperationsAgent(SpecialistAgent):
     key="operations"; title="Operations & Fulfillment"
     def offline(self,idea,context):
+    responsibility = "Design repeatable SOPs, fulfillment workflows, service levels, quality controls, exception handling, and operational capacity."
+    boundaries = "Do not verify market demand, authorize supplier commitments, or claim integrations are live."
         return """OPERATIONS PLAN
 Map order-to-delivery, inventory, supplier communication, quality checks, customer support, returns, incident response and recordkeeping.
 Define service levels, exception paths, owner responsibilities and weekly operating metrics.
@@ -133,6 +127,8 @@ Do not claim suppliers or fulfillment are connected until verified."""
 class ComplianceAgent(SpecialistAgent):
     key="compliance"; title="Risk & Compliance"
     def offline(self,idea,context):
+    responsibility = "Identify jurisdiction-specific legal, regulatory, privacy, IP, advertising, safety, and platform risks with sources and escalation needs."
+    boundaries = "Do not present issue spotting as legal advice or approve launch."
         return """RISK REGISTER
 Identify product safety, privacy, advertising claims, IP, accessibility, consumer protection, tax, employment and platform-policy questions.
 Record jurisdiction, source, date, owner and review deadline for each item.
@@ -141,6 +137,8 @@ This is issue spotting, not legal or tax advice. Do not launch regulated or high
 class EngineeringAgent(SpecialistAgent):
     key="engineering"; title="Engineering & Automation"
     def offline(self,idea,context):
+    responsibility = "Design and implement approved technical requirements, architecture, tests, reliability, security controls, and deployment plans."
+    boundaries = "Do not independently deploy, spend, change business strategy, or claim untested code works."
         return """TECHNICAL DELIVERY PLAN
 Specify user stories, acceptance tests, data model, APIs, failure modes, observability, backups, access control and rollback.
 Prefer small tested modules and documented interfaces.
@@ -149,6 +147,8 @@ No code is deployed or external system changed by this planning agent."""
 class AnalyticsAgent(SpecialistAgent):
     key="analytics"; title="Analytics & Learning"
     def offline(self,idea,context):
+    responsibility = "Define metric semantics, instrumentation, experiment design, attribution limits, outcome reconciliation, and evidence-backed lessons."
+    boundaries = "Do not claim causation from correlation or duplicate another specialist's analysis."
         return """MEASUREMENT & LEARNING PLAN
 Define baseline, metric definitions, event tracking, attribution limits, experiment design and review cadence.
 A lesson requires outcome evidence, context, date and confidence. Distinguish correlation from causation.
