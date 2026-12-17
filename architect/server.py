@@ -96,12 +96,7 @@ def make_handler(manager):
                     oid=self.path.split("/")[-2]
                     result=manager.venture.assess(oid,data.get("findings",{}))
                     return self.send_json(result,201)
-                if self.path=="/api/businesses":
-                    item=manager.venture.create_business_from_opportunity(
-                        data.get("opportunity_id"), data.get("name"), data.get("scale_facts", {}),
-                        owner_approved=data.get("owner_approved") is True,
-                        assessment_approved=data.get("assessment_approved") is True)
-                    return self.send_json(item,201)
+                # Business creation is intentionally not exposed until scoped approval records are wired.
                 if self.path.startswith("/api/project/") and self.path.endswith("/run"):
                     pid=self.path.split("/")[-2]
                     return self.send_json(manager.run_project(pid,request_launch_approval=False))
