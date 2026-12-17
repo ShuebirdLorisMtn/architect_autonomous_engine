@@ -99,6 +99,7 @@ Business creation is deliberately not exposed in the dashboard/API until scoped 
 - `GET /api/agent-performance` — role-specific profiles, individual reviews and recognition history
 - `POST /api/agent-performance/evaluations` — record an independently reviewed, evidence-referenced scorecard
 - `POST /api/agent-performance/recognitions` — record a specific evidence-backed contribution
+- `POST /api/agent-performance/team-recognitions` — credit multiple contributors for one shared, evidence-backed outcome
 - `GET /api/events`
 - `GET /api/schedules`; `POST /api/schedules`
 
