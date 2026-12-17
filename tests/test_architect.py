@@ -165,6 +165,12 @@ class ArchitectPlatformTests(unittest.TestCase):
         self.assertTrue(all(e["confidence"] == 0.2 for e in opportunity["evidence"]))
         self.assertEqual(len(self.manager.business_continuity.list()), 0)
         self.assertEqual(result["work_packages_created"], 12)
+        research_package = next(
+            p for p in self.manager.work_packages.list()
+            if p["project_id"] == "opportunity:" + result["opportunity_id"]
+            and p["lead_agent"] == "research"
+        )
+        self.assertIn("explicit insufficiency", research_package["acceptance_criteria"][0])
 
     def test_signal_investigation_does_not_create_opportunity_without_three_domains(self):
         self.manager.venture.record_market_signals([{
