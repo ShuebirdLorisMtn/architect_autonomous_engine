@@ -73,15 +73,33 @@ class AgencyManager:
                            if item["id"] == assessment_id), None)
         if not assessment:
             raise ValueError("Assessment not found for this opportunity")
-        sources = {item["source_url"] for item in opportunity["evidence"]}
-        observations = sum(1 for item in opportunity["evidence"]
-                           if item["evidence_type"] == "observation")
+        reachable_evidence = []
+        for item in opportunity["evidence"]:
+            checks = self.venture.source_fetches(opportunity_id, item["id"])
+            latest = checks[0] if checks else None
+            if latest and str(latest.get("status", "")).startswith("reachable_"):
+                reachable_evidence.append({
+                    "evidence_id": item["id"],
+                    "source_url": item["source_url"],
+                    "evidence_type": item["evidence_type"],
+                    "fetch_id": latest["id"],
+                    "fetch_status": latest["status"],
+                })
+        sources = {item["source_url"] for item in reachable_evidence}
+        observations = sum(
+            1 for item in reachable_evidence if item["evidence_type"] == "observation"
+        )
         if len(sources) < 3 or observations < 2:
-            raise ValueError("Owner review requires at least three distinct sources and two direct observations")
+            raise ValueError(
+                "Owner assessment review requires at least three distinct reachable source pages "
+                "and two direct observations. Page reachability does not verify claim truth."
+            )
         details = json.dumps({
             "assessment_id": assessment_id,
             "source_count": len(sources),
             "direct_observation_count": observations,
+            "reachable_evidence": reachable_evidence,
+            "claim_verification": "not_established_by_page_reachability",
         }, sort_keys=True)
         return self.store.request_approval(opportunity_id, "approve_assessment", details)
 
