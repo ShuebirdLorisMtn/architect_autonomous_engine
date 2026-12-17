@@ -389,8 +389,9 @@ class VentureRepository:
                         "source_url": source_url,
                         "fetch_status": fetch_result.get("status", "unknown"),
                         "domain": fetch_result.get("domain"),
+                        "source_fetched_at": fetched_at,
                     }, sort_keys=True),
-                    fetched_at,
+                    _now(),
                 ),
             )
         return record_id if inserted else None
