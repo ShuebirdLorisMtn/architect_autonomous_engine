@@ -16,6 +16,82 @@ class VentureFoundationTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def add_build_readiness_evidence(self, opportunity_id):
+        records = {}
+        definitions = [
+            ("buyer_one", "buyer-one.example", "observation", "A buyer interview confirmed recurring service delays."),
+            ("buyer_two", "buyer-two.example", "observation", "A second buyer confirmed willingness to pay."),
+            ("market", "market-data.example", "public_data", "Official market data supports reachable market sizing."),
+            ("economics", "supplier-quote.example", "quote", "A documented quote supports input and delivery costs."),
+            ("competition", "competition-data.example", "public_data", "Public competitor data supports differentiation analysis."),
+            ("delivery", "operations-test.example", "operational_test", "A documented operations test confirms delivery feasibility."),
+            ("compliance", "regulator.example", "official_source", "Official requirements were reviewed for this operating model."),
+            ("risk", "risk-review.example", "counter_evidence", "A documented counterexample and failure mode was assessed."),
+            ("scale", "scale-data.example", "estimate", "Evidence supports a proportionate initial operating scale."),
+            ("transfer", "sop-record.example", "documentation", "Transferable operating procedures and asset records exist."),
+            ("capital", "finance-record.example", "financial_record", "A documented cash and capital assessment supports the plan."),
+        ]
+        for key, domain, evidence_type, claim in definitions:
+            url = "https://" + domain + "/evidence"
+            evidence_id = self.repo.add_evidence(
+                opportunity_id, domain, url, "2026-12-17T00:00:00Z",
+                claim, evidence_type, 0.8,
+            )
+            self.repo.record_source_fetch_result(
+                opportunity_id, evidence_id,
+                {
+                    "requested_url": url, "final_url": url, "domain": domain,
+                    "fetched_at": "2026-12-17T00:01:00Z",
+                    "http_status": 200, "content_type": "text/html",
+                    "content_sha256": "test-hash-" + key,
+                    "status": "reachable_metadata_only",
+                },
+            )
+            records[key] = evidence_id
+        readiness = {
+            "buyer_demand": {
+                "status": "verified", "evidence_ids": [records["buyer_one"], records["buyer_two"]],
+                "rationale": "Two independent buyer observations confirm a recurring problem and willingness to pay.",
+            },
+            "market_size_access": {
+                "status": "verified", "evidence_ids": [records["market"]],
+                "rationale": "Public market data supports the reachable customer and geography estimate.",
+            },
+            "unit_economics": {
+                "status": "verified", "evidence_ids": [records["economics"]],
+                "rationale": "A documented supplier quote supports the cost and margin model.",
+            },
+            "competitive_position": {
+                "status": "verified", "evidence_ids": [records["competition"]],
+                "rationale": "Competitor evidence supports a defensible offer and positioning.",
+            },
+            "delivery_feasibility": {
+                "status": "verified", "evidence_ids": [records["delivery"]],
+                "rationale": "An operational test supports reliable delivery at the proposed scale.",
+            },
+            "legal_compliance": {
+                "status": "verified", "evidence_ids": [records["compliance"]],
+                "rationale": "Official regulatory requirements have been reviewed and addressed.",
+            },
+            "risk_and_failure_modes": {
+                "status": "verified", "evidence_ids": [records["risk"]],
+                "rationale": "Counter-evidence and failure modes were reviewed with mitigations.",
+            },
+            "scale_fit": {
+                "status": "verified", "evidence_ids": [records["scale"]],
+                "rationale": "Evidence supports the proposed right-sized initial operating model.",
+            },
+            "transferability": {
+                "status": "verified", "evidence_ids": [records["transfer"]],
+                "rationale": "Documented procedures and assets support future transfer to a buyer.",
+            },
+            "capital_and_cash": {
+                "status": "verified", "evidence_ids": [records["capital"]],
+                "rationale": "Documented cash requirements and working capital support launch planning.",
+            },
+        }
+        return records, readiness
+
     def test_new_database_starts_without_fake_opportunities_or_businesses(self):
         self.assertEqual(self.repo.opportunities(), [])
 
@@ -45,7 +121,7 @@ class VentureFoundationTests(unittest.TestCase):
         self.assertEqual(result["documentation_completeness_pct"], 100)
         self.assertFalse(result["sale_ready"])
 
-    def test_opportunity_requires_source_evidence_before_business_creation(self):
+    def test_opportunity_requires_all_build_readiness_gates_before_business_creation(self):
         opp = self.repo.create_opportunity(
             "Evidence-backed candidate", "A documented customer problem",
             "Identified buyer group", "United States",
@@ -55,29 +131,18 @@ class VentureFoundationTests(unittest.TestCase):
                 opp["id"], "Candidate Business",
                 {"growth_intent": "balanced"}, True, True,
             )
-        self.repo.add_evidence(
-            opp["id"], "Public source", "https://example.org/report",
-            "2026-12-16T00:00:00Z", "The source documents the stated problem.",
-            "observation", 0.8,
-        )
-        with self.assertRaises(ValueError):
-            self.repo.create_business_from_opportunity(
-                opp["id"], "Candidate Business",
-                {"growth_intent": "balanced"}, False, True,
-            )
-        for index in range(2, 4):
-            self.repo.add_evidence(
-                opp["id"], "Independent source " + str(index),
-                "https://example.org/source-" + str(index),
-                "2026-12-16T00:00:00Z", "Independent observation " + str(index),
-                "observation", 0.8,
-            )
-        assessment = self.repo.assess(opp["id"], {"market_size": "reviewed"})
+        records, readiness = self.add_build_readiness_evidence(opp["id"])
+        incomplete = self.repo.assess(opp["id"], {"readiness": {}})
+        self.assertFalse(incomplete["build_readiness"]["ready"])
+        with self.assertRaisesRegex(ValueError, "Build readiness is incomplete"):
+            self.repo.approve_assessment(incomplete["id"], owner_reviewed=True)
         with self.assertRaises(ValueError):
             self.repo.create_business_from_opportunity(
                 opp["id"], "Candidate Business",
                 {"growth_intent": "balanced"}, True, True,
             )
+        assessment = self.repo.assess(opp["id"], {"readiness": readiness})
+        self.assertTrue(assessment["build_readiness"]["ready"])
         self.repo.approve_assessment(assessment["id"], owner_reviewed=True)
         built = self.repo.create_business_from_opportunity(
             opp["id"], "Candidate Business",
