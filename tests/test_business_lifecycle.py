@@ -63,7 +63,7 @@ class BusinessContinuityTests(unittest.TestCase):
     def test_sale_stage_changes_require_and_preserve_evidence(self):
         self.activate_business()
         with self.assertRaises(ValueError):
-            self.repo.update_sale_status("business-1", "listed", "evidence://listing")
+            self.repo.update_sale_status("business-1", "listed")
         self.assertEqual(self.repo.sale_history("business-1"), [])
         self.repo.update_sale_status("business-1", "listed", "source://verified-listing")
         self.repo.update_sale_status("business-1", "buyer_review", "artifact://buyer-interest")
