@@ -5,6 +5,7 @@ observations and produces provisional decisions from explicitly supplied evidenc
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 import uuid
@@ -150,6 +151,11 @@ class VentureRepository:
               id TEXT PRIMARY KEY, topic TEXT NOT NULL, approx_traffic TEXT,
               source_url TEXT NOT NULL, retrieved_at TEXT NOT NULL, geography TEXT NOT NULL,
               raw_json TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS market_signal_fingerprints(
+              fingerprint TEXT PRIMARY KEY, signal_id TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS discovery_runs(
+              id TEXT PRIMARY KEY, started_at TEXT NOT NULL, completed_at TEXT NOT NULL,
+              status TEXT NOT NULL, retrieved_count INTEGER NOT NULL, details_json TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS opportunities(
               id TEXT PRIMARY KEY, title TEXT NOT NULL, problem TEXT NOT NULL,
               customer TEXT NOT NULL, geography TEXT NOT NULL, stage TEXT NOT NULL,
@@ -185,12 +191,49 @@ class VentureRepository:
             for item in items:
                 topic = _text(item.get("topic"), "topic")
                 source = _text(item.get("source"), "source")
+                fingerprint = hashlib.sha256((topic.casefold() + "|" + source.casefold()).encode()).hexdigest()
                 sid = str(uuid.uuid4())
+                inserted = c.execute(
+                    "INSERT OR IGNORE INTO market_signal_fingerprints VALUES(?,?)",
+                    (fingerprint, sid),
+                ).rowcount
+                if not inserted:
+                    continue
                 c.execute("INSERT INTO market_signals VALUES(?,?,?,?,?,?,?)",
                           (sid, topic, item.get("approx_traffic"), source, stamp,
                            _text(geography, "geography"), json.dumps(item, sort_keys=True)))
                 saved.append(sid)
         return saved
+
+    def discovery_due(self, interval_minutes):
+        if isinstance(interval_minutes, bool) or not isinstance(interval_minutes, int) or interval_minutes < 5:
+            raise ValueError("Discovery interval must be an integer of at least five minutes")
+        with self.db() as c:
+            row = c.execute("SELECT completed_at FROM discovery_runs ORDER BY completed_at DESC LIMIT 1").fetchone()
+        if not row:
+            return True
+        from datetime import timedelta
+        last = datetime.fromisoformat(row["completed_at"])
+        return datetime.now(timezone.utc) - last >= timedelta(minutes=interval_minutes)
+
+    def record_discovery_run(self, result):
+        if not isinstance(result, dict):
+            raise ValueError("Discovery result must be an object")
+        stamp = _now()
+        run_id = str(uuid.uuid4())
+        with self.db() as c:
+            c.execute(
+                "INSERT INTO discovery_runs VALUES(?,?,?,?,?,?)",
+                (run_id, stamp, stamp, str(result.get("status", "unknown")),
+                 int(result.get("retrieved_count", 0)), json.dumps(result, sort_keys=True)),
+            )
+        return run_id
+
+    def discovery_runs(self, limit=20):
+        with self.db() as c:
+            return [dict(row) for row in c.execute(
+                "SELECT * FROM discovery_runs ORDER BY completed_at DESC LIMIT ?", (int(limit),)
+            )]
 
     def market_signals(self, limit=200):
         with self.db() as c:
