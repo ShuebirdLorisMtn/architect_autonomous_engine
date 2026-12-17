@@ -47,6 +47,7 @@ def make_handler(manager):
                 self.send_header("Content-Length",str(len(data))); self.end_headers(); self.wfile.write(data); return
             if path.startswith("/api/") and not self.require_owner(): return
             if path=="/api/status": return self.send_json(manager.dashboard())
+            if path=="/api/opportunities": return self.send_json(manager.venture.opportunities())
             if path=="/api/projects": return self.send_json(manager.store.projects())
             if path=="/api/approvals": return self.send_json(manager.store.approvals())
             if path=="/api/schedules": return self.send_json(manager.store.schedules())
@@ -78,8 +79,28 @@ def make_handler(manager):
             if not self.require_owner(): return
             try:
                 data=self.read_body()
-                if self.path=="/api/projects":
-                    item=manager.create_project(str(data.get("name","")),str(data.get("idea","")))
+                if self.path=="/api/opportunities":
+                    item=manager.venture.create_opportunity(
+                        data.get("title"), data.get("problem"), data.get("customer"),
+                        data.get("geography", "unspecified"))
+                    return self.send_json(item,201)
+                if self.path.startswith("/api/opportunities/") and self.path.endswith("/evidence"):
+                    oid=self.path.split("/")[-2]
+                    eid=manager.venture.add_evidence(
+                        oid, data.get("source_name"), data.get("source_url"),
+                        data.get("observed_at"), data.get("claim"),
+                        data.get("evidence_type", "observation"),
+                        float(data.get("confidence", 0.5)))
+                    return self.send_json({"id":eid,"status":"evidence_recorded"},201)
+                if self.path.startswith("/api/opportunities/") and self.path.endswith("/assess"):
+                    oid=self.path.split("/")[-2]
+                    result=manager.venture.assess(oid,data.get("findings",{}))
+                    return self.send_json(result,201)
+                if self.path=="/api/businesses":
+                    item=manager.venture.create_business_from_opportunity(
+                        data.get("opportunity_id"), data.get("name"), data.get("scale_facts", {}),
+                        owner_approved=data.get("owner_approved") is True,
+                        assessment_approved=data.get("assessment_approved") is True)
                     return self.send_json(item,201)
                 if self.path.startswith("/api/project/") and self.path.endswith("/run"):
                     pid=self.path.split("/")[-2]
