@@ -179,7 +179,7 @@ class ArchitectPlatformTests(unittest.TestCase):
         result = self.manager.execute_work_package(research["id"])
         self.assertEqual(result["status"], "submitted_for_independent_review")
         self.assertIn("reachable_metadata_only", capture.prompts[0])
-        self.assertIn("does not verify the evidence claim", capture.prompts[0])
+        self.assertIn("not the truth of the source claim", capture.prompts[0])
         artifact = Path(result["artifact_path"]).read_text(encoding="utf-8")
         self.assertIn("Industry condition report", artifact)
         self.assertIn("do not verify the underlying claims", artifact)
