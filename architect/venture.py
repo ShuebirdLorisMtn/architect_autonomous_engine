@@ -812,8 +812,22 @@ class VentureRepository:
             latest = c.execute(
                 "SELECT assessment_json FROM venture_assessments WHERE opportunity_id=? ORDER BY created_at DESC LIMIT 1",
                 (opportunity_id,)).fetchone()
-        if not latest or json.loads(latest["assessment_json"]).get("decision") != "approved_to_build":
+            current_evidence = self._evidence_with_fetch_status(c, opportunity_id)
+        if not latest:
             raise ValueError("Business creation requires a recorded, owner-reviewed assessment approval")
+        assessment_payload = json.loads(latest["assessment_json"])
+        current_readiness = evaluate_build_readiness(
+            assessment_payload.get("findings", {}).get("readiness"), current_evidence
+        )
+        if (
+            assessment_payload.get("decision") != "approved_to_build"
+            or assessment_payload.get("build_readiness", {}).get("ready") is not True
+            or not current_readiness["ready"]
+        ):
+            raise ValueError(
+                "Business creation requires current, complete, owner-reviewed build readiness: "
+                + "; ".join(current_readiness["blocking_reasons"][:8])
+            )
         scale = classify_business_scale(scale_facts)
         bid, stamp = str(uuid.uuid4()), _now()
         with self.db() as c:
