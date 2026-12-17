@@ -165,6 +165,11 @@ class VentureRepository:
               source_url TEXT NOT NULL, observed_at TEXT NOT NULL, claim TEXT NOT NULL,
               evidence_type TEXT NOT NULL, confidence REAL NOT NULL,
               FOREIGN KEY(opportunity_id) REFERENCES opportunities(id));
+            CREATE TABLE IF NOT EXISTS source_fetches(
+              id TEXT PRIMARY KEY, opportunity_id TEXT NOT NULL, evidence_id TEXT NOT NULL,
+              fetched_at TEXT NOT NULL, status TEXT NOT NULL, result_json TEXT NOT NULL,
+              FOREIGN KEY(opportunity_id) REFERENCES opportunities(id),
+              FOREIGN KEY(evidence_id) REFERENCES opportunity_evidence(id));
             CREATE TABLE IF NOT EXISTS venture_assessments(
               id TEXT PRIMARY KEY, opportunity_id TEXT NOT NULL, assessment_json TEXT NOT NULL,
               created_at TEXT NOT NULL,
@@ -270,6 +275,64 @@ class VentureRepository:
                       (eid, opportunity_id, source_name, source_url, observed_at, claim,
                        evidence_type, float(confidence)))
         return eid
+
+    def verify_evidence_source(self, opportunity_id, evidence_id, verifier=None):
+        """Check source reachability and page metadata; never upgrade claim truth or confidence."""
+        with self.db() as c:
+            evidence = c.execute(
+                "SELECT * FROM opportunity_evidence WHERE id=? AND opportunity_id=?",
+                (evidence_id, opportunity_id),
+            ).fetchone()
+        if not evidence:
+            raise ValueError("Evidence record not found for this opportunity")
+        if verifier is None:
+            from .source_verification import SourceVerifier
+            verifier = SourceVerifier()
+        result = verifier.verify_url(evidence["source_url"])
+        fetch_id = str(uuid.uuid4())
+        fetched_at = result.get("fetched_at") or _now()
+        with self.db() as c:
+            c.execute(
+                "INSERT INTO source_fetches VALUES(?,?,?,?,?,?)",
+                (fetch_id, opportunity_id, evidence_id, fetched_at,
+                 result.get("status", "unknown"), json.dumps(result, sort_keys=True)),
+            )
+        return {
+            "id": fetch_id,
+            "opportunity_id": opportunity_id,
+            "evidence_id": evidence_id,
+            **result,
+            "warning": (
+                "This check establishes only that a public page was reachable and exposes "
+                "the returned metadata. It does not verify the evidence claim, customer demand, "
+                "market size, supplier capability, or any financial assertion."
+            ),
+        }
+
+    def source_fetches(self, opportunity_id, evidence_id=None):
+        with self.db() as c:
+            if evidence_id:
+                rows = c.execute(
+                    "SELECT * FROM source_fetches WHERE opportunity_id=? AND evidence_id=? "
+                    "ORDER BY fetched_at DESC",
+                    (opportunity_id, evidence_id),
+                ).fetchall()
+            else:
+                rows = c.execute(
+                    "SELECT * FROM source_fetches WHERE opportunity_id=? ORDER BY fetched_at DESC",
+                    (opportunity_id,),
+                ).fetchall()
+        return [
+            {
+                "id": row["id"],
+                "opportunity_id": row["opportunity_id"],
+                "evidence_id": row["evidence_id"],
+                "fetched_at": row["fetched_at"],
+                "status": row["status"],
+                **json.loads(row["result_json"]),
+            }
+            for row in rows
+        ]
 
     def assess(self, opportunity_id, findings):
         if not isinstance(findings, dict):
