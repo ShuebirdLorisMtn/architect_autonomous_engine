@@ -219,3 +219,76 @@ class _Connection:
         else:
             self.connection.commit()
         self.connection.close()
+
+
+class OpportunityWorkPlanner:
+    """Build a role-owned research plan from a sourced opportunity, never from a blank idea."""
+
+    PLAN = (
+        ("research", "Validate market and customer evidence", "Source-backed demand and competitor dossier",
+         ["Primary-source evidence for customer problem", "Buyer segments and alternatives identified",
+          "Contradictory evidence and unknowns recorded"], [], "strategy"),
+        ("strategy", "Determine business-model and scale fit", "Evidence-linked strategic options and scale recommendation",
+         ["At least two viable models compared where evidence permits", "Scale choice tied to reachable demand and capacity",
+          "Stop conditions and missing evidence stated"], ["research"], "finance"),
+        ("product", "Verify offer and physical/digital delivery feasibility", "Offer specification and sourcing feasibility dossier",
+         ["Required inputs, suppliers or build capabilities identified", "Quotes and specifications sourced or explicitly unavailable",
+          "No unverified supplier or cost represented as fact"], ["strategy"], "operations"),
+        ("brand", "Establish differentiated and defensible positioning", "Positioning and claims substantiation brief",
+         ["Positioning tied to verified customer needs", "Competitor distinction evidenced", "Unsubstantiated claims excluded"],
+         ["strategy", "product"], "content"),
+        ("content", "Design proof-safe content assets", "Content system and production briefs",
+         ["Audience and message trace to approved research", "Every factual claim has a substantiation reference",
+          "Production requirements and owners defined"], ["brand", "product"], "brand"),
+        ("growth", "Evaluate organic and paid-independent distribution channels", "Channel opportunity and experiment plan",
+         ["Channel fit supported by audience evidence", "Community and platform rules identified",
+          "Experiments include costs, metrics, and stop criteria"], ["research", "brand", "content"], "analytics"),
+        ("sales", "Validate customer journey and conversion mechanics", "Buyer journey and sales validation plan",
+         ["Purchase barriers and alternatives documented", "Conversion assumptions labelled as hypotheses",
+          "Customer contact requires consent and approval"], ["research", "product", "brand"], "strategy"),
+        ("finance", "Establish traceable unit economics and capital needs", "Source-backed financial model inputs and scenarios",
+         ["Every numeric input has a source or is marked unknown", "Working capital and cash timing considered",
+          "No unsupported revenue or margin forecast"], ["research", "product", "sales"], "operations"),
+        ("operations", "Design repeatable operating and fulfillment processes", "Operating model, SOP outline, and capacity requirements",
+         ["Order/service delivery and exception paths mapped", "Staffing, facilities, equipment, and supplier needs identified",
+          "Business continuity and sale-transfer considerations included"], ["product", "finance"], "compliance"),
+        ("compliance", "Identify jurisdiction-specific legal and risk gates", "Sourced risk and compliance register",
+         ["Jurisdictions and applicable obligations identified", "Primary legal/regulatory sources cited",
+          "Qualified professional review requirements stated"], ["operations", "finance"], "engineering"),
+        ("engineering", "Specify and validate required technical systems", "Technical architecture, controls, and implementation plan",
+         ["Requirements trace to approved operating model", "Security, privacy, resilience, and rollback covered",
+          "No integration represented as live unless tested"], ["product", "compliance"], "operations"),
+        ("analytics", "Define measurement and evidence reconciliation", "Operating scorecard and learning system",
+         ["Metric definitions and data sources specified", "Attribution limitations and review cadence stated",
+          "Business proof and exit-readiness measures included"], ["growth", "sales", "finance", "operations"], "strategy"),
+    )
+
+    def __init__(self, venture_repository, work_package_repository):
+        self.venture = venture_repository
+        self.packages = work_package_repository
+
+    def plan(self, opportunity_id):
+        opportunity = self.venture.get_opportunity(opportunity_id)
+        if not opportunity:
+            raise ValueError("Opportunity not found")
+        if not opportunity["evidence"]:
+            raise ValueError("A research plan requires at least one sourced evidence record")
+        project_id = "opportunity:" + opportunity_id
+        existing = self.packages.list(project_id)
+        if existing:
+            return {"opportunity_id": opportunity_id, "status": "already_planned",
+                    "work_packages": existing}
+        created = {}
+        for role, objective, deliverable, criteria, dependencies, reviewer in self.PLAN:
+            dependency_ids = [created[key]["id"] for key in dependencies]
+            created[role] = self.packages.create(
+                project_id=project_id,
+                objective=objective,
+                deliverable=deliverable,
+                acceptance_criteria=criteria,
+                lead_agent=role,
+                dependencies=dependency_ids,
+                reviewer_agent=reviewer,
+            )
+        return {"opportunity_id": opportunity_id, "status": "planned",
+                "work_packages": list(created.values())}
