@@ -182,3 +182,14 @@ Each work package has one accountable specialist lead, explicit acceptance crite
 Sale-process status is stored separately from operating status: listing or buyer diligence does not pause operations. A completed transfer requires owner approval and transfer evidence. Wind-down requires a separate explicit approval and continuity plan. Each business has its own reinvestment rate. Allocation calculations first account for taxes, debt, working capital, maintenance/capital needs, and reserves; they do not establish audited cash or legal distributability.
 
 These controls are foundations, not evidence that the platform is fully operational. The business lifecycle repository still needs to be connected to a complete approved business-creation and accounting integration flow before live portfolio use.
+
+
+## Autonomous discovery foundation
+
+The dashboard no longer asks the owner to invent or manually submit business ideas. The public-signal scan collects Google Trends search-interest items and Google News industry-monitoring headlines, preserves source URLs and retrieval metadata, and records partial source failures. These are leads only—not verified demand, willingness to pay, supplier availability, profitability, or investment recommendations. They are kept separate from the opportunity pipeline.
+
+Manual opportunity creation through the public API is disabled. A future discovery/research service must investigate signals against primary sources and direct customer evidence before it can create a qualified opportunity. The current evidence-gated 12-specialist planner accepts only an existing opportunity with at least one sourced evidence record:
+
+- `POST /api/opportunities/{id}/plan`
+
+The planner creates one accountable work package per specialist role, with role-specific deliverables, acceptance criteria, explicit dependencies, and a different independent reviewer. Plans are idempotent. A work package cannot start until its dependencies have been accepted.
