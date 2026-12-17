@@ -280,6 +280,7 @@ class ArchitectPlatformTests(unittest.TestCase):
             spending.return_value.search_awards.return_value = [award]
             spending.return_value.last_response = procurement_response
             spending.return_value.failures = []
+            spending.return_value.endpoint = "https://api.usaspending.gov/api/v2/search/spending_by_award/"
             result = self.manager.investigate_next_signal()
         self.assertEqual(result["status"], "opportunity_created", result)
         self.assertEqual(result["federal_procurement_awards_found"], 1)
