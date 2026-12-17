@@ -1,0 +1,168 @@
+import json
+import sqlite3
+import uuid
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from .config import SETTINGS
+
+def utcnow():
+    return datetime.now(timezone.utc).isoformat()
+
+class Store:
+    def __init__(self, path=None):
+        self.path = Path(path or SETTINGS.database)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self.db() as c:
+            c.executescript("""
+            CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,name TEXT NOT NULL,idea TEXT NOT NULL,status TEXT NOT NULL,trust_level TEXT NOT NULL DEFAULT 'TRAINING',created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,agent TEXT NOT NULL,title TEXT NOT NULL,details TEXT NOT NULL,status TEXT NOT NULL,created_at TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS artifacts(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,kind TEXT NOT NULL,title TEXT NOT NULL,path TEXT NOT NULL,created_at TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS approvals(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,action TEXT NOT NULL,details TEXT NOT NULL,status TEXT NOT NULL,created_at TEXT NOT NULL,decided_at TEXT);
+            CREATE TABLE IF NOT EXISTS memories(id TEXT PRIMARY KEY,project_id TEXT,scope TEXT NOT NULL,category TEXT NOT NULL,content TEXT NOT NULL,evidence TEXT NOT NULL,confidence REAL NOT NULL,created_at TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT,project_id TEXT,event TEXT NOT NULL,details TEXT NOT NULL,created_at TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS integrations(id TEXT PRIMARY KEY,name TEXT NOT NULL,kind TEXT NOT NULL,status TEXT NOT NULL,config_json TEXT NOT NULL,updated_at TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS schedules(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,name TEXT NOT NULL,interval_minutes INTEGER NOT NULL,enabled INTEGER NOT NULL,next_run TEXT,created_at TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id);
+            CREATE INDEX IF NOT EXISTS idx_memories_scope ON memories(project_id,scope,category);
+            """)
+    @contextmanager
+    def db(self):
+        connection = sqlite3.connect(self.path, timeout=30)
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA foreign_keys=ON")
+        try:
+            yield connection
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+    def event(self, project_id, event, details=""):
+        with self.db() as c:
+            c.execute("INSERT INTO events(project_id,event,details,created_at) VALUES(?,?,?,?)",
+                      (project_id,event,details,utcnow()))
+
+    def create_project(self, name, idea):
+        pid = str(uuid.uuid4()); stamp = utcnow()
+        with self.db() as c:
+            c.execute("INSERT INTO projects VALUES(?,?,?,?,?,?,?)",
+                      (pid,name.strip(),idea.strip(),"active","TRAINING",stamp,stamp))
+        self.event(pid,"project.created",name)
+        return self.project(pid)
+
+    def project(self, pid):
+        with self.db() as c:
+            row = c.execute("SELECT * FROM projects WHERE id=?",(pid,)).fetchone()
+            return dict(row) if row else None
+
+    def projects(self):
+        with self.db() as c:
+            return [dict(x) for x in c.execute("SELECT * FROM projects ORDER BY created_at DESC")]
+
+    def add_task(self, pid, agent, title, details, status="completed"):
+        tid = str(uuid.uuid4())
+        with self.db() as c:
+            c.execute("INSERT INTO tasks VALUES(?,?,?,?,?,?,?)",
+                      (tid,pid,agent,title,details,status,utcnow()))
+        self.event(pid,"task."+status,agent+": "+title)
+        return tid
+
+    def tasks(self, pid):
+        with self.db() as c:
+            return [dict(x) for x in c.execute("SELECT * FROM tasks WHERE project_id=? ORDER BY created_at DESC",(pid,))]
+
+    def add_artifact(self, pid, kind, title, path):
+        aid = str(uuid.uuid4())
+        with self.db() as c:
+            c.execute("INSERT INTO artifacts VALUES(?,?,?,?,?,?)",(aid,pid,kind,title,str(path),utcnow()))
+        return aid
+
+    def artifacts(self, pid):
+        with self.db() as c:
+            return [dict(x) for x in c.execute("SELECT * FROM artifacts WHERE project_id=? ORDER BY created_at DESC",(pid,))]
+
+    def request_approval(self, pid, action, details):
+        aid = str(uuid.uuid4())
+        with self.db() as c:
+            c.execute("INSERT INTO approvals VALUES(?,?,?,?,?,?,?)",
+                      (aid,pid,action,details,"pending",utcnow(),None))
+        self.event(pid,"approval.requested",action)
+        return aid
+
+    def decide_approval(self, aid, decision):
+        if decision not in ("approved","rejected"):
+            raise ValueError("Decision must be approved or rejected")
+        with self.db() as c:
+            cur = c.execute("UPDATE approvals SET status=?,decided_at=? WHERE id=? AND status='pending'",
+                            (decision,utcnow(),aid))
+            if cur.rowcount != 1:
+                raise ValueError("Approval not found or already decided")
+            row = c.execute("SELECT project_id,action FROM approvals WHERE id=?",(aid,)).fetchone()
+        self.event(row["project_id"],"approval."+decision,row["action"])
+
+    def approvals(self, pid=None):
+        with self.db() as c:
+            if pid:
+                rows = c.execute("SELECT * FROM approvals WHERE project_id=? ORDER BY created_at DESC",(pid,))
+            else:
+                rows = c.execute("SELECT * FROM approvals ORDER BY created_at DESC")
+            return [dict(x) for x in rows]
+
+    def remember(self, project_id, scope, category, content, evidence="", confidence=0.5):
+        if scope not in ("agency","project"):
+            raise ValueError("Memory scope must be agency or project")
+        if scope == "project" and not project_id:
+            raise ValueError("Project memory requires a project")
+        mid = str(uuid.uuid4())
+        with self.db() as c:
+            c.execute("INSERT INTO memories VALUES(?,?,?,?,?,?,?,?)",
+                      (mid,project_id if scope=="project" else None,scope,category,content,evidence,max(0,min(1,float(confidence))),utcnow()))
+        if project_id: self.event(project_id,"memory.saved",category)
+        return mid
+
+    def memories(self, project_id=None, include_agency=True):
+        with self.db() as c:
+            if project_id and include_agency:
+                rows = c.execute("SELECT * FROM memories WHERE scope='agency' OR (scope='project' AND project_id=?) ORDER BY created_at DESC",(project_id,))
+            elif project_id:
+                rows = c.execute("SELECT * FROM memories WHERE scope='project' AND project_id=? ORDER BY created_at DESC",(project_id,))
+            else:
+                rows = c.execute("SELECT * FROM memories WHERE scope='agency' ORDER BY created_at DESC")
+            return [dict(x) for x in rows]
+
+    def set_trust(self, pid, level):
+        if level not in ("TRAINING","PROVEN","TRUSTED"):
+            raise ValueError("Unknown trust level")
+        with self.db() as c:
+            cur=c.execute("UPDATE projects SET trust_level=?,updated_at=? WHERE id=?",(level,utcnow(),pid))
+            if cur.rowcount != 1: raise ValueError("Project not found")
+        self.event(pid,"trust.changed",level)
+
+    def events(self, pid=None, limit=200):
+        with self.db() as c:
+            if pid: rows=c.execute("SELECT * FROM events WHERE project_id=? ORDER BY id DESC LIMIT ?",(pid,limit))
+            else: rows=c.execute("SELECT * FROM events ORDER BY id DESC LIMIT ?",(limit,))
+            return [dict(x) for x in rows]
+
+    def add_integration(self,name,kind,status="not_configured",config=None):
+        iid=str(uuid.uuid4())
+        with self.db() as c:
+            c.execute("INSERT INTO integrations VALUES(?,?,?,?,?,?)",
+                      (iid,name,kind,status,json.dumps(config or {}),utcnow()))
+        return iid
+
+    def integrations(self):
+        with self.db() as c:
+            return [dict(x) for x in c.execute("SELECT id,name,kind,status,updated_at FROM integrations ORDER BY name")]
+
+    def add_schedule(self,pid,name,interval_minutes):
+        if interval_minutes < 5: raise ValueError("Minimum schedule interval is 5 minutes")
+        sid=str(uuid.uuid4())
+        with self.db() as c:
+            c.execute("INSERT INTO schedules VALUES(?,?,?,?,?,?,?)",
+                      (sid,pid,name,interval_minutes,1,None,utcnow()))
+        self.event(pid,"schedule.created",name)
+        return sid
