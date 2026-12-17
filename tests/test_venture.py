@@ -1,0 +1,82 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from architect.venture import (
+    VentureRepository, classify_business_scale, evaluate_exit_readiness,
+)
+
+
+class VentureFoundationTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = VentureRepository(Path(self.tmp.name) / "venture.db")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_new_database_starts_without_fake_opportunities_or_businesses(self):
+        self.assertEqual(self.repo.opportunities(), [])
+
+    def test_scale_classifier_does_not_equate_growth_with_success(self):
+        facts = {
+            "reachable_customers": 240, "owner_capacity": 1,
+            "available_capital": 5000, "market_reach": "local",
+            "operational_complexity": "low", "repeatable_delivery": True,
+            "growth_intent": "lifestyle",
+        }
+        result = classify_business_scale(facts)
+        self.assertEqual(result["recommended_scale"], "MICRO_LOCAL")
+        self.assertTrue(result["provisional"])
+        self.assertTrue(result["growth_is_not_automatic"])
+
+    def test_scale_recommendation_discloses_missing_inputs(self):
+        result = classify_business_scale({"growth_intent": "balanced"})
+        self.assertEqual(result["confidence"], "low")
+        self.assertGreater(len(result["missing_inputs"]), 0)
+
+    def test_exit_readiness_never_claims_sale_ready_from_checklist_score(self):
+        result = evaluate_exit_readiness({key: True for key in (
+            "verified_financials", "repeatable_revenue", "documented_operations",
+            "founder_independence", "transferable_assets", "customer_supplier_transfer",
+            "compliance_clearance", "risk_register",
+        )})
+        self.assertEqual(result["documentation_completeness_pct"], 100)
+        self.assertFalse(result["sale_ready"])
+
+    def test_opportunity_requires_source_evidence_before_business_creation(self):
+        opp = self.repo.create_opportunity(
+            "Evidence-backed candidate", "A documented customer problem",
+            "Identified buyer group", "United States",
+        )
+        with self.assertRaises(ValueError):
+            self.repo.create_business_from_opportunity(
+                opp["id"], "Candidate Business",
+                {"growth_intent": "balanced"}, True, True,
+            )
+        self.repo.add_evidence(
+            opp["id"], "Public source", "https://example.org/report",
+            "2026-12-16T00:00:00Z", "The source documents the stated problem.",
+            "observation", 0.8,
+        )
+        with self.assertRaises(ValueError):
+            self.repo.create_business_from_opportunity(
+                opp["id"], "Candidate Business",
+                {"growth_intent": "balanced"}, False, True,
+            )
+        built = self.repo.create_business_from_opportunity(
+            opp["id"], "Candidate Business",
+            {"growth_intent": "balanced"}, True, True,
+        )
+        self.assertEqual(built["stage"], "building")
+        self.assertEqual(built["opportunity_id"], opp["id"])
+
+    def test_assessment_with_no_evidence_defers(self):
+        opp = self.repo.create_opportunity("Candidate", "Problem", "Buyers", "Local")
+        result = self.repo.assess(opp["id"], {"market_size": "unknown"})
+        self.assertEqual(result["decision"], "defer")
+        self.assertEqual(result["status"], "insufficient_evidence")
+
+
+if __name__ == "__main__":
+    unittest.main()
