@@ -48,6 +48,19 @@ class AgencyManager:
         validate_agent_roster(AGENT_TYPES)
         self.agents=[kind(self.model) for kind in AGENT_TYPES]
 
+    def scan_market_discovery(self, geography="US"):
+        """Collect and persist public leads only; never creates an opportunity or business."""
+        from .integrations import IntegrationRegistry
+        result = IntegrationRegistry().market_signals(geography)
+        if result.get("items"):
+            result["stored_count"] = len(
+                self.venture.record_market_signals(result["items"], geography)
+            )
+        else:
+            result["stored_count"] = 0
+        result["discovery_run_id"] = self.venture.record_discovery_run(result)
+        return result
+
     def create_project(self,name,idea):
         if not name.strip() or not idea.strip():
             raise ValueError("Workspace name and business idea are required")
