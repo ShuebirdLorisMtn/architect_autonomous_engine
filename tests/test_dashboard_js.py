@@ -47,6 +47,7 @@ class DashboardJavaScriptTests(unittest.TestCase):
         self.assertIn("View market participant leads", html)
         self.assertIn("/market-participants", html)
         self.assertIn("not verified suppliers, competitors, or partners", html)
+        self.assertIn("naics_code_vintage", html)
         self.assertIn("/verify", html)
         self.assertIn("/fetches", html)
 
