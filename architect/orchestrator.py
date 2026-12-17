@@ -1,4 +1,5 @@
 from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
 import json
 import math
 import html
@@ -12,6 +13,8 @@ from .store import Store
 from .venture import VentureRepository
 from .workflow import WorkPackageRepository, OpportunityWorkPlanner
 from .business_lifecycle import BusinessContinuityRepository
+from .integrations import GoogleNewsRSS
+from .source_verification import SourceVerifier
 
 def safe_slug(value):
     return (re.sub(r"[^a-z0-9]+","-",value.lower()).strip("-") or "project")[:60]
@@ -413,6 +416,146 @@ class AgencyManager:
             "warning": "Reviewer assessed artifact criteria only; external source authenticity and real-world claims remain unverified.",
             "work_package": reviewed_package,
         }
+
+    def investigate_next_signal(self):
+        """Turn one public news signal into a clearly unqualified research hypothesis, never a business."""
+        investigation = self.venture.claim_next_signal_investigation()
+        if not investigation:
+            return {"status": "idle", "reason": "No queued public signal investigations"}
+        signal_id = investigation["signal_id"]
+        signal = investigation["signal"]
+        topic = investigation["topic"]
+        try:
+            related = GoogleNewsRSS().fetch_topic(topic, limit=10)
+            if not related:
+                result = {
+                    "reason": "No related publisher coverage was retrieved",
+                    "provider_failures": GoogleNewsRSS().failures,
+                    "signal_topic": topic,
+                }
+                self.venture.complete_signal_investigation(
+                    signal_id, "insufficient_sources", result
+                )
+                return {"status": "insufficient_sources", **result}
+
+            verifier = SourceVerifier()
+
+            def check_source(source):
+                try:
+                    fetched = verifier.verify_url(source["source"])
+                except Exception as exc:
+                    fetched = {
+                        "status": "unreachable_or_rejected",
+                        "error": str(exc),
+                        "requested_url": source.get("source"),
+                        "fetched_at": None,
+                    }
+                self.venture.record_signal_investigation_source(
+                    signal_id, source, fetched
+                )
+                return source, fetched
+
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                checked = list(pool.map(check_source, related[:10]))
+
+            reachable_by_domain = {}
+            for source, fetched in checked:
+                domain = str(fetched.get("domain") or "").lower().removeprefix("www.")
+                if (
+                    fetched.get("status") not in (
+                        "reachable_metadata_only", "reachable_unsupported_content_type"
+                    )
+                    or not domain
+                    or domain == "news.google.com"
+                    or domain.endswith(".google.com")
+                ):
+                    continue
+                reachable_by_domain.setdefault(domain, (source, fetched))
+
+            if len(reachable_by_domain) < 3:
+                result = {
+                    "signal_topic": topic,
+                    "related_articles_retrieved": len(related),
+                    "reachable_independent_domains": len(reachable_by_domain),
+                    "required_independent_domains": 3,
+                    "source_records": self.venture.signal_investigation_sources(signal_id),
+                    "reason": "Insufficient distinct reachable publisher domains; no opportunity was created.",
+                }
+                self.venture.complete_signal_investigation(
+                    signal_id, "insufficient_sources", result
+                )
+                return {"status": "insufficient_sources", **result}
+
+            geography = investigation.get("geography") or "US"
+            existing = next((
+                item for item in self.venture.opportunities()
+                if item["title"] == topic and item["geography"] == geography
+            ), None)
+            if existing and existing["stage"] in ("rejected", "deferred", "sold"):
+                result = {
+                    "signal_topic": topic,
+                    "existing_opportunity_id": existing["id"],
+                    "reason": "A matching opportunity is already closed or deferred; it was not reopened automatically.",
+                }
+                self.venture.complete_signal_investigation(
+                    signal_id, "deferred", result
+                )
+                return {"status": "deferred", **result}
+
+            opportunity = existing or self.venture.create_opportunity(
+                topic,
+                "Unverified research hypothesis: public reporting suggests a possible market issue or change. "
+                "Determine whether a real customer problem exists; do not assume demand.",
+                "Unknown — identify and validate buyer segments through direct research.",
+                geography,
+            )
+            current = self.venture.get_opportunity(opportunity["id"])
+            existing_urls = {item["source_url"] for item in current["evidence"]}
+            added_evidence = 0
+            selected_sources = list(reachable_by_domain.values())[:5]
+            for source, fetched in selected_sources:
+                source_url = source["source"]
+                if source_url in existing_urls:
+                    continue
+                evidence_id = self.venture.add_evidence(
+                    opportunity["id"],
+                    source.get("source_name") or "Unknown publisher",
+                    source_url,
+                    source.get("published_at") or source.get("observed_at") or _now(),
+                    "Secondary-source headline: " + source["topic"] +
+                    ". This is a reported claim for research, not direct buyer evidence or proof of demand.",
+                    "hypothesis",
+                    0.2,
+                )
+                self.venture.record_source_fetch_result(
+                    opportunity["id"], evidence_id, fetched
+                )
+                added_evidence += 1
+
+            plan = self.opportunity_planner.plan(opportunity["id"])
+            result = {
+                "signal_topic": topic,
+                "opportunity_id": opportunity["id"],
+                "opportunity_stage": opportunity["stage"],
+                "opportunity_is_hypothesis_only": True,
+                "customer_validation": "not_performed",
+                "supplier_validation": "not_performed",
+                "direct_buyer_evidence": "not_obtained",
+                "reachable_source_domains": sorted(reachable_by_domain),
+                "evidence_records_added": added_evidence,
+                "work_packages_created": len(plan["work_packages"]),
+                "warning": "This creates a research hypothesis only. It is not a qualified opportunity, business, proof of demand, or authorization to build.",
+            }
+            self.venture.complete_signal_investigation(
+                signal_id, "opportunity_created", result, opportunity["id"]
+            )
+            return {"status": "opportunity_created", **result}
+        except Exception as exc:
+            result = {"signal_topic": topic, "error": str(exc)}
+            self.venture.complete_signal_investigation(
+                signal_id, "failed", result
+            )
+            return {"status": "failed", **result}
 
     def create_project(self,name,idea):
         if not name.strip() or not idea.strip():
