@@ -67,7 +67,7 @@ class BusinessContinuityTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.repo.update_sale_status("business-1", "due_diligence", "evidence://invalid-skip")
         self.assertEqual(self.repo.get("business-1")["sale_status"], "not_listed")
-        self.repo.update_sale_status("business-1", "listed", "evidence://listing")
+        self.list_business("evidence://listing")
         with self.assertRaises(ValueError):
             self.repo.update_sale_status("business-1", "offer_received", "evidence://invalid-offer")
         self.assertEqual(self.repo.get("business-1")["operating_status"], "operating")
