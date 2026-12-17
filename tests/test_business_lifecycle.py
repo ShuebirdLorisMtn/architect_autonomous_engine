@@ -1,0 +1,72 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from architect.business_lifecycle import (
+    BusinessContinuityRepository, calculate_profit_allocation,
+)
+
+
+class BusinessContinuityTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = BusinessContinuityRepository(Path(self.tmp.name) / "business.db")
+        self.repo.register("business-1", 0.30)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_listing_never_suspends_operations(self):
+        for state in ("listed", "buyer_review", "due_diligence", "offer_received"):
+            item = self.repo.update_sale_status("business-1", state)
+            self.assertEqual(item["operating_status"], "operating")
+            self.assertEqual(item["sale_status"], state)
+
+    def test_sale_requires_owner_approval_and_transfer_evidence(self):
+        with self.assertRaises(ValueError):
+            self.repo.complete_sale("business-1", "", "transfer-doc")
+        with self.assertRaises(ValueError):
+            self.repo.complete_sale("business-1", "approval-1", "")
+        item = self.repo.complete_sale("business-1", "approval-1", "transfer-doc")
+        self.assertEqual(item["operating_status"], "transferred")
+        self.assertEqual(item["sale_status"], "sold")
+
+    def test_wind_down_requires_explicit_approval_and_plan(self):
+        with self.assertRaises(ValueError):
+            self.repo.approve_wind_down("business-1", "", "customer transition")
+        item = self.repo.approve_wind_down("business-1", "approval-2", "customer transition")
+        self.assertEqual(item["operating_status"], "wind_down_approved")
+
+    def test_profit_is_allocated_only_after_obligations_and_reserves(self):
+        result = calculate_profit_allocation(
+            net_profit=10000, taxes_due=1500, debt_obligations=500,
+            working_capital_need=1000, maintenance_and_capex=500,
+            reserve_contribution=500, reinvestment_rate=0.30,
+        )
+        self.assertEqual(result["available_for_allocation"], 6000)
+        self.assertEqual(result["business_reinvestment"], 1800)
+        self.assertEqual(result["creator_distribution"], 4200)
+
+    def test_reinvestment_rate_is_business_specific_and_bounded(self):
+        self.repo.update_reinvestment_rate("business-1", 0.65)
+        result = self.repo.record_period_allocation(
+            "business-1", "2026-Q4", net_profit=1000, taxes_due=0,
+            debt_obligations=0, working_capital_need=0,
+            maintenance_and_capex=0, reserve_contribution=0,
+        )
+        self.assertEqual(result["business_reinvestment"], 650)
+        self.assertEqual(result["creator_distribution"], 350)
+        with self.assertRaises(ValueError):
+            self.repo.update_reinvestment_rate("business-1", 1.1)
+
+    def test_allocation_does_not_invent_profit(self):
+        with self.assertRaises(ValueError):
+            calculate_profit_allocation(
+                net_profit=-100, taxes_due=0, debt_obligations=0,
+                working_capital_need=0, maintenance_and_capex=0,
+                reserve_contribution=0, reinvestment_rate=0.5,
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
