@@ -166,6 +166,24 @@ class WorkPackageRepository:
             )
         return self.get(package_id)
 
+    def revise(self, package_id, lead_agent, evidence):
+        evidence = str(evidence or "").strip()
+        with self._db() as db:
+            row = db.execute("SELECT lead_agent,status FROM work_packages WHERE id=?", (package_id,)).fetchone()
+            if not row:
+                raise ValueError("Work package not found")
+            if row["lead_agent"] != lead_agent:
+                raise ValueError("Only the accountable lead may resubmit revised work")
+            if row["status"] != "revision_required":
+                raise ValueError("Only work returned for revision can be resubmitted")
+            if not evidence:
+                raise ValueError("Revised deliverable evidence reference is required")
+            db.execute(
+                "UPDATE work_packages SET status='in_review',evidence=?,review_notes='',updated_at=? WHERE id=?",
+                (evidence, _now(), package_id),
+            )
+        return self.get(package_id)
+
     def review(self, package_id, reviewer_agent, accepted, notes):
         notes = str(notes or "").strip()
         with self._db() as db:
