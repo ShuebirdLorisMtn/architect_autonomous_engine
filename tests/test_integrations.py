@@ -1,5 +1,6 @@
 import io
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -34,9 +35,12 @@ class ResearchAdapterTests(unittest.TestCase):
     @patch("architect.integrations.urllib.request.urlopen")
     def test_news_query_failure_does_not_abort_remaining_discovery(self, mocked_open):
         calls = {"count": 0}
+        lock = threading.Lock()
         def response(*args, **kwargs):
-            calls["count"] += 1
-            if calls["count"] == 1:
+            with lock:
+                calls["count"] += 1
+                current = calls["count"]
+            if current == 1:
                 raise TimeoutError("one query timed out")
             return io.BytesIO(NEWS_XML)
         mocked_open.side_effect = response
