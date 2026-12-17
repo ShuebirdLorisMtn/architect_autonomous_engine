@@ -605,7 +605,11 @@ class VentureRepository:
         claim = _text(claim, "claim")
         if not 0 <= float(confidence) <= 1:
             raise ValueError("confidence must be between 0 and 1")
-        if evidence_type not in ("observation", "estimate", "hypothesis", "counter_evidence", "public_data"):
+        if evidence_type not in (
+            "observation", "estimate", "hypothesis", "counter_evidence", "public_data",
+            "quote", "financial_record", "actual_transaction", "operational_test",
+            "official_source", "compliance_review", "documentation",
+        ):
             raise ValueError("invalid evidence_type")
         eid = str(uuid.uuid4())
         with self.db() as c:
