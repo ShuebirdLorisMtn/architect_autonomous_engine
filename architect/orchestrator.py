@@ -638,6 +638,10 @@ class AgencyManager:
                 "supplier_validation": "not_performed",
                 "direct_buyer_evidence": "not_obtained",
                 "federal_procurement_awards_found": len(awards),
+                "procurement_api_messages": (
+                    procurement_adapter.last_response.get("messages", [])
+                    if procurement_adapter.last_response else []
+                ),
                 "provider_failures": news_adapter.failures + procurement_adapter.failures,
                 "reachable_source_domains": sorted(reachable_by_domain),
                 "source_tier_candidate_counts": source_tier_counts,
