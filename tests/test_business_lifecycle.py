@@ -131,6 +131,30 @@ class BusinessContinuityTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.repo.update_reinvestment_rate("business-1", 1.1)
 
+    def test_recorded_allocation_requires_reconciliation_and_evidence(self):
+        self.activate_business()
+        inputs = dict(
+            net_profit=1000, taxes_due=0, debt_obligations=0,
+            working_capital_need=0, maintenance_and_capex=0,
+            reserve_contribution=0,
+        )
+        with self.assertRaises(ValueError):
+            self.repo.record_period_allocation("business-1", "2026-Q4", **inputs)
+        with self.assertRaises(ValueError):
+            self.repo.record_period_allocation(
+                "business-1", "2026-Q4", reconciliation_confirmed=True, **inputs
+            )
+        recorded = self.repo.record_period_allocation(
+            "business-1", "2026-Q4", reconciliation_confirmed=True,
+            evidence_ref="ledger://reconciled/2026-Q4", **inputs
+        )
+        self.assertEqual(recorded["evidence_ref"], "ledger://reconciled/2026-Q4")
+        with self.assertRaises(ValueError):
+            self.repo.record_period_allocation(
+                "business-1", "2026-Q4", reconciliation_confirmed=True,
+                evidence_ref="ledger://duplicate", **inputs
+            )
+
     def test_allocation_blocks_distribution_when_obligations_exceed_profit(self):
         result = calculate_profit_allocation(
             net_profit=1000, taxes_due=800, debt_obligations=500,
