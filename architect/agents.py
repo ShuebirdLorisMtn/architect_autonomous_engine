@@ -155,3 +155,14 @@ A lesson requires outcome evidence, context, date and confidence. Distinguish co
 Never turn an unverified assumption into agency-wide knowledge."""
 
 AGENT_TYPES = [MarketResearchAgent,StrategyAgent,ProductAgent,BrandAgent,ContentAgent,GrowthAgent,SalesAgent,FinanceAgent,OperationsAgent,ComplianceAgent,EngineeringAgent,AnalyticsAgent]
+
+
+def validate_agent_roster(agent_types=AGENT_TYPES):
+    """Reject duplicate role ownership in the specialist roster."""
+    keys = [agent.key for agent in agent_types]
+    titles = [agent.title for agent in agent_types]
+    if len(keys) != len(set(keys)) or len(titles) != len(set(titles)):
+        raise ValueError("Specialist roster contains duplicate task ownership")
+    if any(not agent.responsibility.strip() for agent in agent_types):
+        raise ValueError("Every specialist must have an explicit responsibility")
+    return True
