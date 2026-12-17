@@ -176,7 +176,8 @@ class Store:
         with self.db() as c:
             rows=c.execute("SELECT * FROM schedules WHERE project_id=? ORDER BY created_at DESC",(pid,)) if pid else c.execute("SELECT * FROM schedules ORDER BY created_at DESC")
             return [dict(x) for x in rows]
-\n    def add_integration(self,name,kind,status="not_configured",config=None):
+
+    def add_integration(self,name,kind,status="not_configured",config=None):
         iid=str(uuid.uuid4())
         with self.db() as c:
             c.execute("INSERT INTO integrations VALUES(?,?,?,?,?,?)",
@@ -186,12 +187,3 @@ class Store:
     def integrations(self):
         with self.db() as c:
             return [dict(x) for x in c.execute("SELECT id,name,kind,status,updated_at FROM integrations ORDER BY name")]
-
-    def add_schedule(self,pid,name,interval_minutes):
-        if interval_minutes < 5: raise ValueError("Minimum schedule interval is 5 minutes")
-        sid=str(uuid.uuid4())
-        with self.db() as c:
-            c.execute("INSERT INTO schedules VALUES(?,?,?,?,?,?,?)",
-                      (sid,pid,name,interval_minutes,1,None,utcnow()))
-        self.event(pid,"schedule.created",name)
-        return sid
