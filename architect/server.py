@@ -78,6 +78,7 @@ def make_handler(manager):
                     return self.send_json({"error":"Work package not found"},404)
                 return self.send_json(manager.work_packages.events(wid))
             if path.startswith("/work-package-artifact/"):
+                if not self.require_owner(): return
                 wid=path.rsplit("/",1)[-1]
                 package=manager.work_packages.get(wid)
                 if not package:
@@ -122,6 +123,7 @@ def make_handler(manager):
                 item=manager.detail(pid)
                 return self.send_json(item if item else {"error":"Project not found"},200 if item else 404)
             if path.startswith("/artifact/"):
+                if not self.require_owner(): return
                 aid=path.rsplit("/",1)[-1]
                 with manager.store.db() as c:
                     row=c.execute("SELECT path FROM artifacts WHERE id=?",(aid,)).fetchone()
