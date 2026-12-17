@@ -295,6 +295,10 @@ class ArchitectPlatformTests(unittest.TestCase):
                 "warning": "Reachability is not claim verification.",
             }
         )
+        self.manager.venture.source_fetches = lambda oid, eid=None: [{
+            "id": "fetch-test", "opportunity_id": oid, "evidence_id": eid,
+            "status": "reachable_metadata_only",
+        }]
         server = ArchitectHTTPServer(("127.0.0.1", 0), make_handler(self.manager))
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -311,6 +315,14 @@ class ArchitectPlatformTests(unittest.TestCase):
                 result = json.loads(response.read())
             self.assertEqual(result["status"], "reachable_metadata_only")
             self.assertEqual(calls, [(opportunity["id"], evidence_id)])
+            history_req = urllib.request.Request(
+                base + "/api/opportunities/" + opportunity["id"] +
+                "/evidence/" + evidence_id + "/fetches",
+                method="GET",
+            )
+            with urllib.request.urlopen(history_req, timeout=5) as response:
+                history = json.loads(response.read())
+            self.assertEqual(history[0]["id"], "fetch-test")
         finally:
             server.shutdown()
             server.server_close()
