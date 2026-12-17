@@ -196,3 +196,26 @@ The overall platform must not be labelled fully operational until discovery-to-a
 ## Current status
 
 This document defines the intended product architecture. It does not claim these capabilities are implemented. The existing project-first workspace, planning agents, Google Trends RSS signal, and inactive provider contracts are only partial foundation components and must be refactored or extended to meet this specification.
+
+
+## Continuous operation while marketed for sale
+
+A business remains an operating business throughout the buyer-search and sale process. Being listed, under broker representation, in diligence, or awaiting a suitable buyer is not grounds to suspend or abandon operations. Continue serving customers, maintaining quality, protecting staff and supplier relationships, maintaining compliance, reconciling financials, and pursuing economically justified improvements until a sale has actually closed and ownership has transferred. If operations become unsustainable, require a separate documented owner decision and a continuity/wind-down plan; never silently idle a business because it is for sale.
+
+## Investment, reinvestment, and creator distributions
+
+Treat investment broadly: capital, time, expertise, labor, systems, facilities, equipment, and commitment. Evaluate the resources required for each business at its evidence-supported appropriate scale. Each operating business must have its own reinvestment policy and percentage/range, reviewed against its maturity, opportunity, cash needs, risk, and return on incremental investment. Do not impose a universal reinvestment rate.
+
+Calculate distributable cash only after reconciling revenue and expenses and accounting for taxes, debt and contractual obligations, working capital, maintenance/capital needs, refunds/returns, and prudent reserves. Allocate the approved reinvestment share to the business; distribute only the remaining legally available amount to the creator/parent organization under documented ownership and governance arrangements. Accounting profit is not automatically cash available for distribution. Never invent profit or cash flow.
+
+## Physical, digital, and hybrid opportunity coverage
+
+The opportunity universe is not limited to internet-native businesses. Evaluate physical, digital, and hybrid business models across industries. Physical operations may require premises, equipment, inventory, vehicles, labor, permits, insurance, professional licenses, logistics, and working capital; digital operations may require software, hosting, intellectual property, platform access, and cybersecurity; hybrid models may require both. Do not reject a category merely because it is unfamiliar or physical. Do not imply that current tools can execute every activity: identify capability gaps, qualified partners, regulatory gates, financing needs, and owner approvals. Reject or defer only on evidence-based feasibility, economics, risk, or capability grounds.
+
+## Business buyer distribution and financing (later phase)
+
+Buyer discovery, qualification, transaction support, and sale execution are part of the intended distribution lifecycle. Financing options such as buyer acquisition loans, seller financing, and other lawful structures are a later implementation phase. Do not offer, arrange, promise, or underwrite financing until the core opportunity, build, operation, proof, and buyer-distribution workflows are established and qualified legal/financial review is available.
+
+## Dynamic work allocation and accountable handoffs
+
+Every work package has one accountable specialist lead, a defined deliverable, explicit acceptance criteria, and a persistent status. Dependencies must reference existing work in the same business workspace and must be accepted before downstream work starts. Collaboration and independent review are explicit roles, not duplicate ownership. The assigned reviewer must be different from the lead; submitted work requires an evidence reference and review notes. Rejected work returns for revision. The system records assignments, handoffs, evidence, decisions, and timestamps. Agent advancement or performance recognition never changes permissions or owner approval requirements.
