@@ -685,6 +685,22 @@ class VentureRepository:
             for row in rows
         ]
 
+    def _evidence_with_fetch_status(self, db, opportunity_id):
+        records = []
+        rows = db.execute(
+            "SELECT * FROM opportunity_evidence WHERE opportunity_id=? ORDER BY observed_at DESC",
+            (opportunity_id,),
+        ).fetchall()
+        for row in rows:
+            fetch = db.execute(
+                "SELECT status FROM source_fetches WHERE evidence_id=? ORDER BY fetched_at DESC,id DESC LIMIT 1",
+                (row["id"],),
+            ).fetchone()
+            item = dict(row)
+            item["latest_fetch_status"] = fetch["status"] if fetch else None
+            records.append(item)
+        return records
+
     def assess(self, opportunity_id, findings):
         if not isinstance(findings, dict):
             raise ValueError("findings must be an object")
@@ -692,17 +708,44 @@ class VentureRepository:
             row = c.execute("SELECT id FROM opportunities WHERE id=?", (opportunity_id,)).fetchone()
             if not row:
                 raise ValueError("Opportunity not found")
-            count = c.execute("SELECT COUNT(*) FROM opportunity_evidence WHERE opportunity_id=?",
-                              (opportunity_id,)).fetchone()[0]
-            status = "insufficient_evidence" if count == 0 else "research_required"
-            payload = {"status": status, "evidence_count": count, "findings": findings,
-                       "decision": "defer", "reason": "No automatic approval: evidence and review gates are not yet satisfied."}
+            evidence = self._evidence_with_fetch_status(c, opportunity_id)
+            readiness = evaluate_build_readiness(findings.get("readiness"), evidence)
+            count = len(evidence)
+            status = "insufficient_evidence" if count == 0 else readiness["status"]
+            ready = readiness["ready"]
+            payload = {
+                "status": status,
+                "evidence_count": count,
+                "findings": findings,
+                "build_readiness": readiness,
+                "decision": "pending_owner_review" if ready else "defer",
+                "reason": (
+                    "All required readiness dimensions have reachable evidence; explicit owner approval remains required."
+                    if ready else
+                    "Build is blocked: " + "; ".join(readiness["blocking_reasons"][:8])
+                ),
+            }
             aid, stamp = str(uuid.uuid4()), _now()
             c.execute("INSERT INTO venture_assessments VALUES(?,?,?,?)",
                       (aid, opportunity_id, json.dumps(payload, sort_keys=True), stamp))
             c.execute("UPDATE opportunities SET stage='researching',updated_at=? WHERE id=?",
                       (stamp, opportunity_id))
         return {"id": aid, **payload}
+
+    def get_assessment(self, assessment_id):
+        with self.db() as c:
+            row = c.execute(
+                "SELECT id,opportunity_id,assessment_json,created_at FROM venture_assessments WHERE id=?",
+                (assessment_id,),
+            ).fetchone()
+        if not row:
+            return None
+        return {
+            "id": row["id"],
+            "opportunity_id": row["opportunity_id"],
+            "created_at": row["created_at"],
+            **json.loads(row["assessment_json"]),
+        }
 
     def get_opportunity(self, opportunity_id):
         with self.db() as c:
