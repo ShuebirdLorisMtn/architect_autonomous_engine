@@ -136,6 +136,8 @@ class ArchitectPlatformTests(unittest.TestCase):
              "source_name": "Publisher Three", "published_at": "2026-12-16"},
             {"topic": "Duplicate publisher story", "source": "https://publisher-one.example/d",
              "source_name": "Publisher One", "published_at": "2026-12-16"},
+            {"topic": "Syndicated story", "source": "https://news.yahoo.com/syndicated",
+             "source_name": "Yahoo News", "published_at": "2026-12-16"},
         ]
         class FakeVerifier:
             def verify_url(self, url):
@@ -173,6 +175,7 @@ class ArchitectPlatformTests(unittest.TestCase):
         opportunity = self.manager.venture.get_opportunity(result["opportunity_id"])
         self.assertIn("Unknown", opportunity["customer"])
         self.assertEqual(len(opportunity["evidence"]), 5)
+        self.assertFalse(any("yahoo.com" in e["source_url"] for e in opportunity["evidence"]))
         self.assertTrue(all(e["evidence_type"] == "hypothesis" for e in opportunity["evidence"]))
         self.assertTrue(all(e["confidence"] == 0.2 for e in opportunity["evidence"]))
         self.assertEqual(len(self.manager.business_continuity.list()), 0)
