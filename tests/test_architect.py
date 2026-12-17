@@ -277,6 +277,45 @@ class ArchitectPlatformTests(unittest.TestCase):
         self.assertEqual(rejected["status"], "revision_required")
         self.assertIn("omitted or duplicated", rejected["review_notes"])
 
+    def test_source_verification_endpoint_uses_selected_opportunity_evidence(self):
+        opportunity = self.manager.venture.create_opportunity(
+            "Source verification route test", "A hypothesis, not a confirmed problem",
+            "Unknown buyer group", "United States",
+        )
+        evidence_id = self.manager.venture.add_evidence(
+            opportunity["id"], "Publisher", "https://publisher.example/report",
+            "2026-12-17T00:00:00Z", "Publisher reports a possible market issue.",
+            "hypothesis", 0.3,
+        )
+        calls = []
+        self.manager.venture.verify_evidence_source = lambda oid, eid: (
+            calls.append((oid, eid)) or {
+                "id": "fetch-test", "opportunity_id": oid, "evidence_id": eid,
+                "status": "reachable_metadata_only",
+                "warning": "Reachability is not claim verification.",
+            }
+        )
+        server = ArchitectHTTPServer(("127.0.0.1", 0), make_handler(self.manager))
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        base = "http://127.0.0.1:" + str(server.server_address[1])
+        try:
+            req = urllib.request.Request(
+                base + "/api/opportunities/" + opportunity["id"] +
+                "/evidence/" + evidence_id + "/verify",
+                data=b"{}",
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=5) as response:
+                result = json.loads(response.read())
+            self.assertEqual(result["status"], "reachable_metadata_only")
+            self.assertEqual(calls, [(opportunity["id"], evidence_id)])
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+
     def test_approval_state_is_one_way(self):
         p=self.store.create_project("Demo","idea")
         aid=self.store.request_approval(p["id"],"publish","review")
