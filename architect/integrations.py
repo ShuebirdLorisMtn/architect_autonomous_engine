@@ -13,6 +13,7 @@ import zipfile
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from itertools import chain
 
 
 @dataclass
@@ -365,9 +366,13 @@ class CensusCBPStateData:
             return raw, hashlib.sha256(raw).hexdigest(), datetime.now(timezone.utc).isoformat()
         with self._cache_lock:
             if self.__class__._zip_cache is None:
-                self.__class__._zip_cache = self._download()
-            raw = self.__class__._zip_cache
-        return raw, hashlib.sha256(raw).hexdigest(), datetime.now(timezone.utc).isoformat()
+                raw = self._download()
+                self.__class__._zip_cache = (
+                    raw,
+                    hashlib.sha256(raw).hexdigest(),
+                    datetime.now(timezone.utc).isoformat(),
+                )
+            return self.__class__._zip_cache
 
     @staticmethod
     def _integer(value, noise_flag=None):
@@ -417,7 +422,7 @@ class CensusCBPStateData:
                     "EMP": 4, "QP1_NF": 5, "QP1": 6, "AP_NF": 7,
                     "AP": 8, "EST": 9,
                 }
-                rows_iter = iter([first] + list(reader))
+                rows_iter = chain([first], reader)
 
             results = []
             for row in rows_iter:
