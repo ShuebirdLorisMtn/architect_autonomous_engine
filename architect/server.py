@@ -7,7 +7,8 @@ from .config import SETTINGS
 from .integrations import IntegrationRegistry
 from .orchestrator import AgencyManager
 from .security import authorize, is_loopback
-from .store import Store\nfrom .scheduler import Scheduler
+from .store import Store
+from .scheduler import Scheduler
 
 LOG=logging.getLogger("architect.server")
 
@@ -47,7 +48,8 @@ def make_handler(manager):
             if path.startswith("/api/") and not self.require_owner(): return
             if path=="/api/status": return self.send_json(manager.dashboard())
             if path=="/api/projects": return self.send_json(manager.store.projects())
-            if path=="/api/approvals": return self.send_json(manager.store.approvals())\n            if path=="/api/schedules": return self.send_json(manager.store.schedules())
+            if path=="/api/approvals": return self.send_json(manager.store.approvals())
+            if path=="/api/schedules": return self.send_json(manager.store.schedules())
             if path=="/api/events": return self.send_json(manager.store.events())
             if path=="/api/integrations":
                 return self.send_json([x.__dict__ for x in IntegrationRegistry().statuses()])
@@ -135,8 +137,12 @@ def main():
         parser.error("Remote binding is disabled. Set ARCHITECT_ALLOW_REMOTE=true only behind an authenticated HTTPS reverse proxy.")
     if not is_loopback(args.host) and not SETTINGS.owner_token:
         parser.error("Remote binding requires ARCHITECT_OWNER_TOKEN.")
-    scheduler=Scheduler(manager)\n    scheduler.start()\n    server=ArchitectHTTPServer((args.host,args.port),make_handler(manager))
+    scheduler=Scheduler(manager)
+    scheduler.start()
+    server=ArchitectHTTPServer((args.host,args.port),make_handler(manager))
     LOG.info("The Architect dashboard is listening at http://%s:%s",args.host,args.port)
     try: server.serve_forever()
     except KeyboardInterrupt: LOG.info("Shutting down")
-    finally:\n        server.server_close()\n        scheduler.stop()
+    finally:
+        server.server_close()
+        scheduler.stop()
