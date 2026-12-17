@@ -1,8 +1,11 @@
-"""Explicit integration registry. Providers are inactive until configured and verified."""
+"""Explicit external research adapters with provenance and conservative signal semantics."""
 import os
+import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
+from datetime import datetime, timezone
+
 
 @dataclass
 class IntegrationStatus:
@@ -11,36 +14,111 @@ class IntegrationStatus:
     status: str
     description: str
 
+
 class TrendsRSS:
     name = "Google Trends RSS"
+
     def fetch(self, geo="US"):
-        url = "https://trends.google.com/trending/rss?geo=" + geo
-        request = urllib.request.Request(url, headers={"User-Agent":"TheArchitect/2.0"})
+        if not isinstance(geo, str) or len(geo) != 2 or not geo.isalpha():
+            raise ValueError("Geography must be a two-letter country code")
+        url = "https://trends.google.com/trending/rss?geo=" + geo.upper()
+        request = urllib.request.Request(url, headers={"User-Agent": "TheArchitect/2.0"})
         with urllib.request.urlopen(request, timeout=20) as response:
             root = ET.fromstring(response.read())
-        ns = {"ht":"https://trends.google.com/trending/rss"}
-        rows=[]
+        ns = {"ht": "https://trends.google.com/trending/rss"}
+        rows = []
         for item in root.findall(".//item"):
-            title=item.findtext("title") or ""
-            traffic=item.findtext("ht:approx_traffic",default="",namespaces=ns)
-            if title: rows.append({"topic":title,"approx_traffic":traffic or None,"source":url})
+            title = item.findtext("title") or ""
+            traffic = item.findtext("ht:approx_traffic", default="", namespaces=ns)
+            if title:
+                rows.append({
+                    "topic": title.strip(),
+                    "approx_traffic": traffic or None,
+                    "source": url,
+                    "source_name": self.name,
+                    "signal_type": "search_trend",
+                    "observed_at": datetime.now(timezone.utc).isoformat(),
+                    "interpretation_limit": "Search attention is not proof of purchase intent or profitable demand.",
+                })
         return rows
+
+
+class GoogleNewsRSS:
+    """Broad industry monitoring. Headlines are leads for verification, never demand proof."""
+    name = "Google News RSS"
+    QUERIES = (
+        '"shortage" OR "backlog" business industry',
+        '"new market" OR "growing demand" small business',
+        '"supplier" OR "manufacturing capacity" shortage',
+        '"business expansion" OR "new facility" industry',
+        '"digital services" OR "software demand" industry',
+        '"local services" demand shortage',
+    )
+
+    def fetch(self, limit_per_query=20):
+        rows = []
+        for query in self.QUERIES:
+            params = urllib.parse.urlencode({"q": query, "hl": "en-US", "gl": "US", "ceid": "US:en"})
+            url = "https://news.google.com/rss/search?" + params
+            request = urllib.request.Request(url, headers={"User-Agent": "TheArchitect/2.0"})
+            with urllib.request.urlopen(request, timeout=20) as response:
+                root = ET.fromstring(response.read())
+            for item in root.findall(".//item")[:limit_per_query]:
+                title = (item.findtext("title") or "").strip()
+                link = (item.findtext("link") or "").strip()
+                published = (item.findtext("pubDate") or "").strip()
+                source_el = item.find("source")
+                publisher = (source_el.text or "").strip() if source_el is not None else "Google News RSS"
+                if not title or not link:
+                    continue
+                rows.append({
+                    "topic": title,
+                    "approx_traffic": None,
+                    "source": link,
+                    "source_name": publisher,
+                    "signal_type": "industry_news",
+                    "query": query,
+                    "published_at": published,
+                    "observed_at": datetime.now(timezone.utc).isoformat(),
+                    "interpretation_limit": "A news headline is a research lead, not verified demand, market size, or an investment case.",
+                })
+        return rows
+
 
 class IntegrationRegistry:
     def statuses(self):
         return [
-            IntegrationStatus("OpenAI-compatible model","AI model","configured" if os.getenv("ARCHITECT_MODEL_BASE_URL") else "not_configured","Optional hosted or local Ollama-compatible endpoint."),
-            IntegrationStatus("Google Trends RSS","Market signals","available","Public RSS feed; network access is required and data must be cited with retrieval time."),
-            IntegrationStatus("Supplier verification","Sourcing","not_configured","Requires a selected provider, verified API contract and credentials."),
-            IntegrationStatus("Commerce / checkout","Commerce","not_configured","Requires merchant account, payment configuration, tax and fulfillment review."),
-            IntegrationStatus("Social publishing","Distribution","not_configured","Requires platform OAuth, permissions and per-channel owner approval."),
-            IntegrationStatus("Cloud deployment","Hosting","not_configured","Requires a hosting adapter, scoped credentials, staging and rollback."),
-            IntegrationStatus("Email / CRM","Customer operations","not_configured","Requires consent-aware provider integration and owner approval.")
+            IntegrationStatus("OpenAI-compatible model", "AI model",
+                "configured" if os.getenv("ARCHITECT_MODEL_BASE_URL") else "not_configured",
+                "Optional hosted or local Ollama-compatible endpoint."),
+            IntegrationStatus("Google Trends RSS", "Market signals", "available",
+                "Public search-interest feed; attention is not purchase intent."),
+            IntegrationStatus("Google News RSS", "Industry monitoring", "available",
+                "Public industry headlines; each item is a lead requiring primary-source verification."),
+            IntegrationStatus("Supplier verification", "Sourcing", "not_configured",
+                "Requires a selected provider, verified API contract and credentials."),
+            IntegrationStatus("Commerce / checkout", "Commerce", "not_configured",
+                "Requires merchant account, payment configuration, tax and fulfillment review."),
+            IntegrationStatus("Social publishing", "Distribution", "not_configured",
+                "Requires platform OAuth, permissions and per-channel owner approval."),
+            IntegrationStatus("Cloud deployment", "Hosting", "not_configured",
+                "Requires a hosting adapter, scoped credentials, staging and rollback."),
+            IntegrationStatus("Email / CRM", "Customer operations", "not_configured",
+                "Requires consent-aware provider integration and owner approval.")
         ]
 
     def market_signals(self, geo="US"):
-        try:
-            data=TrendsRSS().fetch(geo)
-            return {"status":"success","retrieved_count":len(data),"items":data,"warning":"Trend signals are not proof of purchase intent."}
-        except Exception as exc:
-            return {"status":"unavailable","retrieved_count":0,"items":[],"warning":str(exc)}
+        items, failures = [], []
+        for adapter in (TrendsRSS(), GoogleNewsRSS()):
+            try:
+                items.extend(adapter.fetch(geo) if isinstance(adapter, TrendsRSS) else adapter.fetch())
+            except Exception as exc:
+                failures.append({"source": adapter.name, "error": str(exc)})
+        status = "success" if items else "unavailable"
+        return {
+            "status": status,
+            "retrieved_count": len(items),
+            "items": items,
+            "source_failures": failures,
+            "warning": "These are discovery signals only. They do not establish customer demand, willingness to pay, supplier availability, profitability, or permission to invest.",
+        }
