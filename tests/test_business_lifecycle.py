@@ -55,7 +55,7 @@ class BusinessContinuityTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.repo.update_sale_status("business-1", "due_diligence", "evidence://invalid-skip")
         self.assertEqual(self.repo.get("business-1")["sale_status"], "not_listed")
-        self.repo.update_sale_status("business-1", "listed")
+        self.repo.update_sale_status("business-1", "listed", "evidence://listing")
         with self.assertRaises(ValueError):
             self.repo.update_sale_status("business-1", "offer_received", "evidence://invalid-offer")
         self.assertEqual(self.repo.get("business-1")["operating_status"], "operating")
@@ -63,7 +63,7 @@ class BusinessContinuityTests(unittest.TestCase):
     def test_sale_stage_changes_require_and_preserve_evidence(self):
         self.activate_business()
         with self.assertRaises(ValueError):
-            self.repo.update_sale_status("business-1", "listed")
+            self.repo.update_sale_status("business-1", "listed", "evidence://listing")
         self.assertEqual(self.repo.sale_history("business-1"), [])
         self.repo.update_sale_status("business-1", "listed", "source://verified-listing")
         self.repo.update_sale_status("business-1", "buyer_review", "artifact://buyer-interest")
@@ -80,10 +80,10 @@ class BusinessContinuityTests(unittest.TestCase):
             self.repo.complete_sale("business-1", "invented-approval", "transfer-doc")
         with self.assertRaises(ValueError):
             self.repo.update_sale_status("business-1", "offer_received", "evidence://signed-offer")
-        self.repo.update_sale_status("business-1", "listed")
+        self.repo.update_sale_status("business-1", "listed", "evidence://listing")
         self.repo.update_sale_status("business-1", "buyer_review", "evidence://buyer-review")
         self.repo.update_sale_status("business-1", "due_diligence", "evidence://due-diligence")
-        self.repo.update_sale_status("business-1", "offer_received")
+        self.repo.update_sale_status("business-1", "offer_received", "evidence://signed-offer")
         approval = self.repo.request_sale_approval(
             "business-1", "Review signed purchase agreement and transfer evidence"
         )
