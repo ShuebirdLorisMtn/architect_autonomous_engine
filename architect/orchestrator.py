@@ -825,10 +825,12 @@ class AgencyManager:
             )
             current = self.venture.get_opportunity(opportunity["id"])
             existing_urls = {item["source_url"] for item in current["evidence"]}
-            existing_source_claims = {
-                (item["source_url"], item["claim"]) for item in current["evidence"]
+            existing_evidence_by_source_claim = {
+                (item["source_url"], item["claim"]): item["id"]
+                for item in current["evidence"]
             }
             added_evidence = 0
+            market_participant_leads_created = 0
             selected_sources = [
                 value for domain, value in reachable_by_domain.items()
                 if domain not in ("usaspending.gov", "census.gov")
@@ -857,21 +859,26 @@ class AgencyManager:
                     confidence = 0.2
                 if source_url in existing_urls and not is_public_data:
                     continue
-                if (source_url, evidence_claim) in existing_source_claims:
-                    continue
-                evidence_id = self.venture.add_evidence(
-                    opportunity["id"],
-                    source.get("source_name") or "Unknown publisher",
-                    source_url,
-                    source.get("published_at") or source.get("observed_at") or datetime.now(timezone.utc).isoformat(),
-                    evidence_claim,
-                    evidence_type,
-                    confidence,
-                )
+                evidence_id = existing_evidence_by_source_claim.get((source_url, evidence_claim))
+                if not evidence_id:
+                    evidence_id = self.venture.add_evidence(
+                        opportunity["id"],
+                        source.get("source_name") or "Unknown publisher",
+                        source_url,
+                        source.get("published_at") or source.get("observed_at") or datetime.now(timezone.utc).isoformat(),
+                        evidence_claim,
+                        evidence_type,
+                        confidence,
+                    )
+                    added_evidence += 1
                 self.venture.record_source_fetch_result(
                     opportunity["id"], evidence_id, fetched
                 )
-                added_evidence += 1
+                if source.get("signal_type") == "government_procurement_data":
+                    lead_result = self.market_participants.record_federal_award_recipients(
+                        opportunity["id"], awards, evidence_id
+                    )
+                    market_participant_leads_created += lead_result["created"]
 
             plan = self.opportunity_planner.plan(opportunity["id"])
             source_tier_counts = {}
@@ -899,6 +906,7 @@ class AgencyManager:
                 "reachable_source_domains": sorted(reachable_by_domain),
                 "source_tier_candidate_counts": source_tier_counts,
                 "evidence_records_added": added_evidence,
+                "market_participant_leads_created": market_participant_leads_created,
                 "work_packages_created": len(plan["work_packages"]),
                 "warning": "This creates a research hypothesis only. It is not a qualified opportunity, business, proof of demand, or authorization to build.",
             }
