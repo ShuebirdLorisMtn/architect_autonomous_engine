@@ -261,6 +261,10 @@ class VentureRepository:
                         "VALUES(?,?,?,?,?,?,?,?)",
                         (str(uuid.uuid4()), sid, "queued", 0, None, stamp, stamp, "{}"),
                     )
+                    c.execute(
+                        "INSERT INTO signal_investigation_events VALUES(?,?,?,?,?)",
+                        (str(uuid.uuid4()), sid, "queued", json.dumps({"topic": topic}), stamp),
+                    )
                     queued_in_this_batch = True
         return saved
 
@@ -327,17 +331,24 @@ class VentureRepository:
             c.execute("BEGIN IMMEDIATE")
             row = c.execute(
                 "SELECT signal_id FROM signal_investigations "
-                "WHERE status='queued' OR (status='in_progress' AND updated_at<?) "
+                "WHERE status='queued' OR "
+                "((status IN ('in_progress','failed')) AND updated_at<? AND attempt_count<3) "
                 "ORDER BY created_at,id LIMIT 1",
                 (stale_before,),
             ).fetchone()
             if not row:
                 return None
             signal_id = row["signal_id"]
+            claimed_at = _now()
             c.execute(
                 "UPDATE signal_investigations SET status='in_progress',"
                 "attempt_count=attempt_count+1,updated_at=? WHERE signal_id=?",
-                (_now(), signal_id),
+                (claimed_at, signal_id),
+            )
+            c.execute(
+                "INSERT INTO signal_investigation_events VALUES(?,?,?,?,?)",
+                (str(uuid.uuid4()), signal_id, "claimed",
+                 json.dumps({"claimed_at": claimed_at}), claimed_at),
             )
             result = c.execute(
                 "SELECT q.*,s.topic,s.source_url,s.retrieved_at,s.geography,s.raw_json "
@@ -358,7 +369,7 @@ class VentureRepository:
         fetched_at = fetch_result.get("fetched_at") or _now()
         with self.db() as c:
             inserted = c.execute(
-                "INSERT OR IGNORE INTO signal_investigation_sources "
+                "INSERT INTO signal_investigation_sources "
                 "VALUES(?,?,?,?,?,?,?,?,?)",
                 (
                     record_id, signal_id, source_url,
@@ -370,6 +381,18 @@ class VentureRepository:
                     json.dumps(fetch_result, sort_keys=True),
                 ),
             ).rowcount
+            c.execute(
+                "INSERT INTO signal_investigation_events VALUES(?,?,?,?,?)",
+                (
+                    str(uuid.uuid4()), signal_id, "source_checked",
+                    json.dumps({
+                        "source_url": source_url,
+                        "fetch_status": fetch_result.get("status", "unknown"),
+                        "domain": fetch_result.get("domain"),
+                    }, sort_keys=True),
+                    fetched_at,
+                ),
+            )
         return record_id if inserted else None
 
     def signal_investigation_sources(self, signal_id):
@@ -402,6 +425,14 @@ class VentureRepository:
             )
             if cur.rowcount != 1:
                 raise ValueError("Signal investigation is not currently in progress")
+            c.execute(
+                "INSERT INTO signal_investigation_events VALUES(?,?,?,?,?)",
+                (
+                    str(uuid.uuid4()), signal_id, status,
+                    json.dumps({"result": result, "opportunity_id": opportunity_id}, sort_keys=True),
+                    _now(),
+                ),
+            )
         with self.db() as c:
             row = c.execute(
                 "SELECT q.*,s.topic,s.source_url,s.retrieved_at,s.geography,s.raw_json "
@@ -416,6 +447,22 @@ class VentureRepository:
             "signal": json.loads(row["raw_json"]),
             "result": json.loads(row["result_json"]),
         }
+
+    def signal_investigation_events(self, signal_id):
+        with self.db() as c:
+            rows = c.execute(
+                "SELECT * FROM signal_investigation_events WHERE signal_id=? ORDER BY created_at,id",
+                (signal_id,),
+            ).fetchall()
+        return [
+            {
+                "id": row["id"], "signal_id": row["signal_id"],
+                "event_type": row["event_type"],
+                "details": json.loads(row["details_json"]),
+                "created_at": row["created_at"],
+            }
+            for row in rows
+        ]
 
     def create_opportunity(self, title, problem, customer, geography):
         values = (_text(title, "title"), _text(problem, "problem"),
