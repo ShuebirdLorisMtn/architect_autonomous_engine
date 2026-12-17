@@ -1,4 +1,28 @@
 from dataclasses import dataclass
+    responsibility = "Define metric semantics, instrumentation, experiment design, attribution limits, outcome reconciliation, and evidence-backed lessons."
+    boundaries = "Do not claim causation from correlation or duplicate another specialist's analysis."
+    responsibility = "Design and implement approved technical requirements, architecture, tests, reliability, security controls, and deployment plans."
+    boundaries = "Do not independently deploy, spend, change business strategy, or claim untested code works."
+    responsibility = "Identify jurisdiction-specific legal, regulatory, privacy, IP, advertising, safety, and platform risks with sources and escalation needs."
+    boundaries = "Do not present issue spotting as legal advice or approve launch."
+    responsibility = "Design repeatable SOPs, fulfillment workflows, service levels, quality controls, exception handling, and operational capacity."
+    boundaries = "Do not verify market demand, authorize supplier commitments, or claim integrations are live."
+    responsibility = "Validate unit economics, cash needs, sensitivity cases, financial controls, and traceable financial assumptions."
+    boundaries = "Do not invent input values, provide legal/tax determinations, or approve spending."
+    responsibility = "Design the buyer journey, sales information, FAQs, objection handling, conversion flow, and customer follow-up requirements."
+    boundaries = "Do not contact customers, invent testimonials, or change pricing/economics."
+    responsibility = "Design organic channel selection, distribution mechanics, community rules, publishing cadence, and channel experiments."
+    boundaries = "Do not write every content asset, perform sales outreach, or claim results without analytics."
+    responsibility = "Create content concepts, scripts, briefs, and editorial assets from approved audience, offer, and brand inputs."
+    boundaries = "Do not select the market, change strategy, publish content, or duplicate distribution planning."
+    responsibility = "Define brand identity, positioning expression, naming checks, voice, and proof-safe messaging."
+    boundaries = "Do not redo strategy or publish content; do not make claims lacking substantiation."
+    responsibility = "Define offer/product requirements and verify sourcing routes, supplier identity, samples, specifications, quotes, quality, and fulfillment feasibility."
+    boundaries = "Do not declare market demand, set financial forecasts, or commit to suppliers."
+    responsibility = "Synthesize approved research into business model options, strategic trade-offs, right-sized scale, and decision gates."
+    boundaries = "Do not repeat market research, invent evidence, set unverified prices, or design detailed creative assets."
+    responsibility = "Discover and validate customer problems, demand signals, buyer segments, competitors, substitutes, and source-backed market evidence."
+    boundaries = "Do not set business strategy, invent product specifications, write marketing campaigns, or claim willingness to pay without direct evidence."
 from .autonomy import TrustLevel, permitted
 
 @dataclass
@@ -12,9 +36,11 @@ class SpecialistAgent:
     key = "specialist"
     title = "Specialist"
     system = "You are a careful specialist. Separate verified facts, assumptions, and unknowns. Never invent sources, suppliers, prices, performance, or customer evidence."
+    responsibility = "Complete only the deliverable defined for this specialist role."
+    boundaries = "Do not duplicate another specialist's deliverable. Identify dependencies and hand off only the specific information another role needs."
     def __init__(self, model): self.model = model
     def run(self, idea, context=""):
-        prompt = f"Business idea: {idea}\nContext from previous specialists:\n{context}\nCreate a useful, structured work product for your specialist role. Label assumptions and list what must be verified."
+        prompt = f"Business brief: {idea}\nYour exclusive responsibility: {self.responsibility}\nRole boundaries: {self.boundaries}\nContext from previous specialists (use as dependencies; do not repeat their deliverables):\n{context}\nProduce only your role-specific work product. State evidence, assumptions, unknowns, dependencies, and a concise handoff. Label what must be verified."
         generated = self.model.complete(self.system + " Your specialist role is " + self.title + ".", prompt)
         if generated:
             return AgentResult(self.title,self.title,generated,"model")
