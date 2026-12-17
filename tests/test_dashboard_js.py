@@ -17,6 +17,9 @@ class DashboardJavaScriptTests(unittest.TestCase):
         self.assertIn('id="tab-businesses"', html)
         self.assertIn("verifyEvidenceSource", html)
         self.assertIn("showEvidenceFetchHistory", html)
+        self.assertIn("renderSignalInvestigations", html)
+        self.assertIn("/api/signal-investigations", html)
+        self.assertIn('id="signalInvestigations"', html)
         self.assertIn("/verify", html)
         self.assertIn("/fetches", html)
 
