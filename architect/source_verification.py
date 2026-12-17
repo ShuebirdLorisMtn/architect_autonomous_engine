@@ -2,7 +2,6 @@
 import hashlib
 import http.client
 import ipaddress
-import json
 import socket
 import ssl
 from datetime import datetime, timezone
@@ -166,8 +165,10 @@ class SourceVerifier:
         current = requested
         try:
             for redirect_count in range(MAX_REDIRECTS + 1):
-                host, path, parsed = self._validate_url(current)
+                host, path, _ = self._validate_url(current)
                 ip = self.resolver(host)
+                if not ipaddress.ip_address(ip).is_global:
+                    raise ValueError("Source hostname resolved to a non-public IP address")
                 status, headers, body = self._request(host, ip, path)
                 if status in (301, 302, 303, 307, 308):
                     location = headers.get("location")
