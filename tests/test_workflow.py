@@ -1,0 +1,95 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from architect.workflow import WorkPackageRepository
+
+
+class WorkPackageTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = WorkPackageRepository(Path(self.tmp.name) / "workflow.db")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def make(self, **overrides):
+        values = {
+            "project_id": "business-1",
+            "objective": "Validate reachable customer demand",
+            "deliverable": "Source-backed demand report",
+            "acceptance_criteria": ["At least three independent sources", "Unknowns stated"],
+            "lead_agent": "research",
+            "reviewer_agent": "strategy",
+        }
+        values.update(overrides)
+        return self.repo.create(**values)
+
+    def test_one_lead_and_duplicate_deliverable_are_enforced(self):
+        first = self.make()
+        self.assertEqual(first["lead_agent"], "research")
+        with self.assertRaises(ValueError):
+            self.make()
+
+    def test_unknown_roles_and_self_review_are_rejected(self):
+        with self.assertRaises(ValueError):
+            self.make(lead_agent="invented-role")
+        with self.assertRaises(ValueError):
+            self.make(reviewer_agent="research")
+
+    def test_collaboration_is_explicit_and_does_not_duplicate_ownership(self):
+        package = self.make(collaborators=["finance", "compliance"])
+        self.assertEqual(package["lead_agent"], "research")
+        self.assertEqual(package["collaborators"], ["finance", "compliance"])
+
+    def test_dependencies_must_exist_and_be_same_workspace(self):
+        with self.assertRaises(ValueError):
+            self.make(dependencies=["missing"])
+        parent = self.make()
+        with self.assertRaises(ValueError):
+            self.make(
+                project_id="business-2",
+                objective="Different objective",
+                deliverable="Different deliverable",
+                dependencies=[parent["id"]],
+            )
+
+    def test_work_cannot_start_until_dependency_is_accepted(self):
+        parent = self.make()
+        child = self.make(
+            objective="Build financial model",
+            deliverable="Traceable unit economics",
+            lead_agent="finance",
+            reviewer_agent="operations",
+            dependencies=[parent["id"]],
+        )
+        with self.assertRaises(ValueError):
+            self.repo.start(child["id"])
+        self.repo.start(parent["id"])
+        self.repo.submit_for_review(parent["id"], "artifact://demand-report")
+        self.repo.review(parent["id"], "strategy", True, "Criteria satisfied")
+        self.assertEqual(self.repo.start(child["id"])["status"], "in_progress")
+
+    def test_only_assigned_independent_reviewer_can_accept_work(self):
+        package = self.make()
+        self.repo.start(package["id"])
+        with self.assertRaises(ValueError):
+            self.repo.submit_for_review(package["id"], "")
+        self.repo.submit_for_review(package["id"], "artifact://report-v1")
+        with self.assertRaises(ValueError):
+            self.repo.review(package["id"], "research", True, "Self-review")
+        with self.assertRaises(ValueError):
+            self.repo.review(package["id"], "finance", True, "Unassigned reviewer")
+        reviewed = self.repo.review(package["id"], "strategy", True, "Evidence meets criteria")
+        self.assertEqual(reviewed["status"], "accepted")
+
+    def test_failed_review_returns_work_for_revision(self):
+        package = self.make()
+        self.repo.start(package["id"])
+        self.repo.submit_for_review(package["id"], "artifact://draft")
+        revised = self.repo.review(package["id"], "strategy", False, "Missing source provenance")
+        self.assertEqual(revised["status"], "revision_required")
+
+
+if __name__ == "__main__":
+    unittest.main()
