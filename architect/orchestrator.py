@@ -178,7 +178,7 @@ class AgencyManager:
         context = json.dumps({
             "opportunity": {
                 "title": opportunity["title"],
-                "description": opportunity["description"],
+                "description": opportunity["problem"],
                 "target_customer": opportunity["target_customer"],
                 "geography": opportunity["geography"],
             },
