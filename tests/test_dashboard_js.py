@@ -1,0 +1,27 @@
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+
+@unittest.skipUnless(shutil.which("node"), "Node.js is unavailable; dashboard syntax check skipped")
+class DashboardJavaScriptTests(unittest.TestCase):
+    def test_inline_dashboard_script_parses(self):
+        root = Path(__file__).resolve().parents[1]
+        html = (root / "dashboard.html").read_text(encoding="utf-8")
+        scripts = re.findall(r"<script>(.*?)</script>", html, flags=re.DOTALL)
+        self.assertTrue(scripts, "Dashboard must contain its application script")
+        with tempfile.NamedTemporaryFile("w", suffix=".js", encoding="utf-8") as handle:
+            handle.write("\n".join(scripts))
+            handle.flush()
+            result = subprocess.run(
+                ["node", "--check", handle.name],
+                capture_output=True, text=True, check=False,
+            )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
