@@ -1,11 +1,15 @@
 """Explicit external research adapters with provenance and conservative signal semantics."""
+import csv
 import hashlib
+import io
 import json
 import os
 import re
+import threading
 from concurrent.futures import ThreadPoolExecutor
 import urllib.parse
 import urllib.request
+import zipfile
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -305,6 +309,172 @@ class USASpendingAPI:
             self.failures.append({
                 "source": self.name,
                 "query": str(topic or "")[:180],
+                "error": str(exc),
+            })
+            return []
+
+
+class CensusCBPStateData:
+    """2023 Census County Business Patterns state data for employer-market structure."""
+
+    name = "U.S. Census Bureau County Business Patterns"
+    dataset_year = 2023
+    naics_vintage = "2017"
+    source_url = "https://www2.census.gov/programs-surveys/cbp/datasets/2023/cbp23st.zip"
+    _zip_cache = None
+    _cache_lock = threading.Lock()
+    _states = {
+        "01": "Alabama", "02": "Alaska", "04": "Arizona", "05": "Arkansas",
+        "06": "California", "08": "Colorado", "09": "Connecticut", "10": "Delaware",
+        "11": "District of Columbia", "12": "Florida", "13": "Georgia", "15": "Hawaii",
+        "16": "Idaho", "17": "Illinois", "18": "Indiana", "19": "Iowa",
+        "20": "Kansas", "21": "Kentucky", "22": "Louisiana", "23": "Maine",
+        "24": "Maryland", "25": "Massachusetts", "26": "Michigan", "27": "Minnesota",
+        "28": "Mississippi", "29": "Missouri", "30": "Montana", "31": "Nebraska",
+        "32": "Nevada", "33": "New Hampshire", "34": "New Jersey", "35": "New Mexico",
+        "36": "New York", "37": "North Carolina", "38": "North Dakota", "39": "Ohio",
+        "40": "Oklahoma", "41": "Oregon", "42": "Pennsylvania", "44": "Rhode Island",
+        "45": "South Carolina", "46": "South Dakota", "47": "Tennessee", "48": "Texas",
+        "49": "Utah", "50": "Vermont", "51": "Virginia", "53": "Washington",
+        "54": "West Virginia", "55": "Wisconsin", "56": "Wyoming",
+        "60": "American Samoa", "66": "Guam", "69": "Northern Mariana Islands",
+        "72": "Puerto Rico", "78": "U.S. Virgin Islands",
+    }
+
+    def __init__(self, downloader=None):
+        self.downloader = downloader
+        self.failures = []
+        self.last_response = None
+
+    def _download(self):
+        request = urllib.request.Request(
+            self.source_url,
+            headers={"User-Agent": "TheArchitect-Research/1.0"},
+        )
+        with urllib.request.urlopen(request, timeout=25) as response:
+            raw = response.read(15_000_001)
+        if len(raw) > 15_000_000:
+            raise ValueError("Census CBP state dataset exceeded the permitted download size")
+        return raw
+
+    def _zip_bytes(self):
+        if self.downloader is not None:
+            raw = self.downloader(self.source_url)
+            if len(raw) > 15_000_000:
+                raise ValueError("Census CBP state dataset exceeded the permitted download size")
+            return raw, hashlib.sha256(raw).hexdigest(), datetime.now(timezone.utc).isoformat()
+        with self._cache_lock:
+            if self.__class__._zip_cache is None:
+                self.__class__._zip_cache = self._download()
+            raw = self.__class__._zip_cache
+        return raw, hashlib.sha256(raw).hexdigest(), datetime.now(timezone.utc).isoformat()
+
+    @staticmethod
+    def _integer(value, noise_flag=None):
+        if noise_flag == "N":
+            return None
+        value = str(value or "").strip()
+        if not value or not value.lstrip("-").isdigit():
+            return None
+        return int(value)
+
+    def search_by_naics(self, naics_codes, limit=20):
+        self.failures = []
+        self.last_response = None
+        codes = sorted({
+            str(code).strip() for code in (naics_codes or [])
+            if str(code).strip().isdigit() and len(str(code).strip()) == 6
+        })
+        if not codes:
+            return []
+        try:
+            raw, checksum, fetched_at = self._zip_bytes()
+            with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                candidates = [
+                    info for info in archive.infolist()
+                    if info.filename.lower().endswith((".txt", ".csv"))
+                ]
+                if not candidates:
+                    raise ValueError("Census CBP ZIP did not contain a text or CSV data file")
+                data_file = next(
+                    (item for item in candidates if "st" in item.filename.lower()),
+                    candidates[0],
+                )
+                if data_file.file_size > 100_000_000:
+                    raise ValueError("Census CBP state data file exceeded the permitted size")
+                content = archive.read(data_file).decode("utf-8-sig")
+            reader = csv.reader(io.StringIO(content))
+            first = next(reader, None)
+            if not first:
+                raise ValueError("Census CBP state data file was empty")
+            normalized_first = [item.strip().upper() for item in first]
+            if "FIPSTATE" in normalized_first and "NAICS" in normalized_first:
+                header = {name: index for index, name in enumerate(normalized_first)}
+                rows_iter = reader
+            else:
+                header = {
+                    "FIPSTATE": 0, "NAICS": 1, "LFO": 2, "EMP_NF": 3,
+                    "EMP": 4, "QP1_NF": 5, "QP1": 6, "AP_NF": 7,
+                    "AP": 8, "EST": 9,
+                }
+                rows_iter = iter([first] + list(reader))
+
+            results = []
+            for row in rows_iter:
+                try:
+                    state_code = row[header["FIPSTATE"]].strip().zfill(2)
+                    naics = row[header["NAICS"]].strip()
+                    lfo = row[header["LFO"]].strip()
+                    if naics not in codes or lfo != "-" or state_code not in self._states:
+                        continue
+                    emp_flag = row[header["EMP_NF"]].strip()
+                    qp1_flag = row[header["QP1_NF"]].strip()
+                    ap_flag = row[header["AP_NF"]].strip()
+                    results.append({
+                        "state_fips": state_code,
+                        "state": self._states[state_code],
+                        "naics": naics,
+                        "naics_vintage": self.naics_vintage,
+                        "legal_form_scope": "all establishments",
+                        "establishments": self._integer(row[header["EST"]]),
+                        "employees": self._integer(row[header["EMP"]], emp_flag),
+                        "first_quarter_payroll_thousands": self._integer(row[header["QP1"]], qp1_flag),
+                        "annual_payroll_thousands": self._integer(row[header["AP"]], ap_flag),
+                        "noise_flags": {
+                            "employees": emp_flag,
+                            "first_quarter_payroll": qp1_flag,
+                            "annual_payroll": ap_flag,
+                        },
+                    })
+                except (IndexError, KeyError, ValueError):
+                    continue
+            results.sort(
+                key=lambda item: item["establishments"] if item["establishments"] is not None else -1,
+                reverse=True,
+            )
+            results = results[:max(1, min(int(limit), 50))]
+            self.last_response = {
+                "source_url": self.source_url,
+                "dataset_year": self.dataset_year,
+                "naics_vintage": self.naics_vintage,
+                "content_sha256": checksum,
+                "fetched_at": fetched_at,
+                "data_file": data_file.filename,
+                "matched_naics_codes": codes,
+                "result_count": len(results),
+                "results": results,
+                "scope_limitations": [
+                    "Covers employer establishments with paid employees; nonemployer businesses are excluded.",
+                    "Employment and payroll values include Census noise flags and must be interpreted with those flags.",
+                    "The dataset uses 2017 NAICS codes and is reference year 2023.",
+                    "Establishment counts measure existing employer establishments, not unmet demand, capacity, profitability, or market share.",
+                ],
+            }
+            return results
+        except Exception as exc:
+            self.failures.append({
+                "source": self.name,
+                "query": codes,
                 "error": str(exc),
             })
             return []
