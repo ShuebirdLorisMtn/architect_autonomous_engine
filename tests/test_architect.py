@@ -166,6 +166,7 @@ class ArchitectPlatformTests(unittest.TestCase):
             spending.return_value.failures = []
             news.return_value.fetch_primary_topic.return_value = primary
             news.return_value.fetch_topic.return_value = related
+            news.return_value.failures = []
             result = self.manager.investigate_next_signal()
         self.assertEqual(result["status"], "opportunity_created")
         self.assertTrue(result["opportunity_is_hypothesis_only"])
@@ -228,6 +229,7 @@ class ArchitectPlatformTests(unittest.TestCase):
             spending.return_value.failures = []
             news.return_value.fetch_primary_topic.return_value = []
             news.return_value.fetch_topic.return_value = related
+            news.return_value.failures = []
             result = self.manager.investigate_next_signal()
         self.assertEqual(result["status"], "deferred")
         self.assertEqual(result["existing_opportunity_id"], existing["id"])
@@ -321,6 +323,7 @@ class ArchitectPlatformTests(unittest.TestCase):
             spending.return_value.failures = []
             news.return_value.fetch_primary_topic.return_value = []
             news.return_value.fetch_topic.return_value = related
+            news.return_value.failures = []
             result = self.manager.investigate_next_signal()
         self.assertEqual(result["status"], "insufficient_sources")
         self.assertEqual(self.manager.venture.opportunities(), [])
