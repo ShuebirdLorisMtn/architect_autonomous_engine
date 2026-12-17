@@ -1,3 +1,4 @@
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -115,6 +116,15 @@ class VentureFoundationTests(unittest.TestCase):
         saved = self.repo.get_opportunity(opp["id"])["evidence"][0]
         self.assertEqual(saved["confidence"], 0.4)
         self.assertEqual(saved["evidence_type"], "observation")
+        with sqlite3.connect(self.repo.path) as db:
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.execute(
+                    "UPDATE source_fetches SET status='verified' WHERE id=?",
+                    (result["id"],),
+                )
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.execute("DELETE FROM source_fetches WHERE id=?", (result["id"],))
+        self.assertEqual(len(self.repo.source_fetches(opp["id"], evidence_id)), 1)
 
     def test_market_signals_are_stored_as_signals_not_businesses(self):
         ids = self.repo.record_market_signals([
