@@ -9,6 +9,7 @@ from .orchestrator import AgencyManager
 from .security import authorize, is_loopback
 from .store import Store
 from .scheduler import Scheduler
+from .performance import AgentPerformanceRepository
 
 LOG=logging.getLogger("architect.server")
 
@@ -17,6 +18,7 @@ class ArchitectHTTPServer(ThreadingHTTPServer):
     allow_reuse_address=True
 
 def make_handler(manager):
+    manager.performance = AgentPerformanceRepository(manager.store.path)
     class Handler(BaseHTTPRequestHandler):
         def send_json(self,data,status=200):
             body=json.dumps(data,default=str).encode()
@@ -48,6 +50,8 @@ def make_handler(manager):
             if path.startswith("/api/") and not self.require_owner(): return
             if path=="/api/status": return self.send_json(manager.dashboard())
             if path=="/api/opportunities": return self.send_json(manager.venture.opportunities())
+            if path=="/api/agent-performance":
+                return self.send_json({"profiles": manager.performance.profiles(), "evaluations": manager.performance.evaluations(), "recognitions": manager.performance.recognitions()})
             if path=="/api/signals": return self.send_json(manager.venture.market_signals())
             if path=="/api/projects": return self.send_json(manager.store.projects())
             if path=="/api/approvals": return self.send_json(manager.store.approvals())
@@ -80,6 +84,17 @@ def make_handler(manager):
             if not self.require_owner(): return
             try:
                 data=self.read_body()
+                if self.path=="/api/agent-performance/evaluations":
+                    item = manager.performance.record_evaluation(
+                        data.get("agent"), data.get("reviewer"), data.get("period"),
+                        data.get("evidence_ref"), data.get("notes"), data.get("scores"),
+                        data.get("outcome_verified", False), data.get("integrity_flag", False))
+                    return self.send_json(item, 201)
+                if self.path=="/api/agent-performance/recognitions":
+                    rid = manager.performance.record_recognition(
+                        data.get("agent"), data.get("category"), data.get("description"),
+                        data.get("evidence_ref"), data.get("awarded_by"))
+                    return self.send_json({"id": rid, "status": "recorded"}, 201)
                 if self.path=="/api/opportunities":
                     item=manager.venture.create_opportunity(
                         data.get("title"), data.get("problem"), data.get("customer"),
