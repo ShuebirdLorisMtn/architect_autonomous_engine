@@ -96,6 +96,9 @@ Business creation is deliberately not exposed in the dashboard/API until scoped 
 - `GET /api/memories`; `POST /api/memories`
 - `GET /api/integrations`
 - `POST /api/research/trends` — JSON: `{"geo":"US"}`
+- `GET /api/agent-performance` — role-specific profiles, individual reviews and recognition history
+- `POST /api/agent-performance/evaluations` — record an independently reviewed, evidence-referenced scorecard
+- `POST /api/agent-performance/recognitions` — record a specific evidence-backed contribution
 - `GET /api/events`
 - `GET /api/schedules`; `POST /api/schedules`
 
@@ -114,6 +117,13 @@ The foundation and current automated tests do not establish operational readines
 No connector is marked live merely because a plan or adapter interface exists. No fake supplier, price, customer, revenue or deployment claims are produced. Approval records currently record review decisions; they are not a general-purpose execution engine for third-party actions.
 
 ## Agent achievement, performance and advancement
+
+The specialist organization is cooperative, not competitive. There are no agent leaderboards, winner-takes-all rewards, quotas that encourage needless output, or cross-agent performance rankings. No two agents own the same assigned deliverable. Each work item has one accountable lead; other specialists may provide a clearly scoped dependency, consultation, or independent quality review without competing for ownership or credit.
+
+Each specialist has an exclusive role charter and explicit boundaries describing what it owns and what it must not duplicate. The Chief Architect coordinates handoffs and dependencies. The roster is validated to reject duplicate specialist keys or titles. Performance is evaluated against the agent's own role charter and its own history, never against another agent's score. Role-specific review guidance is shown with each profile.
+
+When work is genuinely collaborative, recognition records the specific contributions of all participating agents. Shared business success is a team achievement; individual recognition reflects traceable contributions, not a contest. Correcting another agent's error, sharing useful knowledge, and preventing a bad decision are positive contributions.
+
 
 The agent performance program rewards evidence-backed contribution rather than output volume or agreement with leadership. It recognizes accuracy, work quality, verified real-world results, initiative, collaboration and resource discipline. It explicitly values truthful uncertainty, correction of mistakes, rejection of weak opportunities and prevention of costly errors. It does not reward verbosity, flattery, optimistic unsupported claims or raw task counts.
 
