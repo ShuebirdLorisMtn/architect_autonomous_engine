@@ -274,7 +274,7 @@ class ArchitectPlatformTests(unittest.TestCase):
         self.manager.model = ReviewModel('{"decision":"accept","criteria":[]}')
         rejected = self.manager.execute_work_package_review(second["id"])
         self.assertEqual(rejected["status"], "revision_required")
-        self.assertIn("did not cover", rejected["review_notes"])
+        self.assertIn("omitted or duplicated", rejected["review_notes"])
 
     def test_approval_state_is_one_way(self):
         p=self.store.create_project("Demo","idea")
