@@ -179,6 +179,51 @@ class VentureFoundationTests(unittest.TestCase):
             ["queued", "claimed", "failed", "claimed"],
         )
 
+    def test_signal_investigation_source_and_event_history_is_append_only(self):
+        self.repo.record_market_signals([{
+            "topic": "Manufacturing capacity headline",
+            "source": "https://publisher.example/story",
+            "signal_type": "industry_news", "query": "manufacturing capacity",
+        }], "US")
+        claimed = self.repo.claim_next_signal_investigation()
+        source = {
+            "source": "https://publisher.example/related",
+            "source_name": "Publisher", "topic": "Related industry report",
+            "published_at": "2026-12-17T00:00:00Z",
+        }
+        fetch = {
+            "status": "reachable_metadata_only", "domain": "publisher.example",
+            "fetched_at": "2026-12-17T00:01:00Z", "page_title": "Related report",
+        }
+        source_id = self.repo.record_signal_investigation_source(
+            claimed["signal_id"], source, fetch
+        )
+        with sqlite3.connect(self.repo.path) as db:
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.execute(
+                    "UPDATE signal_investigation_sources SET fetch_status='verified' WHERE id=?",
+                    (source_id,),
+                )
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.execute("DELETE FROM signal_investigation_sources WHERE id=?", (source_id,))
+            event_id = db.execute(
+                "SELECT id FROM signal_investigation_events WHERE signal_id=? "
+                "AND event_type='source_checked'",
+                (claimed["signal_id"],),
+            ).fetchone()[0]
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.execute(
+                    "UPDATE signal_investigation_events SET event_type='verified' WHERE id=?",
+                    (event_id,),
+                )
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.execute("DELETE FROM signal_investigation_events WHERE id=?", (event_id,))
+        self.assertEqual(len(self.repo.signal_investigation_sources(claimed["signal_id"])), 1)
+        self.assertEqual(
+            [e["event_type"] for e in self.repo.signal_investigation_events(claimed["signal_id"])],
+            ["queued", "claimed", "source_checked"],
+        )
+
     def test_duplicate_public_signals_are_not_reinserted(self):
         item = {
             "topic": "Order backlog",
