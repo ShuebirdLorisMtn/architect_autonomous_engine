@@ -1,5 +1,6 @@
 """Explicit external research adapters with provenance and conservative signal semantics."""
 import os
+from concurrent.futures import ThreadPoolExecutor
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -23,7 +24,7 @@ class TrendsRSS:
             raise ValueError("Geography must be a two-letter country code")
         url = "https://trends.google.com/trending/rss?geo=" + geo.upper()
         request = urllib.request.Request(url, headers={"User-Agent": "TheArchitect/2.0"})
-        with urllib.request.urlopen(request, timeout=20) as response:
+        with urllib.request.urlopen(request, timeout=8) as response:
             root = ET.fromstring(response.read())
         ns = {"ht": "https://trends.google.com/trending/rss"}
         rows = []
@@ -75,15 +76,16 @@ class GoogleNewsRSS:
         self.failures = []
 
     def fetch(self, limit_per_query=20):
-        rows = []
         self.failures = []
-        for query in self.QUERIES:
+
+        def fetch_one(index, query):
             params = urllib.parse.urlencode({"q": query, "hl": "en-US", "gl": "US", "ceid": "US:en"})
             url = "https://news.google.com/rss/search?" + params
             request = urllib.request.Request(url, headers={"User-Agent": "TheArchitect/2.0"})
             try:
-                with urllib.request.urlopen(request, timeout=12) as response:
+                with urllib.request.urlopen(request, timeout=6) as response:
                     root = ET.fromstring(response.read())
+                rows = []
                 for item in root.findall(".//item")[:limit_per_query]:
                     title = (item.findtext("title") or "").strip()
                     link = (item.findtext("link") or "").strip()
@@ -103,12 +105,25 @@ class GoogleNewsRSS:
                         "observed_at": datetime.now(timezone.utc).isoformat(),
                         "interpretation_limit": "A news headline is a research lead, not verified demand, market size, or an investment case.",
                     })
+                return index, rows, None
             except Exception as exc:
-                self.failures.append({
+                return index, [], {
                     "source": self.name,
                     "query": query,
                     "error": str(exc),
-                })
+                }
+
+        # Bounded parallelism prevents one slow RSS query from blocking the entire discovery cycle.
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            results = list(pool.map(
+                lambda pair: fetch_one(pair[0], pair[1]),
+                enumerate(self.QUERIES),
+            ))
+        rows = []
+        for _, found, failure in sorted(results, key=lambda item: item[0]):
+            rows.extend(found)
+            if failure:
+                self.failures.append(failure)
         return rows
 
 
