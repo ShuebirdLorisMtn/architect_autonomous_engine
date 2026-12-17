@@ -452,6 +452,29 @@ class ArchitectPlatformTests(unittest.TestCase):
         self.assertEqual(rejected["status"], "revision_required")
         self.assertIn("omitted or duplicated", rejected["review_notes"])
 
+    def test_signal_investigation_queue_is_exposed_to_dashboard_api(self):
+        self.manager.venture.record_market_signals([{
+            "topic": "Public industrial backlog headline",
+            "source": "https://publisher.example/backlog",
+            "signal_type": "industry_news",
+            "query": "industrial backlog",
+        }], "United States")
+        server = ArchitectHTTPServer(("127.0.0.1", 0), make_handler(self.manager))
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        base = "http://127.0.0.1:" + str(server.server_address[1])
+        try:
+            req = urllib.request.Request(base + "/api/signal-investigations", method="GET")
+            with urllib.request.urlopen(req, timeout=5) as response:
+                queue = json.loads(response.read())
+            self.assertEqual(len(queue), 1)
+            self.assertEqual(queue[0]["topic"], "Public industrial backlog headline")
+            self.assertEqual(queue[0]["status"], "queued")
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+
     def test_source_verification_endpoint_uses_selected_opportunity_evidence(self):
         opportunity = self.manager.venture.create_opportunity(
             "Source verification route test", "A hypothesis, not a confirmed problem",
