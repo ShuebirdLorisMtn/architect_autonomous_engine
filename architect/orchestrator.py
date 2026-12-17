@@ -7,6 +7,7 @@ from .model import ModelProvider
 from .store import Store
 from .venture import VentureRepository
 from .workflow import WorkPackageRepository
+from .business_lifecycle import BusinessContinuityRepository
 
 def safe_slug(value):
     return (re.sub(r"[^a-z0-9]+","-",value.lower()).strip("-") or "project")[:60]
@@ -38,6 +39,7 @@ class AgencyManager:
         self.store=store or Store()
         self.venture=VentureRepository(self.store.path)
         self.work_packages=WorkPackageRepository(self.store.path)
+        self.business_continuity=BusinessContinuityRepository(self.store.path)
         self.model=model or ModelProvider()
         self.workspace=Path(workspace or SETTINGS.workspace)
         self.workspace.mkdir(parents=True,exist_ok=True)
