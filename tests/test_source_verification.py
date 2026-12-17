@@ -70,6 +70,17 @@ class SourceVerificationTests(unittest.TestCase):
         self.assertEqual(private["status"], "unreachable_or_rejected")
         self.assertEqual(calls, [])
 
+    def test_hostname_resolving_to_private_ip_is_rejected(self):
+        calls = []
+        verifier = SourceVerifier(
+            connection_factory=lambda *args, **kwargs: calls.append(args),
+            resolver=lambda host: "10.0.0.8",
+        )
+        result = verifier.verify_url("https://source.example/report")
+        self.assertEqual(result["status"], "unreachable_or_rejected")
+        self.assertIn("non-public IP", result["error"])
+        self.assertEqual(calls, [])
+
     def test_redirect_to_private_address_is_rejected(self):
         first = FakeConnection(FakeResponse(
             status=302,
