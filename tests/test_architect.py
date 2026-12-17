@@ -1,5 +1,8 @@
+import json
 import tempfile
+import threading
 import unittest
+import urllib.request
 from pathlib import Path
 
 from architect.autonomy import TrustLevel, permitted
@@ -7,6 +10,7 @@ from architect.actions import ActionGateway, ApprovalRequired
 from architect.integrations import IntegrationRegistry
 from architect.orchestrator import AgencyManager
 from architect.store import Store
+from architect.server import ArchitectHTTPServer, make_handler
 
 class OfflineModel:
     connected = False
@@ -162,6 +166,55 @@ class ArchitectPlatformTests(unittest.TestCase):
         self.assertEqual(result["status"], "submitted_for_independent_review")
         self.assertEqual(result["generation_mode"], "model")
         self.assertFalse(local_manager.can_autorun_local_research is False)
+
+    def test_business_financial_and_sale_audit_api_routes(self):
+        profile = self.manager.business_continuity.register("api-business", 0.2)
+        approval = self.manager.business_continuity.request_activation_approval(
+            "api-business", "Verified launch readiness"
+        )
+        self.store.decide_approval(approval["approval_id"], "approved")
+        self.manager.business_continuity.activate(
+            "api-business", approval["approval_id"], "launch://verified"
+        )
+
+        server = ArchitectHTTPServer(("127.0.0.1", 0), make_handler(self.manager))
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        base = "http://127.0.0.1:" + str(server.server_address[1])
+
+        def request(path, payload=None):
+            body = None if payload is None else json.dumps(payload).encode()
+            req = urllib.request.Request(
+                base + path, data=body,
+                headers={"Content-Type": "application/json"} if body is not None else {},
+                method="POST" if body is not None else "GET",
+            )
+            with urllib.request.urlopen(req, timeout=5) as response:
+                return json.loads(response.read())
+
+        try:
+            request("/api/business-continuity/api-business/sale-status", {
+                "sale_status": "listed",
+                "evidence_ref": "listing://verified",
+            })
+            history = request("/api/business-continuity/api-business/sale-history")
+            self.assertEqual(history[0]["evidence_ref"], "listing://verified")
+
+            request("/api/business-continuity/api-business/financial-allocation", {
+                "period": "2026-Q4",
+                "reconciliation_confirmed": True,
+                "evidence_ref": "ledger://verified/2026-Q4",
+                "net_profit": 1000, "taxes_due": 100,
+                "debt_obligations": 50, "working_capital_need": 100,
+                "maintenance_and_capex": 50, "reserve_contribution": 100,
+            })
+            records = request("/api/business-continuity/api-business/financial-allocations")
+            self.assertEqual(len(records), 1)
+            self.assertEqual(records[0]["inputs"]["evidence_ref"], "ledger://verified/2026-Q4")
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
 
     def test_approval_state_is_one_way(self):
         p=self.store.create_project("Demo","idea")
