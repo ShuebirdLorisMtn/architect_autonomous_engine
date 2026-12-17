@@ -2,7 +2,7 @@ from pathlib import Path
 import html
 import re
 import uuid
-from .agents import AGENT_TYPES
+from .agents import AGENT_TYPES, validate_agent_roster
 from .model import ModelProvider
 from .store import Store
 from .venture import VentureRepository
@@ -40,6 +40,7 @@ class AgencyManager:
         self.workspace=Path(workspace or SETTINGS.workspace)
         self.workspace.mkdir(parents=True,exist_ok=True)
         self.chief=ChiefArchitect(self.model,self.store)
+        validate_agent_roster(AGENT_TYPES)
         self.agents=[kind(self.model) for kind in AGENT_TYPES]
 
     def create_project(self,name,idea):
