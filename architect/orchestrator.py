@@ -554,6 +554,7 @@ class AgencyManager:
                     "related_articles_retrieved": len(related),
                     "reachable_independent_domains": len(reachable_by_domain),
                     "required_independent_domains": 3,
+                    "provider_failures": news_adapter.failures + procurement_adapter.failures,
                     "source_records": self.venture.signal_investigation_sources(signal_id),
                     "reason": "Insufficient distinct reachable publisher domains; no opportunity was created.",
                 }
@@ -633,6 +634,7 @@ class AgencyManager:
                 "supplier_validation": "not_performed",
                 "direct_buyer_evidence": "not_obtained",
                 "federal_procurement_awards_found": len(awards),
+                "provider_failures": news_adapter.failures + procurement_adapter.failures,
                 "reachable_source_domains": sorted(reachable_by_domain),
                 "source_tier_candidate_counts": source_tier_counts,
                 "evidence_records_added": added_evidence,
