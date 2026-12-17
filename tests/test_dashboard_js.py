@@ -8,6 +8,14 @@ from pathlib import Path
 
 @unittest.skipUnless(shutil.which("node"), "Node.js is unavailable; dashboard syntax check skipped")
 class DashboardJavaScriptTests(unittest.TestCase):
+    def test_owner_token_feedback_and_business_lifecycle_tab_targets_exist(self):
+        root = Path(__file__).resolve().parents[1]
+        html = (root / "dashboard.html").read_text(encoding="utf-8")
+        self.assertIn('id="tokenNotice"', html)
+        self.assertIn('$("tokenNotice")', html)
+        self.assertIn('data-tab="businesses"', html)
+        self.assertIn('id="tab-businesses"', html)
+
     def test_inline_dashboard_script_parses(self):
         root = Path(__file__).resolve().parents[1]
         html = (root / "dashboard.html").read_text(encoding="utf-8")
