@@ -64,6 +64,20 @@ class VentureFoundationTests(unittest.TestCase):
                 opp["id"], "Candidate Business",
                 {"growth_intent": "balanced"}, False, True,
             )
+        assessment = self.repo.assess(opp["id"], {"market_size": "reviewed"})
+        for index in range(2, 4):
+            self.repo.add_evidence(
+                opp["id"], "Independent source " + str(index),
+                "https://example.org/source-" + str(index),
+                "2026-12-16T00:00:00Z", "Independent observation " + str(index),
+                "observation", 0.8,
+            )
+        with self.assertRaises(ValueError):
+            self.repo.create_business_from_opportunity(
+                opp["id"], "Candidate Business",
+                {"growth_intent": "balanced"}, True, True,
+            )
+        self.repo.approve_assessment(assessment["id"], owner_reviewed=True)
         built = self.repo.create_business_from_opportunity(
             opp["id"], "Candidate Business",
             {"growth_intent": "balanced"}, True, True,
