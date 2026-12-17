@@ -450,6 +450,7 @@ class ArchitectPlatformTests(unittest.TestCase):
             result = self.manager.investigate_next_signal()
         self.assertEqual(result["status"], "opportunity_created", result)
         self.assertEqual(result["federal_procurement_awards_found"], 1)
+        self.assertEqual(result["market_participant_leads_created"], 1)
         self.assertEqual(result["census_cbp_state_rows_found"], 2)
         self.assertEqual(result["census_cbp_naics_codes"], ["811310"])
         self.assertEqual(result["source_tier_candidate_counts"], {
@@ -461,6 +462,12 @@ class ArchitectPlatformTests(unittest.TestCase):
         claims = [item["claim"] for item in public_data]
         self.assertTrue(any("federal contract-award records" in claim for claim in claims))
         self.assertTrue(any("Census Bureau 2023 County Business Patterns" in claim for claim in claims))
+        participants = self.manager.market_participants.list_for_opportunity(opportunity["id"])
+        self.assertEqual(len(participants), 1)
+        self.assertEqual(participants[0]["organization_name"], "Equipment Services LLC")
+        self.assertEqual(participants[0]["participant_role"], "unclassified")
+        self.assertEqual(participants[0]["status"], "unverified_market_participant_lead")
+        self.assertEqual(participants[0]["naics_code_vintage"], "not_confirmed")
         with self.assertRaisesRegex(ValueError, "two direct observations"):
             self.manager.request_assessment_approval(
                 opportunity["id"],
