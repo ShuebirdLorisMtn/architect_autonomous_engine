@@ -210,3 +210,7 @@ Business continuity records begin in `pre_operational`, not `operating`. A built
 - `POST /api/opportunities/{id}/build`
 
 Assessment authorization requires at least three distinct evidence sources and two direct observations, followed by an explicit owner decision. Build authorization is a separate approval and includes the business-specific reinvestment rate and scale facts. An approved build creates a venture record and a `pre_operational` continuity profile; it does not claim that a live business has launched. Activation is a separate approval-gated transition backed by launch evidence.
+
+### Executable specialist work allocation
+
+An opportunity research plan creates one accountable lead per deliverable, with explicit accepted dependencies and a separate reviewer. `POST /api/work-packages/{id}/execute` runs only a queued package whose dependencies have been independently accepted. The assigned specialist receives the opportunity's recorded evidence and accepted dependency handoffs, then writes a persistent deliverable and submits it for review. Offline-template output is visibly labelled and is never treated as verified research or accepted work. `GET /api/work-packages/{id}/events` provides the append-only handoff history, `GET /work-package-artifact/{id}` retrieves the deliverable, and `POST /api/work-packages/{id}/retry` requeues a failed task. The dashboard exposes execution, retry, deliverable, and history controls. Independent acceptance remains a separate review step.
