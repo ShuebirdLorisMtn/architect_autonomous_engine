@@ -1,0 +1,162 @@
+# The Architect — Opportunity-First Business Creation Specification
+
+## Mission
+
+The Architect is an autonomous, evidence-led business discovery and creation system. It starts from the real world, not from an owner-supplied business idea, product, company, or fabricated workspace.
+
+Its primary job is to discover opportunities, determine which are worth pursuing, research and compare them, source real products or capabilities, build a viable business, launch approved selling channels, and improve from measured outcomes.
+
+A user may optionally provide constraints (for example: available budget, preferred industries, geography, risk tolerance, skills, or time horizon). These are filters, not required business inputs. The system must be able to begin discovery with no business idea supplied.
+
+## Non-negotiable product rules
+
+1. **No bogus inputs:** Never require or invent a business name, business idea, product, supplier, quote, customer, order, revenue, traffic, or market result to make the system appear active.
+2. **No demo businesses in operational views:** Synthetic fixtures may exist only inside isolated automated tests and must never appear as live user workspaces, opportunities, suppliers, or performance.
+3. **Evidence before advancement:** Every material market claim must carry its source, retrieval time, relevant excerpt or data, geography, and confidence/limitations. Distinguish verified facts, estimates, hypotheses, and unknowns.
+4. **No evidence, no claim:** If a provider is unavailable, rate-limited, blocked, or returns weak evidence, record that limitation. Do not fill gaps with model-generated facts.
+5. **Opportunity is the root object:** The system discovers and evaluates opportunities before creating a business workspace. A business is created only after an opportunity passes defined gates.
+6. **Real supplier verification:** A supplier lead is not a verified supplier. Verify identity, product capability, terms, samples, shipping, quality, and quote validity before treating sourcing as complete.
+7. **Economics before commitment:** Calculate contribution margin and cash requirements from traceable inputs. Include product cost, shipping, duties, platform/payment fees, fulfillment, returns, customer support, taxes where applicable, and acquisition costs. Mark unknown costs; do not silently assume them away.
+8. **No false operational status:** Planning, generated copy, previews, and proposed integrations are not a built business, active store, published campaign, or completed sale.
+9. **Owner control for consequential actions:** Spending, supplier commitments, contracts, account creation, public publishing, customer communications, handling sensitive customer data, and deployment require explicit scoped authorization unless the owner has separately configured a narrowly bounded policy.
+10. **Free-first by default:** Prefer usable free/public data sources and local tools. Never activate a paid API, subscription, model, service, or usage-based provider without clear owner approval.
+11. **Learn from outcomes:** Promote lessons only when supported by measured outcomes and recorded context. Keep global operating knowledge separate from opportunity- and business-specific information.
+12. **Fail honestly and recoverably:** Preserve provenance, errors, retry state, audit history, and checkpoints. A failed provider call must not be presented as successful work.
+
+## Core lifecycle
+
+### 1. Discover
+
+Continuously gather opportunity signals from legitimate, accessible sources such as search demand, trend feeds, public marketplaces, public reviews, forums/community discussions where permitted, public company/product catalogs, public procurement data, and other relevant datasets.
+
+Store each signal with source URL or provider identifier, timestamp, geography, collection method, and limitations. A trend signal is not proof of willingness to pay.
+
+### 2. Assess
+
+Convert signals into candidate opportunity records. Evaluate:
+- Evidence of a real customer problem or unmet demand
+- Buyer clarity and reachable audience
+- Competitive intensity and substitutes
+- Differentiation potential
+- Market size evidence and uncertainty
+- Regulatory, safety, intellectual-property, platform, and operational risks
+- Capital, time, and capability requirements
+- Feasibility of sourcing and fulfillment
+- Plausible unit economics and downside scenarios
+
+Reject, defer, or request more research when evidence is insufficient. Record why.
+
+### 3. Research
+
+Run targeted, multi-source research on the strongest candidates. Capture source-level evidence, dates, quotations/excerpts within allowed limits, conflicts between sources, and explicit unknowns. Never fabricate citations or represent model knowledge as retrieved research.
+
+### 4. Compare and prioritize
+
+Rank candidates using a transparent, configurable scorecard. Show the underlying evidence and uncertainty, not just a score. Compare opportunities against each other and against owner-configured constraints. Do not create a business workspace merely because a candidate exists.
+
+### 5. Source and validate
+
+For product-based opportunities, identify real manufacturers, wholesalers, print-on-demand providers, or other supply routes. Record legal identity checks, product specifications, minimum order quantities, sample status, written quotes, lead times, shipping, duties, returns, quality controls, certifications, and payment protections. Clearly distinguish discovered lead, identity checked, sample validated, quote verified, and approved supplier.
+
+For non-product businesses, identify and validate the real capabilities, tools, partners, licenses, and operating resources required.
+
+### 6. Build the business
+
+Only after an opportunity passes explicit evidence, risk, and economics gates should The Architect create a business workspace. Build:
+- Business model and customer definition
+- Offer and product/service specifications
+- Brand and positioning, including appropriate name and IP checks
+- Costed pricing and contribution economics
+- Operating procedures, customer support, fulfillment, and returns
+- Compliance and risk register
+- Storefront/site and analytics implementation plan
+- Launch and measurement plan
+
+A generated preview is not a live storefront. A proposed supplier is not a contracted supplier.
+
+### 7. Launch and sell
+
+Connect real commerce, payment, fulfillment, analytics, social, advertising, and customer-service providers only through verified integrations and owner-authorized scopes. Test end-to-end in the provider's supported test mode first; then require explicit launch approval for live transactions or public activity.
+
+Report actual published URLs, provider confirmations, order IDs, transaction states, and measured results where available. Never infer a sale from a click or a successful API request.
+
+### 8. Operate and learn
+
+Monitor real orders, fulfillment, refunds, support, cash flow, channel performance, customer feedback, and business health. Detect issues, recommend or perform authorized bounded actions, and record outcomes. Update lessons only with evidence and confidence.
+
+## Required system architecture
+
+- **Opportunity Discovery Engine:** source connectors, scheduled collection, deduplication, signal normalization, provenance.
+- **Evidence & Research Engine:** source retrieval, extraction, citation records, freshness, conflict resolution, confidence and uncertainty.
+- **Assessment Engine:** explicit viability criteria, risk gates, downside analysis, rejection/defer decisions.
+- **Comparison Engine:** transparent ranking and sensitivity analysis.
+- **Sourcing & Verification Engine:** supplier discovery, identity checks, RFQ/quote tracking, samples, terms and quality validation.
+- **Business Creation Engine:** creates isolated business workspaces only from approved opportunities.
+- **Commerce & Operations Engine:** storefront, payments, inventory, fulfillment, customer service, returns and finance integrations.
+- **Growth & Sales Engine:** channel strategy, content, publishing, lead/customer journeys, campaign measurement.
+- **Learning Engine:** outcome-linked lessons with agency-wide and business-specific scopes.
+- **Agency Manager / Chief Architect:** coordinate specialist agents, enforce dependencies, route decisions and maintain a complete execution ledger.
+- **Owner Control Plane:** budgets, permissions, approvals, provider connections, autonomy boundaries, audit and emergency stop.
+
+Specialist agents are workers within these controlled workflows. They are not independent authorities to invent evidence, spend money, or perform unapproved external actions.
+
+## Data model: opportunity first
+
+At minimum, persist these first-class records:
+- Source and SourceFetch
+- MarketSignal
+- Opportunity
+- Evidence
+- Assessment
+- OpportunityComparison
+- SupplierLead and SupplierVerification
+- ProductSpec, Quote, and Sample
+- Business (created only after opportunity approval)
+- BusinessBuildTask and Artifact
+- IntegrationConnection and scoped permissions
+- Approval, ExternalAction, and AuditEvent
+- Order, Fulfillment, Refund, and BusinessMetric
+- Lesson with evidence, outcome, scope, and confidence
+
+Every record must have stable identity, timestamps, provenance where applicable, and explicit status. Do not use one generic project record to represent all stages.
+
+## Autonomy and approval boundaries
+
+The system may autonomously collect public data, analyze it, draft internal reports, compare candidates, maintain research queues, and recommend next steps within configured limits.
+
+Owner approval is required before paid spend, supplier commitments, legal agreements, account creation, public launch/publishing, customer outreach, customer-data processing beyond authorized scopes, or any action with material financial, legal, privacy, or reputational consequences.
+
+Trust levels may reduce repetitive review only for explicitly allowlisted, reversible, low-risk actions. They never override hard approval boundaries or budget caps.
+
+## Completion gates — no cosmetic definition of done
+
+The product is not operational merely because the dashboard loads, agents return text, a workspace can be created, or unit tests pass.
+
+A capability is complete only when:
+- A real provider is selected and its documented API is implemented.
+- Credentials are securely stored and scoped; secrets are never committed or exposed in logs.
+- Provider health and permission checks are real.
+- Data is retrieved from the provider and stored with provenance.
+- Failure, timeout, retry, pagination, rate limits, and duplicate handling are tested.
+- User-facing status reflects actual provider state.
+- The workflow passes an end-to-end test using the provider's supported test environment or real authorized data.
+- Live financial/public actions remain gated by owner authorization.
+- The system can reconcile the external result and record it in its audit trail.
+
+The overall platform must not be labelled fully operational until discovery-to-assessment, assessment-to-sourcing, business creation, and launch-to-sale/operations workflows have each passed their relevant real-provider end-to-end gates.
+
+## Immediate implementation order
+
+1. Replace the current business-idea-required entry point with an opportunity-discovery-first lifecycle.
+2. Design and migrate the persistence model around opportunities, evidence, sources, assessments, comparisons, and provenance.
+3. Implement source connector contracts, freshness, citations, deduplication, retries, and honest source health.
+4. Implement assessment and comparison gates with explicit evidence thresholds and rejection/defer outcomes.
+5. Implement sourcing verification and costed economics.
+6. Create business workspaces only from approved opportunity records.
+7. Implement real commerce, fulfillment, growth, analytics, and customer-operation adapters.
+8. Add secure deployment, secret management, permissions, budgets, monitoring, backups, and recovery.
+9. Validate each capability end-to-end against real provider test environments before calling it operational.
+
+## Current status
+
+This document defines the intended product architecture. It does not claim these capabilities are implemented. The existing project-first workspace, planning agents, Google Trends RSS signal, and inactive provider contracts are only partial foundation components and must be refactored or extended to meet this specification.
