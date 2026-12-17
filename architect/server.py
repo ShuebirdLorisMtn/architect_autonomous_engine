@@ -109,6 +109,9 @@ def make_handler(manager):
                     bid=self.path.split("/")[-2]
                     period=data.pop("period",None)
                     return self.send_json(manager.business_continuity.record_period_allocation(bid,period,**data),201)
+                if self.path.startswith("/api/opportunities/") and self.path.endswith("/plan"):
+                    oid=self.path.split("/")[-2]
+                    return self.send_json(manager.opportunity_planner.plan(oid),201)
                 if self.path=="/api/work-packages":
                     item=manager.work_packages.create(
                         data.get("project_id"), data.get("objective"), data.get("deliverable"),
