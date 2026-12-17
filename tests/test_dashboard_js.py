@@ -26,6 +26,8 @@ class DashboardJavaScriptTests(unittest.TestCase):
         self.assertIn('id="signalInvestigations"', html)
         self.assertIn("Hypothesis only", html)
         self.assertIn("Not approved for build", html)
+        self.assertIn("Build readiness:", html)
+        self.assertIn("Blocking reasons", html)
         self.assertIn("Type: ", html)
         self.assertIn("Evidence confidence: ", html)
         self.assertIn("Source-domain candidates", html)
