@@ -460,7 +460,7 @@ class CensusCBPStateData:
                 key=lambda item: item["establishments"] if item["establishments"] is not None else -1,
                 reverse=True,
             )
-            results = results[:max(1, min(int(limit), 250))]
+            results = results[:max(1, min(int(limit), 500))]
             self.last_response = {
                 "source_url": self.source_url,
                 "dataset_year": self.dataset_year,
