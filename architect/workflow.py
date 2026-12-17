@@ -1,0 +1,203 @@
+"""Persistent, evidence-auditable work allocation for the specialist team."""
+import json
+import sqlite3
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+from .agents import AGENT_TYPES
+
+
+def _now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+class WorkPackageRepository:
+    """One accountable lead per deliverable; collaboration is explicit and noncompetitive."""
+
+    def __init__(self, database_path):
+        self.path = Path(database_path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self._db() as db:
+            db.executescript("""
+                CREATE TABLE IF NOT EXISTS work_packages (
+                    id TEXT PRIMARY KEY,
+                    project_id TEXT NOT NULL,
+                    objective TEXT NOT NULL,
+                    deliverable TEXT NOT NULL,
+                    acceptance_criteria TEXT NOT NULL,
+                    lead_agent TEXT NOT NULL,
+                    dependencies TEXT NOT NULL,
+                    collaborators TEXT NOT NULL,
+                    reviewer_agent TEXT,
+                    status TEXT NOT NULL,
+                    evidence TEXT NOT NULL DEFAULT '',
+                    review_notes TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_work_packages_project
+                    ON work_packages(project_id, status);
+            """)
+
+    def _db(self):
+        db = sqlite3.connect(self.path, timeout=30)
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA foreign_keys=ON")
+        return _Connection(db)
+
+    @staticmethod
+    def _roles():
+        return {agent.key for agent in AGENT_TYPES}
+
+    def create(self, project_id, objective, deliverable, acceptance_criteria,
+               lead_agent, dependencies=None, collaborators=None, reviewer_agent=None):
+        objective = str(objective or "").strip()
+        deliverable = str(deliverable or "").strip()
+        criteria = [str(x).strip() for x in (acceptance_criteria or []) if str(x).strip()]
+        dependencies = list(dict.fromkeys(dependencies or []))
+        collaborators = list(dict.fromkeys(collaborators or []))
+        roles = self._roles()
+        if not project_id or not objective or not deliverable or not criteria:
+            raise ValueError("Project, objective, deliverable, and acceptance criteria are required")
+        if lead_agent not in roles:
+            raise ValueError("Lead must be a registered specialist role")
+        if reviewer_agent is not None and reviewer_agent not in roles:
+            raise ValueError("Reviewer must be a registered specialist role")
+        if reviewer_agent == lead_agent:
+            raise ValueError("The accountable lead cannot independently review their own work")
+        if any(role not in roles for role in collaborators):
+            raise ValueError("Every collaborator must be a registered specialist role")
+        if lead_agent in collaborators:
+            raise ValueError("The accountable lead cannot also be listed as a collaborator")
+        if reviewer_agent in collaborators:
+            raise ValueError("The independent reviewer cannot also be a collaborator")
+        if any(not isinstance(dep, str) or not dep for dep in dependencies):
+            raise ValueError("Dependencies must be existing work-package IDs")
+
+        with self._db() as db:
+            if dependencies:
+                placeholders = ",".join("?" for _ in dependencies)
+                rows = db.execute(
+                    f"SELECT id, project_id FROM work_packages WHERE id IN ({placeholders})",
+                    dependencies,
+                ).fetchall()
+                if len(rows) != len(dependencies):
+                    raise ValueError("Every dependency must reference an existing work package")
+                if any(row["project_id"] != project_id for row in rows):
+                    raise ValueError("Dependencies must belong to the same business workspace")
+            duplicate = db.execute(
+                "SELECT id FROM work_packages WHERE project_id=? AND lower(objective)=lower(?) "
+                "AND lower(deliverable)=lower(?) AND status NOT IN ('rejected','cancelled')",
+                (project_id, objective, deliverable),
+            ).fetchone()
+            if duplicate:
+                raise ValueError("An active work package already owns this deliverable")
+            package_id, stamp = str(uuid.uuid4()), _now()
+            db.execute(
+                "INSERT INTO work_packages VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (package_id, project_id, objective, deliverable,
+                 json.dumps(criteria), lead_agent, json.dumps(dependencies),
+                 json.dumps(collaborators), reviewer_agent, "queued", "", "",
+                 stamp, stamp),
+            )
+        return self.get(package_id)
+
+    def get(self, package_id):
+        with self._db() as db:
+            row = db.execute("SELECT * FROM work_packages WHERE id=?", (package_id,)).fetchone()
+        return self._decode(row) if row else None
+
+    def list(self, project_id=None):
+        with self._db() as db:
+            if project_id:
+                rows = db.execute(
+                    "SELECT * FROM work_packages WHERE project_id=? ORDER BY created_at",
+                    (project_id,),
+                ).fetchall()
+            else:
+                rows = db.execute("SELECT * FROM work_packages ORDER BY created_at").fetchall()
+        return [self._decode(row) for row in rows]
+
+    @staticmethod
+    def _decode(row):
+        item = dict(row)
+        for key in ("acceptance_criteria", "dependencies", "collaborators"):
+            item[key] = json.loads(item[key])
+        return item
+
+    def _dependencies_satisfied(self, db, package):
+        for dependency_id in json.loads(package["dependencies"]):
+            row = db.execute(
+                "SELECT status FROM work_packages WHERE id=?", (dependency_id,)
+            ).fetchone()
+            if not row or row["status"] != "accepted":
+                return False
+        return True
+
+    def start(self, package_id):
+        with self._db() as db:
+            row = db.execute("SELECT * FROM work_packages WHERE id=?", (package_id,)).fetchone()
+            if not row:
+                raise ValueError("Work package not found")
+            if row["status"] != "queued":
+                raise ValueError("Only queued work packages can be started")
+            if not self._dependencies_satisfied(db, row):
+                raise ValueError("All dependencies must be independently accepted first")
+            db.execute(
+                "UPDATE work_packages SET status='in_progress',updated_at=? WHERE id=?",
+                (_now(), package_id),
+            )
+        return self.get(package_id)
+
+    def submit_for_review(self, package_id, evidence):
+        evidence = str(evidence or "").strip()
+        if not evidence:
+            raise ValueError("A deliverable evidence reference is required")
+        with self._db() as db:
+            row = db.execute("SELECT status FROM work_packages WHERE id=?", (package_id,)).fetchone()
+            if not row:
+                raise ValueError("Work package not found")
+            if row["status"] != "in_progress":
+                raise ValueError("Only in-progress work can be submitted for review")
+            db.execute(
+                "UPDATE work_packages SET status='in_review',evidence=?,updated_at=? WHERE id=?",
+                (evidence, _now(), package_id),
+            )
+        return self.get(package_id)
+
+    def review(self, package_id, reviewer_agent, accepted, notes):
+        notes = str(notes or "").strip()
+        with self._db() as db:
+            row = db.execute("SELECT * FROM work_packages WHERE id=?", (package_id,)).fetchone()
+            if not row:
+                raise ValueError("Work package not found")
+            if row["status"] != "in_review":
+                raise ValueError("Only submitted work can be reviewed")
+            if not row["reviewer_agent"] or reviewer_agent != row["reviewer_agent"]:
+                raise ValueError("Only the assigned independent reviewer may review this work")
+            if reviewer_agent == row["lead_agent"]:
+                raise ValueError("The accountable lead cannot review their own work")
+            if not notes:
+                raise ValueError("Review notes are required")
+            status = "accepted" if accepted is True else "revision_required"
+            db.execute(
+                "UPDATE work_packages SET status=?,review_notes=?,updated_at=? WHERE id=?",
+                (status, notes, _now(), package_id),
+            )
+        return self.get(package_id)
+
+
+class _Connection:
+    def __init__(self, connection):
+        self.connection = connection
+
+    def __enter__(self):
+        return self.connection
+
+    def __exit__(self, kind, value, traceback):
+        if kind:
+            self.connection.rollback()
+        else:
+            self.connection.commit()
+        self.connection.close()
