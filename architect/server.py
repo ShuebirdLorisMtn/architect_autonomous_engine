@@ -1,0 +1,142 @@
+import json
+import logging
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from .config import SETTINGS
+from .integrations import IntegrationRegistry
+from .orchestrator import AgencyManager
+from .security import authorize, is_loopback
+from .store import Store
+
+LOG=logging.getLogger("architect.server")
+
+class ArchitectHTTPServer(ThreadingHTTPServer):
+    daemon_threads=True
+    allow_reuse_address=True
+
+def make_handler(manager):
+    class Handler(BaseHTTPRequestHandler):
+        def send_json(self,data,status=200):
+            body=json.dumps(data,default=str).encode()
+            self.send_response(status)
+            self.send_header("Content-Type","application/json; charset=utf-8")
+            self.send_header("Content-Length",str(len(body)))
+            self.send_header("Cache-Control","no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def require_owner(self):
+            if not authorize(self.headers):
+                self.send_json({"error":"Owner authorization required"},401)
+                return False
+            return True
+
+        def read_body(self):
+            size=int(self.headers.get("Content-Length","0"))
+            if size>1_000_000: raise ValueError("Request body exceeds 1 MB")
+            return json.loads(self.rfile.read(size) or b"{}")
+
+        def do_GET(self):
+            path=self.path.split("?",1)[0]
+            if path=="/":
+                page=Path(__file__).resolve().parents[1]/"dashboard.html"
+                data=page.read_bytes()
+                self.send_response(200); self.send_header("Content-Type","text/html; charset=utf-8")
+                self.send_header("Content-Length",str(len(data))); self.end_headers(); self.wfile.write(data); return
+            if path.startswith("/api/") and not self.require_owner(): return
+            if path=="/api/status": return self.send_json(manager.dashboard())
+            if path=="/api/projects": return self.send_json(manager.store.projects())
+            if path=="/api/approvals": return self.send_json(manager.store.approvals())
+            if path=="/api/events": return self.send_json(manager.store.events())
+            if path=="/api/integrations":
+                return self.send_json([x.__dict__ for x in IntegrationRegistry().statuses()])
+            if path=="/api/memories": return self.send_json(manager.store.memories())
+            if path.startswith("/api/project/"):
+                pid=path.rsplit("/",1)[-1]
+                item=manager.detail(pid)
+                return self.send_json(item if item else {"error":"Project not found"},200 if item else 404)
+            if path.startswith("/artifact/"):
+                aid=path.rsplit("/",1)[-1]
+                with manager.store.db() as c:
+                    row=c.execute("SELECT path FROM artifacts WHERE id=?",(aid,)).fetchone()
+                if not row: return self.send_json({"error":"Artifact not found"},404)
+                target=Path(row["path"]).resolve()
+                root=Path(manager.workspace).resolve()
+                try: target.relative_to(root)
+                except ValueError: return self.send_json({"error":"Invalid artifact path"},403)
+                if not target.is_file(): return self.send_json({"error":"Artifact file missing"},404)
+                data=target.read_bytes()
+                self.send_response(200); self.send_header("Content-Type","text/html; charset=utf-8")
+                self.send_header("Content-Length",str(len(data))); self.send_header("X-Content-Type-Options","nosniff")
+                self.end_headers(); self.wfile.write(data); return
+            return self.send_json({"error":"Not found"},404)
+
+        def do_POST(self):
+            if not self.require_owner(): return
+            try:
+                data=self.read_body()
+                if self.path=="/api/projects":
+                    item=manager.create_project(str(data.get("name","")),str(data.get("idea","")))
+                    return self.send_json(item,201)
+                if self.path.startswith("/api/project/") and self.path.endswith("/run"):
+                    pid=self.path.split("/")[-2]
+                    return self.send_json(manager.run_project(pid))
+                if self.path.startswith("/api/approvals/"):
+                    aid=self.path.rsplit("/",1)[-1]
+                    manager.store.decide_approval(aid,str(data.get("decision","")))
+                    return self.send_json({"status":"updated","approval_id":aid})
+                if self.path.startswith("/api/project/") and self.path.endswith("/trust"):
+                    pid=self.path.split("/")[-2]
+                    level=str(data.get("level",""))
+                    manager.store.set_trust(pid,level)
+                    return self.send_json({"status":"updated","level":level})
+                if self.path=="/api/memories":
+                    mid=manager.store.remember(data.get("project_id"),str(data.get("scope","agency")),
+                        str(data.get("category","lesson")),str(data.get("content","")),
+                        str(data.get("evidence","")),float(data.get("confidence",0.5)))
+                    return self.send_json({"id":mid},201)
+                if self.path=="/api/schedules":
+                    sid=manager.store.add_schedule(str(data.get("project_id","")),str(data.get("name","Periodic review")),int(data.get("interval_minutes",1440)))
+                    return self.send_json({"id":sid,"status":"created"},201)
+                if self.path=="/api/research/trends":
+                    result=IntegrationRegistry().market_signals(str(data.get("geo","US")))
+                    return self.send_json(result,200 if result["status"]=="success" else 503)
+                return self.send_json({"error":"Not found"},404)
+            except (ValueError,TypeError,KeyError) as exc:
+                return self.send_json({"error":str(exc)},400)
+            except Exception:
+                LOG.exception("Request failed")
+                return self.send_json({"error":"Internal server error; see server log"},500)
+
+        def log_message(self,fmt,*args):
+            LOG.info("%s - %s",self.address_string(),fmt%args)
+    return Handler
+
+def main():
+    import argparse
+    parser=argparse.ArgumentParser(description="The Architect autonomous business workspace")
+    parser.add_argument("command",nargs="?",choices=("serve","run","constitution"),default="serve")
+    parser.add_argument("--host",default=SETTINGS.host)
+    parser.add_argument("--port",type=int,default=SETTINGS.port)
+    parser.add_argument("--name")
+    parser.add_argument("--idea")
+    args=parser.parse_args()
+    logging.basicConfig(level=logging.INFO,format="%(asctime)s %(levelname)s %(message)s")
+    if args.command=="constitution":
+        print("The Architect: evidence first; project isolation; no fabricated claims; explicit owner control; audit all consequential actions; never bypass permissions.")
+        return
+    manager=AgencyManager()
+    if args.command=="run":
+        if not args.name or not args.idea: parser.error("run requires --name and --idea")
+        print(json.dumps(manager.create_project(args.name,args.idea),indent=2))
+        return
+    if not is_loopback(args.host) and not SETTINGS.allow_remote:
+        parser.error("Remote binding is disabled. Set ARCHITECT_ALLOW_REMOTE=true only behind an authenticated HTTPS reverse proxy.")
+    if not is_loopback(args.host) and not SETTINGS.owner_token:
+        parser.error("Remote binding requires ARCHITECT_OWNER_TOKEN.")
+    server=ArchitectHTTPServer((args.host,args.port),make_handler(manager))
+    LOG.info("The Architect dashboard is listening at http://%s:%s",args.host,args.port)
+    try: server.serve_forever()
+    except KeyboardInterrupt: LOG.info("Shutting down")
+    finally: server.server_close()
