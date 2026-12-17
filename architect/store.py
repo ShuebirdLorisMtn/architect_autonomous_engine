@@ -147,7 +147,36 @@ class Store:
             else: rows=c.execute("SELECT * FROM events ORDER BY id DESC LIMIT ?",(limit,))
             return [dict(x) for x in rows]
 
-    def add_integration(self,name,kind,status="not_configured",config=None):
+
+    def add_schedule(self,pid,name,interval_minutes):
+        if not self.project(pid): raise ValueError("Project not found")
+        if interval_minutes < 5: raise ValueError("Minimum schedule interval is 5 minutes")
+        sid=str(uuid.uuid4())
+        from datetime import timedelta
+        next_run=(datetime.now(timezone.utc)+timedelta(minutes=interval_minutes)).isoformat()
+        with self.db() as c:
+            c.execute("INSERT INTO schedules VALUES(?,?,?,?,?,?,?)",
+                      (sid,pid,name,interval_minutes,1,next_run,utcnow()))
+        self.event(pid,"schedule.created",name)
+        return sid
+
+    def due_schedules(self):
+        with self.db() as c:
+            return [dict(x) for x in c.execute("SELECT * FROM schedules WHERE enabled=1 AND next_run<=?",(utcnow(),))]
+
+    def mark_schedule_run(self,sid):
+        from datetime import timedelta
+        with self.db() as c:
+            row=c.execute("SELECT interval_minutes FROM schedules WHERE id=? AND enabled=1",(sid,)).fetchone()
+            if not row: return
+            next_run=(datetime.now(timezone.utc)+timedelta(minutes=row["interval_minutes"])).isoformat()
+            c.execute("UPDATE schedules SET next_run=? WHERE id=?",(next_run,sid))
+
+    def schedules(self,pid=None):
+        with self.db() as c:
+            rows=c.execute("SELECT * FROM schedules WHERE project_id=? ORDER BY created_at DESC",(pid,)) if pid else c.execute("SELECT * FROM schedules ORDER BY created_at DESC")
+            return [dict(x) for x in rows]
+\n    def add_integration(self,name,kind,status="not_configured",config=None):
         iid=str(uuid.uuid4())
         with self.db() as c:
             c.execute("INSERT INTO integrations VALUES(?,?,?,?,?,?)",
