@@ -4,7 +4,7 @@ The Architect is intended to discover real market opportunities, assess and comp
 
 Its objective is not maximum company size. It is the right business, at the right scale, with a credible path to sustainable operation and transfer to a buyer. A small local business can be the correct outcome; enterprise scale must be justified by evidence.
 
-**Status: foundation under active development — not an operational autonomous venture studio.** The current implementation includes an opportunity/evidence repository, provisional scale classification, exit-readiness checklist, Google Trends and Google News RSS signal discovery, persistent specialist work packages, assigned-agent artifact review, and owner-gated business lifecycle records. These signals are not yet independently validated against primary sources or direct buyer evidence. Supplier verification, real commerce, customer acquisition, ongoing operations, accounting reconciliation and completed business exits are not yet integrated end to end.
+**Status: foundation under active development — not an operational autonomous venture studio.** The current implementation includes an opportunity/evidence repository, provisional scale classification, exit-readiness checklist, Google Trends and Google News RSS signal discovery, persistent specialist work packages, assigned-agent artifact review, and owner-gated business lifecycle records. These signals are not yet independently validated against primary sources or direct buyer evidence. An owner can now run a safe HTTPS reachability check on a recorded evidence URL; it captures page metadata and a short excerpt but does not establish that the source's claim is true. Supplier verification, real commerce, customer acquisition, ongoing operations, accounting reconciliation and completed business exits are not yet integrated end to end.
 
 ## Current platform
 
@@ -86,6 +86,8 @@ Business creation is deliberately not exposed in the dashboard/API until scoped 
 - `GET /api/opportunities`
 - `POST /api/opportunities` — intentionally disabled; public market signals cannot be manually promoted into opportunities.
 - `POST /api/opportunities/<id>/evidence` — attach source evidence
+- `POST /api/opportunities/<id>/evidence/<evidence_id>/verify` — safely check public HTTPS reachability and capture page metadata; this does not verify the claim.
+- `GET /api/opportunities/<id>/evidence/<evidence_id>/fetches` — retrieve immutable source-fetch history.
 - `POST /api/opportunities/<id>/assess` — record a conservative assessment/defer decision
 - `GET /api/signals` — retrieved public market signals
 - `GET /api/project/<id>`
