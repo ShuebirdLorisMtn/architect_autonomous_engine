@@ -368,6 +368,7 @@ class AgencyManager:
                 "evidence": dependency["evidence"],
                 "review_notes": dependency["review_notes"],
             })
+        market_participant_leads = self.market_participants.list_for_opportunity(opportunity_id)
         source_evidence = []
         for item in opportunity["evidence"]:
             fetch_checks = self.venture.source_fetches(opportunity_id, item["id"])[:1]
@@ -394,6 +395,7 @@ class AgencyManager:
                 "geography": opportunity["geography"],
             },
             "source_evidence": source_evidence,
+            "unclassified_market_participant_leads": market_participant_leads,
             "accepted_dependency_handoffs": dependency_outputs,
             "deliverable": package["deliverable"],
             "acceptance_criteria": package["acceptance_criteria"],
@@ -405,7 +407,9 @@ class AgencyManager:
                 "A source fetch record establishes only endpoint reachability and returned content or metadata, not "
                 "the truth of the source claim, demand, market size, supplier capability, or economics. "
                 "Mark missing information unknown. Do not fabricate research, citations, quotes, "
-                "customers, supplier data, market size, prices, or financial results."
+                "customers, supplier data, market size, prices, or financial results. "
+                "Federal award-recipient leads are unclassified market participants; do not assume their role "
+                "as supplier, competitor, customer, or partner without separate source-backed evidence."
             ),
         }, indent=2, sort_keys=True)
         started = self.work_packages.start(package_id)
