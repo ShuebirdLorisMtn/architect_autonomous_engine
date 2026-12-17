@@ -173,10 +173,29 @@ class VentureFoundationTests(unittest.TestCase):
         reclaimed = self.repo.claim_next_signal_investigation(stale_minutes=30)
         self.assertEqual(reclaimed["signal_id"], first["signal_id"])
         self.assertEqual(reclaimed["attempt_count"], 2)
+        self.repo.complete_signal_investigation(
+            first["signal_id"], "failed", {"error": "second temporary provider timeout"}
+        )
+        with self.repo.db() as db:
+            db.execute(
+                "UPDATE signal_investigations SET updated_at=? WHERE signal_id=?",
+                ("2000-01-01T00:00:00+00:00", first["signal_id"]),
+            )
+        third = self.repo.claim_next_signal_investigation(stale_minutes=30)
+        self.assertEqual(third["attempt_count"], 3)
+        self.repo.complete_signal_investigation(
+            first["signal_id"], "failed", {"error": "third provider timeout"}
+        )
+        with self.repo.db() as db:
+            db.execute(
+                "UPDATE signal_investigations SET updated_at=? WHERE signal_id=?",
+                ("2000-01-01T00:00:00+00:00", first["signal_id"]),
+            )
+        self.assertIsNone(self.repo.claim_next_signal_investigation(stale_minutes=30))
         events = self.repo.signal_investigation_events(first["signal_id"])
         self.assertEqual(
             [event["event_type"] for event in events],
-            ["queued", "claimed", "failed", "claimed"],
+            ["queued", "claimed", "failed", "claimed", "failed", "claimed", "failed"],
         )
 
     def test_signal_investigation_source_and_event_history_is_append_only(self):
