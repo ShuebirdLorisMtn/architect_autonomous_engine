@@ -83,12 +83,17 @@ class WorkPackageTests(unittest.TestCase):
         reviewed = self.repo.review(package["id"], "strategy", True, "Evidence meets criteria")
         self.assertEqual(reviewed["status"], "accepted")
 
-    def test_failed_review_returns_work_for_revision(self):
+    def test_failed_review_returns_work_for_revision_and_lead_can_resubmit(self):
         package = self.make()
         self.repo.start(package["id"])
         self.repo.submit_for_review(package["id"], "artifact://draft")
         revised = self.repo.review(package["id"], "strategy", False, "Missing source provenance")
         self.assertEqual(revised["status"], "revision_required")
+        with self.assertRaises(ValueError):
+            self.repo.revise(package["id"], "strategy", "artifact://revision")
+        resubmitted = self.repo.revise(package["id"], "research", "artifact://revision-v2")
+        self.assertEqual(resubmitted["status"], "in_review")
+        self.assertEqual(resubmitted["evidence"], "artifact://revision-v2")
 
 
 if __name__ == "__main__":
