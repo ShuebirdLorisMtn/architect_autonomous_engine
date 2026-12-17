@@ -4,6 +4,8 @@ import math
 import html
 import re
 import uuid
+import ipaddress
+from urllib.parse import urlparse
 from .agents import AGENT_TYPES, validate_agent_roster
 from .model import ModelProvider
 from .store import Store
@@ -135,6 +137,34 @@ class AgencyManager:
             "status": "building_pre_operational",
             "external_actions_executed": False,
         }
+
+    @property
+    def can_autorun_local_research(self):
+        if not self.model.connected:
+            return False
+        parsed = urlparse(getattr(self.model, "base", ""))
+        host = (parsed.hostname or "").lower()
+        if host == "localhost":
+            return True
+        try:
+            return ipaddress.ip_address(host).is_loopback
+        except ValueError:
+            return False
+
+    def execute_next_ready_work_package(self):
+        if not self.can_autorun_local_research:
+            return {"status": "paused", "reason": "Local model execution is not configured"}
+        for package in self.work_packages.list():
+            if package["status"] != "queued":
+                continue
+            if not package["project_id"].startswith("opportunity:"):
+                continue
+            if all(
+                (self.work_packages.get(dep) or {}).get("status") == "accepted"
+                for dep in package["dependencies"]
+            ):
+                return self.execute_work_package(package["id"])
+        return {"status": "idle", "reason": "No dependency-ready opportunity work packages"}
 
     def work_package_artifact_path(self, package_id):
         return self.workspace / "work-packages" / (str(package_id) + ".md")
