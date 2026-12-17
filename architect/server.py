@@ -98,6 +98,12 @@ def make_handler(manager):
             if path=="/api/signals": return self.send_json(manager.venture.market_signals())
             if path=="/api/signal-investigations":
                 return self.send_json(manager.venture.signal_investigation_queue())
+            if path.startswith("/api/signal-investigations/") and path.endswith("/sources"):
+                signal_id = path.split("/")[-2]
+                return self.send_json(manager.venture.signal_investigation_sources(signal_id))
+            if path.startswith("/api/signal-investigations/") and path.endswith("/events"):
+                signal_id = path.split("/")[-2]
+                return self.send_json(manager.venture.signal_investigation_events(signal_id))
             if path=="/api/discovery-runs": return self.send_json(manager.venture.discovery_runs())
             if path=="/api/projects": return self.send_json(manager.store.projects())
             if path=="/api/approvals": return self.send_json(manager.store.approvals())
