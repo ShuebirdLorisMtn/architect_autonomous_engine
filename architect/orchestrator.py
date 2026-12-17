@@ -556,6 +556,11 @@ class AgencyManager:
                 result = {
                     "signal_topic": topic,
                     "related_articles_retrieved": len(related),
+                    "federal_procurement_awards_found": len(awards),
+                    "procurement_api_messages": (
+                        procurement_adapter.last_response.get("messages", [])
+                        if procurement_adapter.last_response else []
+                    ),
                     "reachable_independent_domains": len(reachable_by_domain),
                     "required_independent_domains": 3,
                     "provider_failures": news_adapter.failures + procurement_adapter.failures,
