@@ -96,6 +96,16 @@ class SourceVerificationTests(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertIn("Non-public IP", result["error"])
 
+    def test_empty_html_is_not_misclassified_as_extractable_metadata(self):
+        connection = FakeConnection(FakeResponse(body=b"<html><body></body></html>"))
+        verifier = SourceVerifier(
+            connection_factory=lambda *args, **kwargs: connection,
+            resolver=lambda host: "93.184.216.34",
+        )
+        result = verifier.verify_url("https://source.example/empty")
+        self.assertEqual(result["status"], "reachable_no_extractable_metadata")
+        self.assertIn("no readable", result["error"])
+
     def test_unsupported_content_type_is_reachable_but_not_extracted(self):
         connection = FakeConnection(FakeResponse(
             headers={"Content-Type": "application/pdf"},
