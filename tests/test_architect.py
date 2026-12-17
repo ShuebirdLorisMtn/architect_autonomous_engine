@@ -88,6 +88,44 @@ class ArchitectPlatformTests(unittest.TestCase):
                 result["business"]["id"], "listed"
             )
 
+    def test_opportunity_plan_executes_one_role_owned_package_and_waits_for_review(self):
+        opportunity = self.manager.venture.create_opportunity(
+            "Regional maintenance service gap",
+            "Operators document long service delays",
+            "Regional equipment operators",
+            "Southeastern United States",
+        )
+        self.manager.venture.add_evidence(
+            opportunity["id"], "State industry report",
+            "https://agency.example/report", "2026-12-16T00:00:00Z",
+            "The report documents a service backlog", "observation", 0.8,
+        )
+        plan = self.manager.opportunity_planner.plan(opportunity["id"])
+        research = next(item for item in plan["work_packages"] if item["lead_agent"] == "research")
+        strategy = next(item for item in plan["work_packages"] if item["lead_agent"] == "strategy")
+        with self.assertRaises(ValueError):
+            self.manager.execute_work_package(strategy["id"])
+        result = self.manager.execute_work_package(research["id"])
+        self.assertEqual(result["status"], "submitted_for_independent_review")
+        self.assertEqual(result["generation_mode"], "offline_template")
+        self.assertTrue(Path(result["artifact_path"]).is_file())
+        current = self.manager.work_packages.get(research["id"])
+        self.assertEqual(current["status"], "in_review")
+        self.assertNotEqual(current["status"], "accepted")
+        self.assertEqual(
+            [item["event_type"] for item in self.manager.work_packages.events(research["id"])],
+            ["created", "started", "submitted_for_review"],
+        )
+        self.manager.work_packages.review(
+            research["id"], "strategy", True, "Owner-reviewed evidence and acceptance criteria"
+        )
+        next_result = self.manager.execute_work_package(strategy["id"])
+        self.assertEqual(next_result["status"], "submitted_for_independent_review")
+        self.assertEqual(
+            self.manager.work_packages.get(strategy["id"])["dependencies"],
+            [research["id"]],
+        )
+
     def test_approval_state_is_one_way(self):
         p=self.store.create_project("Demo","idea")
         aid=self.store.request_approval(p["id"],"publish","review")
