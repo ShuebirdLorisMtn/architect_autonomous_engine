@@ -95,6 +95,7 @@ def make_handler(manager):
                 self.send_response(200)
                 self.send_header("Content-Type","text/markdown; charset=utf-8")
                 self.send_header("Content-Length",str(len(data)))
+                self.send_header("Cache-Control","no-store")
                 self.send_header("X-Content-Type-Options","nosniff")
                 self.end_headers()
                 self.wfile.write(data)
@@ -135,7 +136,7 @@ def make_handler(manager):
                 if not target.is_file(): return self.send_json({"error":"Artifact file missing"},404)
                 data=target.read_bytes()
                 self.send_response(200); self.send_header("Content-Type","text/html; charset=utf-8")
-                self.send_header("Content-Length",str(len(data))); self.send_header("X-Content-Type-Options","nosniff")
+                self.send_header("Content-Length",str(len(data))); self.send_header("Cache-Control","no-store"); self.send_header("X-Content-Type-Options","nosniff")
                 self.end_headers(); self.wfile.write(data); return
             return self.send_json({"error":"Not found"},404)
 
