@@ -134,6 +134,43 @@ class VentureFoundationTests(unittest.TestCase):
         self.assertEqual(len(self.repo.market_signals()), 1)
         self.assertEqual(self.repo.opportunities(), [])
 
+    def test_new_news_signal_enters_a_recoverable_investigation_queue(self):
+        self.repo.record_market_signals([
+            {"topic": "Search trend", "source": "https://trends.example/feed",
+             "signal_type": "search_trend"},
+            {"topic": "Industrial backlog headline", "source": "https://publisher.example/story",
+             "source_name": "Publisher", "signal_type": "industry_news", "query": "backlog"},
+            {"topic": "Second headline", "source": "https://publisher2.example/story",
+             "source_name": "Publisher 2", "signal_type": "industry_news", "query": "shortage"},
+        ], "US")
+        queue = self.repo.signal_investigation_queue()
+        self.assertEqual(len(queue), 1)
+        self.assertEqual(queue[0]["topic"], "Industrial backlog headline")
+        claimed = self.repo.claim_next_signal_investigation()
+        self.assertEqual(claimed["status"], "in_progress")
+        self.assertEqual(claimed["attempt_count"], 1)
+        completed = self.repo.complete_signal_investigation(
+            claimed["signal_id"], "insufficient_sources",
+            {"reason": "Only one independent source was reachable"},
+        )
+        self.assertEqual(completed["status"], "insufficient_sources")
+        self.assertIsNone(self.repo.claim_next_signal_investigation())
+
+    def test_stale_signal_investigation_can_be_reclaimed(self):
+        self.repo.record_market_signals([{
+            "topic": "Supply chain signal", "source": "https://publisher.example/story",
+            "signal_type": "industry_news", "query": "supplier shortage",
+        }], "US")
+        first = self.repo.claim_next_signal_investigation()
+        with self.repo.db() as db:
+            db.execute(
+                "UPDATE signal_investigations SET updated_at=? WHERE signal_id=?",
+                ("2000-01-01T00:00:00+00:00", first["signal_id"]),
+            )
+        reclaimed = self.repo.claim_next_signal_investigation(stale_minutes=30)
+        self.assertEqual(reclaimed["signal_id"], first["signal_id"])
+        self.assertEqual(reclaimed["attempt_count"], 2)
+
     def test_duplicate_public_signals_are_not_reinserted(self):
         item = {
             "topic": "Order backlog",
