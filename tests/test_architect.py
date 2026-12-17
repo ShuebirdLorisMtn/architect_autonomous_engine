@@ -137,6 +137,53 @@ class ArchitectPlatformTests(unittest.TestCase):
             [research["id"]],
         )
 
+    def test_specialist_receives_source_fetch_metadata_without_claim_verification(self):
+        class CaptureModel:
+            connected = True
+            base = "http://127.0.0.1:11434"
+            def __init__(self):
+                self.prompts = []
+            def complete(self, system, prompt, timeout=90):
+                self.prompts.append(prompt)
+                return "Research draft with explicit unknowns."
+
+        opportunity = self.manager.venture.create_opportunity(
+            "Sourced market lead", "A problem hypothesis from a public report",
+            "Buyer segment unknown", "United States",
+        )
+        evidence_id = self.manager.venture.add_evidence(
+            opportunity["id"], "Public publisher", "https://publisher.example/report",
+            "2026-12-17T00:00:00Z", "The report describes an industry condition.",
+            "hypothesis", 0.35,
+        )
+        class StubVerifier:
+            def verify_url(self, url):
+                return {
+                    "requested_url": url, "final_url": url,
+                    "domain": "publisher.example", "fetched_at": "2026-12-17T00:01:00Z",
+                    "http_status": 200, "content_type": "text/html",
+                    "content_sha256": "abc123", "status": "reachable_metadata_only",
+                    "page_title": "Industry condition report",
+                    "page_description": "Publisher summary",
+                    "canonical_url": url, "excerpt": "A short publisher excerpt.",
+                    "error": None,
+                }
+        self.manager.venture.verify_evidence_source(
+            opportunity["id"], evidence_id, StubVerifier()
+        )
+        plan = self.manager.opportunity_planner.plan(opportunity["id"])
+        research = next(p for p in plan["work_packages"] if p["lead_agent"] == "research")
+        capture = CaptureModel()
+        research_agent = next(a for a in self.manager.agents if a.key == "research")
+        research_agent.model = capture
+        result = self.manager.execute_work_package(research["id"])
+        self.assertEqual(result["status"], "submitted_for_independent_review")
+        self.assertIn("reachable_metadata_only", capture.prompts[0])
+        self.assertIn("does not verify the evidence claim", capture.prompts[0])
+        artifact = Path(result["artifact_path"]).read_text(encoding="utf-8")
+        self.assertIn("Industry condition report", artifact)
+        self.assertIn("do not verify the underlying claims", artifact)
+
     def test_autonomous_queue_runs_only_on_loopback_model(self):
         remote = OfflineModel()
         remote.connected = True
