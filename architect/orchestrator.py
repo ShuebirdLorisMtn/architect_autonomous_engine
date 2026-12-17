@@ -427,10 +427,18 @@ class AgencyManager:
         topic = investigation["topic"]
         try:
             news_adapter = GoogleNewsRSS()
-            related = news_adapter.fetch_topic(topic, limit=10)
+            primary_candidates = news_adapter.fetch_primary_topic(topic, limit=5)
+            related_candidates = news_adapter.fetch_topic(topic, limit=10)
+            related = []
+            seen_urls = set()
+            for source in primary_candidates + related_candidates:
+                source_url = source.get("source")
+                if source_url and source_url not in seen_urls:
+                    related.append(source)
+                    seen_urls.add(source_url)
             if not related:
                 result = {
-                    "reason": "No related publisher coverage was retrieved",
+                    "reason": "No related publisher, government, or academic coverage was retrieved",
                     "provider_failures": news_adapter.failures,
                     "signal_topic": topic,
                 }
@@ -444,6 +452,13 @@ class AgencyManager:
             def check_source(source):
                 try:
                     fetched = verifier.verify_url(source["source"])
+                    domain = str(fetched.get("domain") or "").lower().removeprefix("www.")
+                    if domain.endswith(".gov"):
+                        fetched["source_tier_candidate"] = "government_domain_candidate"
+                    elif domain.endswith(".edu"):
+                        fetched["source_tier_candidate"] = "academic_domain_candidate"
+                    else:
+                        fetched["source_tier_candidate"] = "other_publisher"
                 except Exception as exc:
                     fetched = {
                         "status": "unreachable_or_rejected",
