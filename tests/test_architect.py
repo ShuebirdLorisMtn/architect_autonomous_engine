@@ -277,6 +277,7 @@ class ArchitectPlatformTests(unittest.TestCase):
         ), patch("architect.orchestrator.USASpendingAPI") as spending:
             news.return_value.fetch_primary_topic.return_value = []
             news.return_value.fetch_topic.return_value = related
+            news.return_value.failures = []
             spending.return_value.search_awards.return_value = [award]
             spending.return_value.last_response = procurement_response
             spending.return_value.failures = []
