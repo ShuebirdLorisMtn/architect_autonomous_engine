@@ -66,7 +66,7 @@ class ArchitectPlatformTests(unittest.TestCase):
         for index in range(3):
             evidence_ids.append(self.manager.venture.add_evidence(
                 opportunity["id"], "Independent source " + str(index),
-                "https://source.example/" + str(index),
+                "https://source" + str(index) + ".example/report",
                 "2026-12-16T00:00:00Z",
                 "Documented maintenance delay observation " + str(index),
                 "observation", 0.8,
@@ -80,7 +80,7 @@ class ArchitectPlatformTests(unittest.TestCase):
             def verify_url(self, url):
                 return {
                     "requested_url": url, "final_url": url,
-                    "domain": "source.example", "fetched_at": "2026-12-17T00:00:00Z",
+                    "domain": url.split("/")[2], "fetched_at": "2026-12-17T00:00:00Z",
                     "http_status": 200, "content_type": "text/html",
                     "content_sha256": "source-hash", "status": "reachable_metadata_only",
                     "page_title": "Public source report", "page_description": "Source summary",
