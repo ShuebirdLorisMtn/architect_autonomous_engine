@@ -77,7 +77,9 @@ class AgencyManager:
         for item in opportunity["evidence"]:
             checks = self.venture.source_fetches(opportunity_id, item["id"])
             latest = checks[0] if checks else None
-            if latest and str(latest.get("status", "")).startswith("reachable_"):
+            if latest and latest.get("status") in (
+                "reachable_metadata_only", "reachable_unsupported_content_type"
+            ):
                 reachable_evidence.append({
                     "evidence_id": item["id"],
                     "source_url": item["source_url"],
