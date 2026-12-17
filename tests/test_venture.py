@@ -85,6 +85,14 @@ class VentureFoundationTests(unittest.TestCase):
         self.assertEqual(built["stage"], "building")
         self.assertEqual(built["opportunity_id"], opp["id"])
 
+    def test_market_signals_are_stored_as_signals_not_businesses(self):
+        ids = self.repo.record_market_signals([
+            {"topic": "Observed topic", "approx_traffic": "10K+", "source": "https://trends.google.com/trending/rss?geo=US"}
+        ], "US")
+        self.assertEqual(len(ids), 1)
+        self.assertEqual(len(self.repo.market_signals()), 1)
+        self.assertEqual(self.repo.opportunities(), [])
+
     def test_assessment_with_no_evidence_defers(self):
         opp = self.repo.create_opportunity("Candidate", "Problem", "Buyers", "Local")
         result = self.repo.assess(opp["id"], {"market_size": "unknown"})
