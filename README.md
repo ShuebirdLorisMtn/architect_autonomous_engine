@@ -4,7 +4,7 @@ The Architect is intended to discover real market opportunities, assess and comp
 
 Its objective is not maximum company size. It is the right business, at the right scale, with a credible path to sustainable operation and transfer to a buyer. A small local business can be the correct outcome; enterprise scale must be justified by evidence.
 
-**Status: foundation under active development — not an operational autonomous venture studio.** The current implementation includes an opportunity/evidence repository, provisional scale classification, exit-readiness checklist, Google Trends and Google News RSS signal discovery, persistent specialist work packages, assigned-agent artifact review, and owner-gated business lifecycle records. These signals are not yet independently validated against primary sources or direct buyer evidence. An owner can now run a safe HTTPS reachability check on a recorded evidence URL; it captures page metadata and a short excerpt, stores an append-only fetch history, and passes the latest check into specialist research context. It does not establish that the source's claim is true or upgrade the evidence confidence. Supplier verification, real commerce, customer acquisition, ongoing operations, accounting reconciliation and completed business exits are not yet integrated end to end.
+**Status: foundation under active development — not an operational autonomous venture studio.** The current implementation includes Google Trends and Google News RSS discovery, an automatic signal-investigation queue, related publisher search, safe HTTPS page checks, hypothesis-only opportunity creation after a source-diversity gate, persistent specialist work packages, assigned-agent artifact review, owner-gated business lifecycle records, and partial financial/continuity records. The investigator creates research hypotheses, not qualified opportunities or businesses; source reachability does not prove claim truth or buyer demand. Direct customer validation, supplier verification, real commerce, customer acquisition, ongoing operations, accounting reconciliation and completed business exits are not yet integrated end to end.
 
 ## Current platform
 
@@ -76,7 +76,7 @@ Copy `.env.example` to `.env` and export the values in your shell or deployment 
 
 ## Opportunity-first records
 
-The dashboard records candidate opportunities separately from businesses. Attach source name, URL, observation date and the actual claim before assessment. Trend topics remain market signals and are not proof of demand or willingness to pay.
+The dashboard records research hypotheses separately from businesses. Attach source name, URL, observation date and the actual claim before assessment. Trend topics and news headlines remain leads, not proof of demand or willingness to pay.
 
 Business creation is deliberately not exposed in the dashboard/API until scoped approval records and the complete evidence/assessment gates are integrated. Legacy project outputs, where present, are planning artifacts—not live stores, verified supplier quotes, or deployed websites.
 
@@ -90,6 +90,7 @@ Business creation is deliberately not exposed in the dashboard/API until scoped 
 - `GET /api/opportunities/<id>/evidence/<evidence_id>/fetches` — retrieve immutable source-fetch history.
 - `POST /api/opportunities/<id>/assess` — record a conservative assessment/defer decision
 - `GET /api/signals` — retrieved public market signals
+- `GET /api/signal-investigations` — automatic research queue and investigation outcomes
 - `GET /api/project/<id>`
 - `POST /api/project/<id>/run` — reruns internal planning
 - `GET /api/approvals`
@@ -109,7 +110,7 @@ Business creation is deliberately not exposed in the dashboard/API until scoped 
 
 The foundation and current automated tests do not establish operational readiness. The following require implementation, real provider accounts, verified APIs, scoped credentials and end-to-end validation:
 
-- Autonomous multi-source market discovery, research, citation/evidence extraction, signal deduplication and opportunity generation. Google Trends RSS is only one signal source.
+- Primary-source research, direct buyer validation, full competitor/substitute analysis, market sizing, and independently verified demand. The current investigator only creates low-confidence research hypotheses from reachable secondary-source reporting.
 - Supplier directories, identity verification, quotes, samples and procurement.
 - Storefront creation, checkout, payments, tax, inventory and fulfillment.
 - Social network publishing, inboxes, email and CRM.
@@ -191,9 +192,9 @@ These controls are foundations, not evidence that the platform is fully operatio
 
 ## Autonomous discovery foundation
 
-The dashboard no longer asks the owner to invent or manually submit business ideas. The public-signal scan collects Google Trends search-interest items and Google News industry-monitoring headlines, preserves source URLs and retrieval metadata, and records partial source failures. These are leads only—not verified demand, willingness to pay, supplier availability, profitability, or investment recommendations. They are kept separate from the opportunity pipeline.
+The dashboard does not ask the owner to invent or manually submit business ideas. The public-signal scan collects Google Trends search-interest items and Google News industry-monitoring headlines, preserves source URLs and retrieval metadata, and records partial source failures. One new industry-news lead per scan enters an automatic investigation queue. The investigator searches related publisher coverage and safely checks up to ten public HTTPS pages. It creates a research-hypothesis opportunity only after finding at least three distinct reachable publisher domains. The problem is explicitly unverified, the customer remains unknown, and the articles are stored as low-confidence hypotheses. Insufficient source coverage creates no opportunity.
 
-Manual opportunity creation through the public API is disabled. A future discovery/research service must investigate signals against primary sources and direct customer evidence before it can create a qualified opportunity. The current evidence-gated 12-specialist planner accepts only an existing opportunity with at least one sourced evidence record:
+Manual opportunity creation through the public API remains disabled. The investigator does not create a business. Assessment approval requires three distinct reachable source domains and at least two direct observations; page reachability does not verify claim truth. The evidence-gated 12-specialist planner accepts only an existing research hypothesis with at least one sourced evidence record:
 
 - `POST /api/opportunities/{id}/plan`
 
