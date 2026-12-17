@@ -199,3 +199,5 @@ The planner creates one accountable work package per specialist role, with role-
 - Manual `POST /api/opportunities` intake is disabled.
 
 The scheduler performs an initial public-signal scan when it starts, then repeats at `ARCHITECT_DISCOVERY_INTERVAL_MINUTES` (default 1440). Results and run history are persistent; repeated identical source/topic pairs are deduplicated. `GET /api/discovery-runs` exposes scan history. Scanning is research-only and never creates businesses, spends money, or contacts anyone.
+
+Business continuity records begin in `pre_operational`, not `operating`. A built business must pass a documented, owner-approved activation gate before it is represented as live. Endpoints: `POST /api/business-continuity/{business_id}/request-activation-approval` and `POST /api/business-continuity/{business_id}/activate`. Sale completion and wind-down likewise require matching approved records in the owner approval queue; sale completion also requires an offer to have been recorded.
