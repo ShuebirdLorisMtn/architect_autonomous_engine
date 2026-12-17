@@ -44,6 +44,50 @@ class ArchitectPlatformTests(unittest.TestCase):
         self.assertEqual(len(project["approvals"]),1)
         self.assertTrue((self.root/"workspaces").exists())
 
+    def test_build_requires_separate_assessment_and_build_approvals_and_starts_pre_operational(self):
+        opportunity = self.manager.venture.create_opportunity(
+            "Regional maintenance service gap",
+            "Operators document long service delays",
+            "Regional equipment operators",
+            "Southeastern United States",
+        )
+        for index in range(3):
+            self.manager.venture.add_evidence(
+                opportunity["id"], "Independent source " + str(index),
+                "https://source.example/" + str(index),
+                "2026-12-16T00:00:00Z",
+                "Documented maintenance delay observation " + str(index),
+                "observation", 0.8,
+            )
+        assessment = self.manager.venture.assess(opportunity["id"], {"evidence_review": "complete"})
+        approval_id = self.manager.request_assessment_approval(
+            opportunity["id"], assessment["id"]
+        )
+        with self.assertRaises(ValueError):
+            self.manager.approve_opportunity_assessment(
+                opportunity["id"], assessment["id"], approval_id
+            )
+        self.store.decide_approval(approval_id, "approved")
+        self.manager.approve_opportunity_assessment(
+            opportunity["id"], assessment["id"], approval_id
+        )
+        build_approval = self.manager.request_business_build_approval(
+            opportunity["id"], "Regional Maintenance Services",
+            {"market_reach": "regional", "growth_intent": "balanced"},
+            0.25,
+        )
+        with self.assertRaises(ValueError):
+            self.manager.build_approved_business(opportunity["id"], build_approval)
+        self.store.decide_approval(build_approval, "approved")
+        result = self.manager.build_approved_business(opportunity["id"], build_approval)
+        self.assertEqual(result["business"]["stage"], "building")
+        self.assertEqual(result["continuity"]["operating_status"], "pre_operational")
+        self.assertEqual(result["continuity"]["reinvestment_rate"], 0.25)
+        with self.assertRaises(ValueError):
+            self.manager.business_continuity.update_sale_status(
+                result["business"]["id"], "listed"
+            )
+
     def test_approval_state_is_one_way(self):
         p=self.store.create_project("Demo","idea")
         aid=self.store.request_approval(p["id"],"publish","review")
