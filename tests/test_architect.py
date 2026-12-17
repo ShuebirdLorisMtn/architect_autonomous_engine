@@ -153,6 +153,7 @@ class ArchitectPlatformTests(unittest.TestCase):
         with patch("architect.orchestrator.GoogleNewsRSS") as news, patch(
             "architect.orchestrator.SourceVerifier", return_value=FakeVerifier()
         ):
+            news.return_value.fetch_primary_topic.return_value = []
             news.return_value.fetch_topic.return_value = related
             result = self.manager.investigate_next_signal()
         self.assertEqual(result["status"], "opportunity_created")
@@ -197,6 +198,7 @@ class ArchitectPlatformTests(unittest.TestCase):
         with patch("architect.orchestrator.GoogleNewsRSS") as news, patch(
             "architect.orchestrator.SourceVerifier", return_value=FakeVerifier()
         ):
+            news.return_value.fetch_primary_topic.return_value = []
             news.return_value.fetch_topic.return_value = related
             result = self.manager.investigate_next_signal()
         self.assertEqual(result["status"], "insufficient_sources")
