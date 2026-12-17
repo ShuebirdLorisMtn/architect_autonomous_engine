@@ -233,6 +233,24 @@ Sale and wind-down transitions require real approval records in the shared owner
 
 ## Owner-gated build and operating activation
 
-Assessment approval and build authorization are distinct owner decisions. Assessment approval requires at least three distinct evidence sources and two direct observations. Build authorization is separately requested with the proposed business name, evidence-based scale facts, and its own reinvestment rate. A matching approved authorization record is required before a venture business record can be created.
+Assessment approval and build authorization are distinct owner decisions. Before assessment approval, a structured build-readiness review must verify buyer demand, market size/access, unit economics, competitive position, delivery feasibility, legal/compliance, risk and failure modes, scale fit, transferability, and capital/cash. Each dimension must cite qualifying evidence IDs with reachable source records. Buyer demand requires two direct observations from distinct source URLs; risk review must include counter-evidence. Public datasets and procurement awards can support market structure, competition, and scale analysis but can never substitute for direct buyer observations. At least three distinct reachable source URLs and three distinct source domains are required. The repository rechecks readiness during assessment approval and again at business creation so stale or bypassed evidence cannot authorize a build. Build authorization is separately requested with the proposed business name, evidence-based scale facts, and its own reinvestment rate. A matching approved authorization record is required before a venture business record can be created.
 
 A created venture begins in a pre-operational state. It must not be represented as trading, serving customers, earning revenue, or sale-eligible until it passes a separate owner-approved activation gate supported by actual launch evidence. Once operating, sale listing and buyer diligence do not suspend operations. A completed transfer requires an offer, transfer evidence, and a matching approved owner authorization.
+
+
+## Structured build-readiness dimensions
+
+The assessment payload must include a `readiness` object. Each dimension must have `status: "verified"`, a substantive rationale, and evidence IDs that belong to the opportunity and have a reachable source record.
+
+- `buyer_demand`: at least two direct-observation records from distinct source URLs.
+- `market_size_access`: public-data or direct-observation evidence.
+- `unit_economics`: quote, financial-record, or actual-transaction evidence.
+- `competitive_position`: public-data or direct-observation evidence.
+- `delivery_feasibility`: quote or operational-test evidence.
+- `legal_compliance`: official-source or compliance-review evidence.
+- `risk_and_failure_modes`: must include at least one counter-evidence record.
+- `scale_fit`: public-data, direct-observation, or estimate evidence.
+- `transferability`: documented procedures/assets or operational-test evidence.
+- `capital_and_cash`: financial-record, quote, or actual-transaction evidence.
+
+Hypotheses and unverified narrative do not satisfy these gates. Public procurement awards and Census employer-establishment data are public-data evidence only; they do not establish unmet demand, willingness to pay, or customer commitments. Any numeric NAICS join between USAspending award records and Census 2017 NAICS data remains provisional until code-vintage concordance is verified. The dashboard must display each dimension's status and blocking reasons. Missing evidence means defer, not infer.
