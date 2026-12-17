@@ -11,7 +11,7 @@ import sqlite3
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import urlparse
+from .domains import registrable_domain
 
 REACHABLE_EVIDENCE_STATUSES = {
     "reachable_metadata_only",
@@ -109,7 +109,7 @@ def evaluate_build_readiness(readiness, evidence):
     ]
     distinct_urls = {item.get("source_url") for item in reachable if item.get("source_url")}
     distinct_domains = {
-        (urlparse(item.get("source_url") or "").hostname or "").lower()
+        registrable_domain(item.get("source_url"))
         for item in reachable
         if item.get("source_url")
     }
