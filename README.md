@@ -214,7 +214,7 @@ Business continuity records begin in `pre_operational`, not `operating`. A built
 - `POST /api/opportunities/{id}/request-build-approval`
 - `POST /api/opportunities/{id}/build`
 
-Assessment authorization requires at least three distinct reachable source pages and two direct observations, followed by an explicit owner decision. Each qualifying source must have a recorded successful HTTPS reachability check; this confirms page availability and metadata only, not claim truth. Build authorization is a separate approval and includes the business-specific reinvestment rate and scale facts. An approved build creates a venture record and a `pre_operational` continuity profile; it does not claim that a live business has launched. Activation is a separate approval-gated transition backed by launch evidence.
+Assessment authorization requires at least three distinct reachable source domains and two direct observations, followed by an explicit owner decision. Each qualifying source must have a recorded successful HTTPS reachability check; this confirms page availability and metadata only, not claim truth. Build authorization is a separate approval and includes the business-specific reinvestment rate and scale facts. An approved build creates a venture record and a `pre_operational` continuity profile; it does not claim that a live business has launched. Activation is a separate approval-gated transition backed by launch evidence.
 
 ### Executable specialist work allocation
 
