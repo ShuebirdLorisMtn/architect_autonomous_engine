@@ -63,20 +63,78 @@ class ArchitectPlatformTests(unittest.TestCase):
             "Regional equipment operators",
             "Southeastern United States",
         )
-        evidence_ids = []
-        for index in range(3):
-            evidence_ids.append(self.manager.venture.add_evidence(
-                opportunity["id"], "Independent source " + str(index),
-                "https://source" + str(index) + ".example/report",
-                "2026-12-16T00:00:00Z",
-                "Documented maintenance delay observation " + str(index),
-                "observation", 0.8,
-            ))
-        assessment = self.manager.venture.assess(opportunity["id"], {"evidence_review": "complete"})
-        with self.assertRaises(ValueError):
-            self.manager.request_assessment_approval(
-                opportunity["id"], assessment["id"]
+        evidence_ids = {}
+        def add(key, domain, evidence_type, claim):
+            evidence_ids[key] = self.manager.venture.add_evidence(
+                opportunity["id"], domain,
+                "https://" + domain + "/evidence",
+                "2026-12-16T00:00:00Z", claim, evidence_type, 0.8,
             )
+        add("buyer_one", "buyer-one.example", "observation",
+            "A buyer interview confirmed recurring service delays.")
+        add("buyer_two", "buyer-two.example", "observation",
+            "A second buyer confirmed willingness to pay.")
+        add("market", "market-data.example", "public_data",
+            "Public market data supports reachable market sizing.")
+        add("economics", "supplier-quote.example", "quote",
+            "A documented quote supports input and delivery costs.")
+        add("competition", "competition-data.example", "public_data",
+            "Public competitor data supports differentiation analysis.")
+        add("delivery", "operations-test.example", "operational_test",
+            "A documented operations test confirms delivery feasibility.")
+        add("compliance", "regulator.example", "official_source",
+            "Official requirements were reviewed for this operating model.")
+        add("risk", "risk-review.example", "counter_evidence",
+            "A documented counterexample and failure mode was assessed.")
+        add("scale", "scale-data.example", "estimate",
+            "Evidence supports a proportionate initial operating scale.")
+        add("transfer", "sop-record.example", "documentation",
+            "Transferable operating procedures and asset records exist.")
+        add("capital", "finance-record.example", "financial_record",
+            "A documented cash and capital assessment supports the plan.")
+
+        readiness = {
+            "buyer_demand": {
+                "status": "verified", "evidence_ids": [evidence_ids["buyer_one"], evidence_ids["buyer_two"]],
+                "rationale": "Two independent buyer observations confirm a recurring problem and willingness to pay.",
+            },
+            "market_size_access": {
+                "status": "verified", "evidence_ids": [evidence_ids["market"]],
+                "rationale": "Public market data supports the reachable customer and geography estimate.",
+            },
+            "unit_economics": {
+                "status": "verified", "evidence_ids": [evidence_ids["economics"]],
+                "rationale": "A documented supplier quote supports the cost and margin model.",
+            },
+            "competitive_position": {
+                "status": "verified", "evidence_ids": [evidence_ids["competition"]],
+                "rationale": "Competitor evidence supports a defensible offer and positioning.",
+            },
+            "delivery_feasibility": {
+                "status": "verified", "evidence_ids": [evidence_ids["delivery"]],
+                "rationale": "An operational test supports reliable delivery at the proposed scale.",
+            },
+            "legal_compliance": {
+                "status": "verified", "evidence_ids": [evidence_ids["compliance"]],
+                "rationale": "Official regulatory requirements have been reviewed and addressed.",
+            },
+            "risk_and_failure_modes": {
+                "status": "verified", "evidence_ids": [evidence_ids["risk"]],
+                "rationale": "Counter-evidence and failure modes were reviewed with mitigations.",
+            },
+            "scale_fit": {
+                "status": "verified", "evidence_ids": [evidence_ids["scale"]],
+                "rationale": "Evidence supports the proposed right-sized initial operating model.",
+            },
+            "transferability": {
+                "status": "verified", "evidence_ids": [evidence_ids["transfer"]],
+                "rationale": "Documented procedures and assets support future transfer to a buyer.",
+            },
+            "capital_and_cash": {
+                "status": "verified", "evidence_ids": [evidence_ids["capital"]],
+                "rationale": "Documented cash requirements and working capital support launch planning.",
+            },
+        }
         class StubVerifier:
             def verify_url(self, url):
                 return {
@@ -87,10 +145,20 @@ class ArchitectPlatformTests(unittest.TestCase):
                     "page_title": "Public source report", "page_description": "Source summary",
                     "canonical_url": url, "excerpt": "Short source excerpt.", "error": None,
                 }
-        for evidence_id in evidence_ids:
+
+        preliminary = self.manager.venture.assess(
+            opportunity["id"], {"readiness": readiness}
+        )
+        with self.assertRaises(ValueError):
+            self.manager.request_assessment_approval(opportunity["id"], preliminary["id"])
+        for evidence_id in evidence_ids.values():
             self.manager.venture.verify_evidence_source(
                 opportunity["id"], evidence_id, StubVerifier()
             )
+        assessment = self.manager.venture.assess(
+            opportunity["id"], {"readiness": readiness}
+        )
+        self.assertTrue(assessment["build_readiness"]["ready"])
         approval_id = self.manager.request_assessment_approval(
             opportunity["id"], assessment["id"]
         )
