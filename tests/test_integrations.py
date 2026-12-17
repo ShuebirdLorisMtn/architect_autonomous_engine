@@ -17,7 +17,7 @@ NEWS_XML = b"""<?xml version="1.0" encoding="UTF-8"?>
 class ResearchAdapterTests(unittest.TestCase):
     @patch("architect.integrations.urllib.request.urlopen")
     def test_news_feed_preserves_source_and_labels_signal_as_lead(self, mocked_open):
-        mocked_open.return_value = io.BytesIO(NEWS_XML)
+        mocked_open.side_effect = lambda *args, **kwargs: io.BytesIO(NEWS_XML)
         rows = GoogleNewsRSS().fetch(limit_per_query=1)
         self.assertEqual(len(rows), len(GoogleNewsRSS.QUERIES))
         first = rows[0]
