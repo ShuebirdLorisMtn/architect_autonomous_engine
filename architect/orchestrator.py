@@ -14,7 +14,7 @@ from .store import Store
 from .venture import VentureRepository
 from .workflow import WorkPackageRepository, OpportunityWorkPlanner
 from .business_lifecycle import BusinessContinuityRepository
-from .integrations import GoogleNewsRSS, USASpendingAPI
+from .integrations import CensusCBPStateData, GoogleNewsRSS, USASpendingAPI
 from .source_verification import SourceVerifier
 
 def safe_slug(value):
@@ -440,10 +440,24 @@ class AgencyManager:
                     seen_urls.add(source_url)
             procurement_adapter = USASpendingAPI()
             awards = procurement_adapter.search_awards(topic, limit=10)
-            if not related and not awards:
+            naics_codes = sorted({
+                str(item.get("naics")).strip()
+                for item in awards
+                if str(item.get("naics") or "").strip().isdigit()
+                and len(str(item.get("naics")).strip()) == 6
+            })[:5]
+            census_adapter = CensusCBPStateData()
+            census_rows = (
+                census_adapter.search_by_naics(naics_codes, limit=250)
+                if naics_codes else []
+            )
+            if not related and not awards and not census_rows:
                 result = {
-                    "reason": "No related publisher, government, academic, or federal procurement records were retrieved",
-                    "provider_failures": news_adapter.failures + procurement_adapter.failures,
+                    "reason": "No related publisher, government, academic, federal procurement, or Census market-structure records were retrieved",
+                    "provider_failures": (
+                        news_adapter.failures + procurement_adapter.failures
+                        + census_adapter.failures
+                    ),
                     "signal_topic": topic,
                 }
                 self.venture.complete_signal_investigation(
