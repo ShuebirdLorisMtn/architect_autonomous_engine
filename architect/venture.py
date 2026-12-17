@@ -80,14 +80,14 @@ def classify_business_scale(facts):
           complexity in ("low", "medium") and growth_intent != "lifestyle"):
         scale = "SCALABLE_SMALL"
         reasons.append("Broader reach and repeatable delivery support system-led growth without assuming enterprise scale.")
-    elif (market in ("national", "global") and repeatable is True and
-          complexity == "high" and growth_intent == "aggressive"):
-        scale = "HIGH_GROWTH"
-        reasons.append("Broad reach, repeatability, operational demands and explicit growth intent support a high-growth model.")
     elif (market == "global" and complexity == "high" and
           capacity is not None and capacity >= 20 and capital is not None and capital >= 1_000_000):
         scale = "ENTERPRISE"
         reasons.append("The supplied operating capacity, capital and global complexity indicate potential enterprise scale.")
+    elif (market in ("national", "global") and repeatable is True and
+          complexity == "high" and growth_intent == "aggressive"):
+        scale = "HIGH_GROWTH"
+        reasons.append("Broad reach, repeatability, operational demands and explicit growth intent support a high-growth model.")
     else:
         scale = "SPECIALIST" if growth_intent == "lifestyle" else "SCALABLE_SMALL"
         reasons.append("Evidence does not justify a larger operating model; use a conservative, adaptable starting scale.")
