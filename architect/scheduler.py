@@ -49,17 +49,12 @@ class Scheduler:
                             "error": str(exc),
                         })
 
-                investigation_result = self.manager.investigate_next_signal()
-                if investigation_result.get("status") != "idle":
-                    LOG.info(
-                        "Autonomous signal investigation %s: %s",
-                        investigation_result.get("signal_topic"),
-                        investigation_result.get("status"),
-                    )
-                elif self.manager.can_autorun_local_research:
+                workflow_step_completed = False
+                if self.manager.can_autorun_local_research:
                     try:
                         task_result = self.manager.execute_next_ready_work_package()
                         if task_result.get("status") not in ("idle", "paused"):
+                            workflow_step_completed = True
                             LOG.info(
                                 "Autonomous local specialist task %s: %s",
                                 task_result.get("work_package", {}).get("id"),
@@ -67,6 +62,14 @@ class Scheduler:
                             )
                     except Exception:
                         LOG.exception("Autonomous local specialist execution failed")
+                if not workflow_step_completed:
+                    investigation_result = self.manager.investigate_next_signal()
+                    if investigation_result.get("status") != "idle":
+                        LOG.info(
+                            "Autonomous signal investigation %s: %s",
+                            investigation_result.get("signal_topic"),
+                            investigation_result.get("status"),
+                        )
 
                 for item in self.manager.store.due_schedules():
                     try:
