@@ -52,6 +52,11 @@ def make_handler(manager):
             if path.startswith("/api/") and not self.require_owner(): return
             if path=="/api/status": return self.send_json(manager.dashboard())
             if path=="/api/opportunities": return self.send_json(manager.venture.opportunities())
+            if path.startswith("/api/opportunities/") and "/evidence/" in path and path.endswith("/fetches"):
+                parts = path.strip("/").split("/")
+                if len(parts) != 6 or parts[3] != "evidence":
+                    return self.send_json({"error":"Invalid evidence fetch history path"},400)
+                return self.send_json(manager.venture.source_fetches(parts[2], parts[4]))
             if path=="/api/business-continuity": return self.send_json(manager.business_continuity.list())
             if path.startswith("/api/business-continuity/") and path.endswith("/financial-allocations"):
                 bid=path.split("/")[-2]
@@ -223,6 +228,13 @@ def make_handler(manager):
                     return self.send_json({"id": rid, "status": "recorded"}, 201)
                 if self.path=="/api/opportunities":
                     return self.send_json({"error":"Manual opportunity intake is disabled. Opportunities must originate from the evidence-led discovery and research pipeline."},410)
+                if self.path.startswith("/api/opportunities/") and "/evidence/" in self.path and self.path.endswith("/verify"):
+                    parts = self.path.split("/")
+                    if len(parts) != 7 or parts[4] != "evidence":
+                        return self.send_json({"error":"Invalid evidence verification path"},400)
+                    return self.send_json(
+                        manager.venture.verify_evidence_source(parts[3], parts[5]), 201
+                    )
                 if self.path.startswith("/api/opportunities/") and self.path.endswith("/evidence"):
                     oid=self.path.split("/")[-2]
                     eid=manager.venture.add_evidence(
