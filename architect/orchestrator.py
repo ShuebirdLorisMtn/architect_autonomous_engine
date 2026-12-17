@@ -1,4 +1,5 @@
 from pathlib import Path
+from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor
 import json
 import math
@@ -634,7 +635,7 @@ class AgencyManager:
                     opportunity["id"],
                     source.get("source_name") or "Unknown publisher",
                     source_url,
-                    source.get("published_at") or source.get("observed_at") or _now(),
+                    source.get("published_at") or source.get("observed_at") or datetime.now(timezone.utc).isoformat(),
                     evidence_claim,
                     evidence_type,
                     confidence,
