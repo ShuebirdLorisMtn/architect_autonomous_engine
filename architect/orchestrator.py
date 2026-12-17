@@ -47,7 +47,7 @@ class AgencyManager:
         self.run_project(project["id"])
         return self.detail(project["id"])
 
-    def run_project(self,pid):
+    def run_project(self,pid,request_launch_approval=True):
         project=self.store.project(pid)
         if not project: raise ValueError("Project not found")
         memories=self.store.memories(pid)
@@ -76,7 +76,7 @@ class AgencyManager:
         preview_path.write_text(preview,encoding="utf-8")
         self.store.add_artifact(pid,"website_preview","Local business blueprint preview",preview_path)
         self.store.event(pid,"project.blueprint_ready",str(folder))
-        self.store.request_approval(pid,"external_launch","Review all artifacts and complete evidence/compliance checks before any external launch.")
+        if request_launch_approval:\n            self.store.request_approval(pid,"external_launch","Review all artifacts and complete evidence/compliance checks before any external launch.")
         return self.detail(pid)
 
     def detail(self,pid):
