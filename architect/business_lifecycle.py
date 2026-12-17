@@ -105,8 +105,9 @@ class BusinessContinuityRepository:
     def register(self, business_id, reinvestment_rate):
         if not business_id:
             raise ValueError("Business ID is required")
-        if isinstance(reinvestment_rate, bool) or not isinstance(reinvestment_rate, (int, float)):
-            raise ValueError("Reinvestment rate must be numeric")
+        if (isinstance(reinvestment_rate, bool) or not isinstance(reinvestment_rate, (int, float)) or
+                not math.isfinite(reinvestment_rate)):
+            raise ValueError("Reinvestment rate must be finite and numeric")
         if not 0 <= reinvestment_rate <= 1:
             raise ValueError("Reinvestment rate must be between 0 and 1")
         with self._db() as db:
@@ -146,7 +147,8 @@ class BusinessContinuityRepository:
         return self.get(business_id)
 
     def update_reinvestment_rate(self, business_id, rate):
-        if isinstance(rate, bool) or not isinstance(rate, (int, float)) or not 0 <= rate <= 1:
+        if (isinstance(rate, bool) or not isinstance(rate, (int, float)) or
+                not math.isfinite(rate) or not 0 <= rate <= 1):
             raise ValueError("Reinvestment rate must be between 0 and 1")
         with self._db() as db:
             cur = db.execute(
