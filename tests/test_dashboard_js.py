@@ -34,6 +34,7 @@ class DashboardJavaScriptTests(unittest.TestCase):
         self.assertIn("award_records", html)
         self.assertIn("census_state_rows", html)
         self.assertIn("scope_limitations", html)
+        self.assertIn("naics_match_basis", html)
         self.assertIn("Annual payroll ($1,000)", html)
         self.assertIn("source_tier_candidate", html)
         self.assertIn("not qualified opportunities or businesses", html)
