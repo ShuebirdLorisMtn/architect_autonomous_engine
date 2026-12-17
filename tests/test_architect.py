@@ -470,6 +470,26 @@ class ArchitectPlatformTests(unittest.TestCase):
             self.assertEqual(len(queue), 1)
             self.assertEqual(queue[0]["topic"], "Public industrial backlog headline")
             self.assertEqual(queue[0]["status"], "queued")
+            claimed = self.manager.venture.claim_next_signal_investigation()
+            self.manager.venture.record_signal_investigation_source(
+                claimed["signal_id"],
+                {"source": "https://publisher.example/related", "source_name": "Publisher",
+                 "topic": "Related story"},
+                {"status": "reachable_metadata_only", "domain": "publisher.example",
+                 "fetched_at": "2026-12-17T00:00:00Z"},
+            )
+            self.manager.venture.complete_signal_investigation(
+                claimed["signal_id"], "insufficient_sources", {"reason": "Not enough domains"}
+            )
+            for suffix, expected_key in (("/sources", "source_url"), ("/events", "event_type")):
+                history_req = urllib.request.Request(
+                    base + "/api/signal-investigations/" + claimed["signal_id"] + suffix,
+                    method="GET",
+                )
+                with urllib.request.urlopen(history_req, timeout=5) as response:
+                    history = json.loads(response.read())
+                self.assertTrue(history)
+                self.assertIn(expected_key, history[0])
         finally:
             server.shutdown()
             server.server_close()
