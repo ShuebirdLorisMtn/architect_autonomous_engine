@@ -59,34 +59,55 @@ class GoogleNewsRSS:
         '"business buyer" acquisition market',
         '"owner retirement" business succession sale',
         '"strategic acquisition" small company',
+        '"construction backlog" OR "contractor shortage"',
+        '"healthcare access" OR "clinic shortage" local',
+        '"logistics capacity" OR "warehouse demand"',
+        '"food production" OR "agriculture processing" expansion',
+        '"repair services" OR "equipment maintenance" backlog',
+        '"energy efficiency" OR "grid infrastructure" investment',
+        '"housing shortage" OR "property management" demand',
+        '"education services" OR "workforce training" demand',
+        '"recycling" OR "waste management" capacity',
+        '"specialty manufacturing" OR "industrial supplier" expansion',
     )
+
+    def __init__(self):
+        self.failures = []
 
     def fetch(self, limit_per_query=20):
         rows = []
+        self.failures = []
         for query in self.QUERIES:
             params = urllib.parse.urlencode({"q": query, "hl": "en-US", "gl": "US", "ceid": "US:en"})
             url = "https://news.google.com/rss/search?" + params
             request = urllib.request.Request(url, headers={"User-Agent": "TheArchitect/2.0"})
-            with urllib.request.urlopen(request, timeout=20) as response:
-                root = ET.fromstring(response.read())
-            for item in root.findall(".//item")[:limit_per_query]:
-                title = (item.findtext("title") or "").strip()
-                link = (item.findtext("link") or "").strip()
-                published = (item.findtext("pubDate") or "").strip()
-                source_el = item.find("source")
-                publisher = (source_el.text or "").strip() if source_el is not None else "Google News RSS"
-                if not title or not link:
-                    continue
-                rows.append({
-                    "topic": title,
-                    "approx_traffic": None,
-                    "source": link,
-                    "source_name": publisher,
-                    "signal_type": "industry_news",
+            try:
+                with urllib.request.urlopen(request, timeout=12) as response:
+                    root = ET.fromstring(response.read())
+                for item in root.findall(".//item")[:limit_per_query]:
+                    title = (item.findtext("title") or "").strip()
+                    link = (item.findtext("link") or "").strip()
+                    published = (item.findtext("pubDate") or "").strip()
+                    source_el = item.find("source")
+                    publisher = (source_el.text or "").strip() if source_el is not None else "Google News RSS"
+                    if not title or not link:
+                        continue
+                    rows.append({
+                        "topic": title,
+                        "approx_traffic": None,
+                        "source": link,
+                        "source_name": publisher,
+                        "signal_type": "industry_news",
+                        "query": query,
+                        "published_at": published,
+                        "observed_at": datetime.now(timezone.utc).isoformat(),
+                        "interpretation_limit": "A news headline is a research lead, not verified demand, market size, or an investment case.",
+                    })
+            except Exception as exc:
+                self.failures.append({
+                    "source": self.name,
                     "query": query,
-                    "published_at": published,
-                    "observed_at": datetime.now(timezone.utc).isoformat(),
-                    "interpretation_limit": "A news headline is a research lead, not verified demand, market size, or an investment case.",
+                    "error": str(exc),
                 })
         return rows
 
@@ -118,6 +139,7 @@ class IntegrationRegistry:
         for adapter in (TrendsRSS(), GoogleNewsRSS()):
             try:
                 items.extend(adapter.fetch(geo) if isinstance(adapter, TrendsRSS) else adapter.fetch())
+                failures.extend(getattr(adapter, "failures", []))
             except Exception as exc:
                 failures.append({"source": adapter.name, "error": str(exc)})
         status = "success" if items else "unavailable"
