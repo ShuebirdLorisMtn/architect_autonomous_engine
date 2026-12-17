@@ -516,7 +516,7 @@ class AgencyManager:
                 result = {
                     "signal_topic": topic,
                     "existing_opportunity_id": existing["id"],
-                    "reason": "A matching opportunity is already closed or deferred; it was not reopened automatically.",
+                    "reason": "A matching opportunity is no longer in a research stage; it was not altered automatically.",
                 }
                 self.venture.complete_signal_investigation(
                     signal_id, "deferred", result
