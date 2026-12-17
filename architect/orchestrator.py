@@ -14,6 +14,7 @@ from .store import Store
 from .venture import VentureRepository
 from .workflow import WorkPackageRepository, OpportunityWorkPlanner
 from .business_lifecycle import BusinessContinuityRepository
+from .domains import registrable_domain
 from .integrations import CensusCBPStateData, GoogleNewsRSS, USASpendingAPI
 from .source_verification import SourceVerifier
 
@@ -213,7 +214,7 @@ class AgencyManager:
                 })
         sources = {item["source_url"] for item in reachable_evidence}
         domains = {
-            (urlparse(item["source_url"]).hostname or "").lower()
+            registrable_domain(item["source_url"])
             for item in reachable_evidence
         }
         observations = sum(
@@ -597,7 +598,7 @@ class AgencyManager:
             def check_source(source):
                 try:
                     fetched = verifier.verify_url(source["source"])
-                    domain = str(fetched.get("domain") or "").lower().removeprefix("www.")
+                    domain = registrable_domain(fetched.get("domain") or source["source"])
                     aggregators = (
                         "google.com", "bing.com", "msn.com", "yahoo.com",
                         "aol.com", "apple.news", "flipboard.com", "newsbreak.com",
@@ -627,7 +628,7 @@ class AgencyManager:
 
             reachable_by_domain = {}
             for source, fetched in checked:
-                domain = str(fetched.get("domain") or "").lower().removeprefix("www.")
+                domain = registrable_domain(fetched.get("domain") or source["source"])
                 if (
                     fetched.get("status") not in (
                         "reachable_metadata_only", "reachable_unsupported_content_type",
@@ -695,7 +696,7 @@ class AgencyManager:
                     signal_id, procurement_source, procurement_fetch
                 )
                 reachable_by_domain.setdefault(
-                    "api.usaspending.gov", (procurement_source, procurement_fetch)
+                    "usaspending.gov", (procurement_source, procurement_fetch)
                 )
 
             if census_rows and census_adapter.last_response:
@@ -771,7 +772,7 @@ class AgencyManager:
                     signal_id, census_source, census_fetch
                 )
                 reachable_by_domain.setdefault(
-                    "www2.census.gov", (census_source, census_fetch)
+                    "census.gov", (census_source, census_fetch)
                 )
 
             if len(reachable_by_domain) < 3:
@@ -828,10 +829,10 @@ class AgencyManager:
             added_evidence = 0
             selected_sources = [
                 value for domain, value in reachable_by_domain.items()
-                if domain not in ("api.usaspending.gov", "www2.census.gov")
+                if domain not in ("usaspending.gov", "census.gov")
             ][:5]
-            procurement_source = reachable_by_domain.get("api.usaspending.gov")
-            census_source = reachable_by_domain.get("www2.census.gov")
+            procurement_source = reachable_by_domain.get("usaspending.gov")
+            census_source = reachable_by_domain.get("census.gov")
             if procurement_source:
                 selected_sources.append(procurement_source)
             if census_source:
