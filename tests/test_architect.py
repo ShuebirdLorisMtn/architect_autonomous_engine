@@ -193,9 +193,15 @@ class ArchitectPlatformTests(unittest.TestCase):
                 return json.loads(response.read())
 
         try:
+            listing = request(
+                "/api/business-continuity/api-business/request-listing-approval",
+                {"details": "Owner reviewed public sale listing and disclosures"},
+            )
+            request("/api/approvals/" + listing["approval_id"], {"decision": "approved"})
             request("/api/business-continuity/api-business/sale-status", {
                 "sale_status": "listed",
                 "evidence_ref": "listing://verified",
+                "owner_approval_ref": listing["approval_id"],
             })
             history = request("/api/business-continuity/api-business/sale-history")
             self.assertEqual(history[0]["evidence_ref"], "listing://verified")
