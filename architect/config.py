@@ -14,5 +14,6 @@ class Settings:
     model_api_key: str = os.getenv("ARCHITECT_MODEL_API_KEY", "")
     owner_token: str = os.getenv("ARCHITECT_OWNER_TOKEN", "")
     allow_remote: bool = os.getenv("ARCHITECT_ALLOW_REMOTE", "false").lower() == "true"
+    discovery_interval_minutes: int = int(os.getenv("ARCHITECT_DISCOVERY_INTERVAL_MINUTES", "1440"))
 
 SETTINGS = Settings()
