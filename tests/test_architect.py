@@ -150,19 +150,29 @@ class ArchitectPlatformTests(unittest.TestCase):
                     "canonical_url": url, "excerpt": "A short reported excerpt.",
                     "error": None,
                 }
+        primary = [
+            {"topic": "Government data release", "source": "https://agency.gov/report",
+             "source_name": "Government Agency", "published_at": "2026-12-16"},
+            {"topic": "University research paper", "source": "https://university.edu/research",
+             "source_name": "University Research", "published_at": "2026-12-16"},
+        ]
         with patch("architect.orchestrator.GoogleNewsRSS") as news, patch(
             "architect.orchestrator.SourceVerifier", return_value=FakeVerifier()
         ):
-            news.return_value.fetch_primary_topic.return_value = []
+            news.return_value.fetch_primary_topic.return_value = primary
             news.return_value.fetch_topic.return_value = related
             result = self.manager.investigate_next_signal()
         self.assertEqual(result["status"], "opportunity_created")
         self.assertTrue(result["opportunity_is_hypothesis_only"])
         self.assertEqual(result["customer_validation"], "not_performed")
-        self.assertEqual(result["source_tier_candidate_counts"], {"other_publisher": 3})
+        self.assertEqual(result["source_tier_candidate_counts"], {
+            "government_domain_candidate": 1,
+            "academic_domain_candidate": 1,
+            "other_publisher": 3,
+        })
         opportunity = self.manager.venture.get_opportunity(result["opportunity_id"])
         self.assertIn("Unknown", opportunity["customer"])
-        self.assertEqual(len(opportunity["evidence"]), 3)
+        self.assertEqual(len(opportunity["evidence"]), 5)
         self.assertTrue(all(e["evidence_type"] == "hypothesis" for e in opportunity["evidence"]))
         self.assertTrue(all(e["confidence"] == 0.2 for e in opportunity["evidence"]))
         self.assertEqual(len(self.manager.business_continuity.list()), 0)
