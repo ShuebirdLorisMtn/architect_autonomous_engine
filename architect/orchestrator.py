@@ -69,6 +69,126 @@ class AgencyManager:
         result["discovery_run_id"] = self.venture.record_discovery_run(result)
         return result
 
+    def run_opportunity_assessment(self, opportunity_id):
+        """Use only a configured local model to map existing evidence to strict readiness gates."""
+        if not self.can_autorun_local_research:
+            return {
+                "status": "paused",
+                "reason": "A reachable loopback/local model is required; remote model spend is never triggered automatically.",
+            }
+        opportunity = self.venture.get_opportunity(opportunity_id)
+        if not opportunity:
+            return {"status": "not_found", "reason": "Opportunity not found"}
+        evidence = [
+            {
+                "id": item["id"],
+                "evidence_type": item["evidence_type"],
+                "source_name": item["source_name"],
+                "source_url": item["source_url"],
+                "claim": item["claim"],
+                "confidence": item["confidence"],
+                "latest_fetch_status": item.get("latest_fetch_status"),
+            }
+            for item in opportunity["evidence"]
+        ]
+        packages = [
+            item for item in self.work_packages.list()
+            if item.get("project_id") == "opportunity:" + opportunity_id
+        ]
+        accepted_products = []
+        for package in packages:
+            if package.get("status") != "accepted":
+                continue
+            path = self.work_package_artifact_path(package["id"])
+            if path.exists():
+                try:
+                    accepted_products.append({
+                        "work_package_id": package["id"],
+                        "lead_role": package.get("lead_role"),
+                        "deliverable": package.get("deliverable"),
+                        "artifact": path.read_text(encoding="utf-8")[:7000],
+                    })
+                except OSError:
+                    continue
+        prompt = (
+            "Assess this opportunity using only the supplied evidence records and accepted work products. "
+            "Do not invent customers, interviews, purchases, prices, supplier quotes, costs, market sizes, "
+            "legal conclusions, operational tests, or evidence IDs. A public dataset or government award "
+            "is never a direct buyer observation. A hypothesis is never verified evidence. "
+            "Mark a dimension verified only when the required evidence type and source status actually exist; "
+            "otherwise use partial, unknown, or adverse. Buyer demand requires two observation records from "
+            "distinct source URLs. Risk and failure-mode review must cite at least one counter_evidence record. "
+            "The ten dimensions are buyer_demand, market_size_access, unit_economics, competitive_position, "
+            "delivery_feasibility, legal_compliance, risk_and_failure_modes, scale_fit, transferability, "
+            "capital_and_cash. Every dimension must contain status, evidence_ids, and a substantive rationale. "
+            "Use only IDs in the supplied evidence list. Return one JSON object and no markdown with this shape: "
+            "{\"executive_summary\":\"...\",\"material_risks\":[\"...\"],\"readiness\":{"
+            + ", ".join(
+                "\"" + name + "\":{\"status\":\"unknown\",\"evidence_ids\":[],\"rationale\":\"...\"}"
+                for name in (
+                    "buyer_demand", "market_size_access", "unit_economics",
+                    "competitive_position", "delivery_feasibility", "legal_compliance",
+                    "risk_and_failure_modes", "scale_fit", "transferability", "capital_and_cash",
+                )
+            )
+            + "}}\n\nOPPORTUNITY:\n"
+            + json.dumps({
+                "title": opportunity["title"],
+                "problem": opportunity["problem"],
+                "customer": opportunity["customer"],
+                "geography": opportunity["geography"],
+                "evidence": evidence,
+                "work_package_statuses": [
+                    {
+                        "id": item["id"], "role": item.get("lead_role"),
+                        "status": item["status"], "deliverable": item.get("deliverable"),
+                    }
+                    for item in packages
+                ],
+                "accepted_work_products": accepted_products,
+            }, ensure_ascii=False, sort_keys=True)
+        )
+        try:
+            generated = self.model.complete(
+                "You are The Architect's evidence auditor. Be skeptical, conservative, and explicit about unknowns. "
+                "Never turn plans, headlines, public awards, or model inference into proof of buyer demand.",
+                prompt,
+            )
+        except Exception as exc:
+            return {"status": "failed", "reason": "Local assessment model failed: " + str(exc)}
+        if not generated:
+            return {"status": "failed", "reason": "Local assessment model returned no structured result"}
+        candidate = str(generated).strip()
+        if candidate.startswith("```"):
+            candidate = candidate.strip("`").strip()
+            if candidate.lower().startswith("json"):
+                candidate = candidate[4:].strip()
+        if not candidate.startswith("{"):
+            start = candidate.find("{")
+            end = candidate.rfind("}")
+            candidate = candidate[start:end + 1] if start >= 0 and end > start else candidate
+        try:
+            parsed = json.loads(candidate)
+        except (TypeError, ValueError):
+            return {"status": "failed", "reason": "Local assessment response was not valid JSON"}
+        if not isinstance(parsed, dict) or not isinstance(parsed.get("readiness"), dict):
+            return {"status": "failed", "reason": "Local assessment response omitted the required readiness object"}
+        findings = {
+            "executive_summary": str(parsed.get("executive_summary") or ""),
+            "material_risks": parsed.get("material_risks") if isinstance(parsed.get("material_risks"), list) else [],
+            "readiness": parsed["readiness"],
+            "assessment_method": "local_model_evidence_mapping",
+            "accepted_work_package_ids": [item["work_package_id"] for item in accepted_products],
+        }
+        assessment = self.venture.assess(opportunity_id, findings)
+        return {
+            "status": assessment["status"],
+            "assessment": assessment,
+            "build_readiness": assessment["build_readiness"],
+            "owner_approval_required": True,
+            "business_created": False,
+        }
+
     def request_assessment_approval(self, opportunity_id, assessment_id):
         opportunity = self.venture.get_opportunity(opportunity_id)
         if not opportunity:
