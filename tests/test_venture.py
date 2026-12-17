@@ -162,6 +162,9 @@ class VentureFoundationTests(unittest.TestCase):
             "signal_type": "industry_news", "query": "supplier shortage",
         }], "US")
         first = self.repo.claim_next_signal_investigation()
+        self.repo.complete_signal_investigation(
+            first["signal_id"], "failed", {"error": "temporary provider timeout"}
+        )
         with self.repo.db() as db:
             db.execute(
                 "UPDATE signal_investigations SET updated_at=? WHERE signal_id=?",
@@ -170,6 +173,11 @@ class VentureFoundationTests(unittest.TestCase):
         reclaimed = self.repo.claim_next_signal_investigation(stale_minutes=30)
         self.assertEqual(reclaimed["signal_id"], first["signal_id"])
         self.assertEqual(reclaimed["attempt_count"], 2)
+        events = self.repo.signal_investigation_events(first["signal_id"])
+        self.assertEqual(
+            [event["event_type"] for event in events],
+            ["queued", "claimed", "failed", "claimed"],
+        )
 
     def test_duplicate_public_signals_are_not_reinserted(self):
         item = {
