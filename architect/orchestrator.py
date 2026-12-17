@@ -6,7 +6,7 @@ from .agents import AGENT_TYPES, validate_agent_roster
 from .model import ModelProvider
 from .store import Store
 from .venture import VentureRepository
-from .workflow import WorkPackageRepository
+from .workflow import WorkPackageRepository, OpportunityWorkPlanner
 from .business_lifecycle import BusinessContinuityRepository
 
 def safe_slug(value):
@@ -39,6 +39,7 @@ class AgencyManager:
         self.store=store or Store()
         self.venture=VentureRepository(self.store.path)
         self.work_packages=WorkPackageRepository(self.store.path)
+        self.opportunity_planner=OpportunityWorkPlanner(self.venture,self.work_packages)
         self.business_continuity=BusinessContinuityRepository(self.store.path)
         self.model=model or ModelProvider()
         self.workspace=Path(workspace or SETTINGS.workspace)
