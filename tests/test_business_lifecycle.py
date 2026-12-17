@@ -1,3 +1,4 @@
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -157,6 +158,32 @@ class BusinessContinuityTests(unittest.TestCase):
                 "business-1", "2026-Q4", reconciliation_confirmed=True,
                 evidence_ref="ledger://duplicate", **inputs
             )
+
+    def test_recorded_financial_allocations_are_immutable_and_readable(self):
+        self.activate_business()
+        self.repo.record_period_allocation(
+            "business-1", "2026-Q4", reconciliation_confirmed=True,
+            evidence_ref="ledger://reconciled/2026-Q4",
+            net_profit=1000, taxes_due=100, debt_obligations=50,
+            working_capital_need=100, maintenance_and_capex=50,
+            reserve_contribution=100,
+        )
+        records = self.repo.period_allocations("business-1")
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["inputs"]["evidence_ref"], "ledger://reconciled/2026-Q4")
+        self.assertEqual(records[0]["inputs"]["net_profit"], 1000)
+        with sqlite3.connect(self.repo.path) as db:
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.execute(
+                    "UPDATE business_financial_allocations SET inputs_json='{}' WHERE business_id=?",
+                    ("business-1",),
+                )
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.execute(
+                    "DELETE FROM business_financial_allocations WHERE business_id=?",
+                    ("business-1",),
+                )
+        self.assertEqual(len(self.repo.period_allocations("business-1")), 1)
 
     def test_allocation_blocks_distribution_when_obligations_exceed_profit(self):
         result = calculate_profit_allocation(
