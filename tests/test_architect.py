@@ -281,7 +281,7 @@ class ArchitectPlatformTests(unittest.TestCase):
             spending.return_value.last_response = procurement_response
             spending.return_value.failures = []
             result = self.manager.investigate_next_signal()
-        self.assertEqual(result["status"], "opportunity_created")
+        self.assertEqual(result["status"], "opportunity_created", result)
         self.assertEqual(result["federal_procurement_awards_found"], 1)
         self.assertEqual(result["source_tier_candidate_counts"], {
             "other_publisher": 2, "government_api": 1,
