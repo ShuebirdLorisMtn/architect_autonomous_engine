@@ -209,12 +209,15 @@ class VentureRepository:
         if isinstance(interval_minutes, bool) or not isinstance(interval_minutes, int) or interval_minutes < 5:
             raise ValueError("Discovery interval must be an integer of at least five minutes")
         with self.db() as c:
-            row = c.execute("SELECT completed_at FROM discovery_runs ORDER BY completed_at DESC LIMIT 1").fetchone()
+            row = c.execute(
+                "SELECT completed_at,status FROM discovery_runs ORDER BY completed_at DESC LIMIT 1"
+            ).fetchone()
         if not row:
             return True
         from datetime import timedelta
+        retry_minutes = interval_minutes if row["status"] == "success" else min(30, interval_minutes)
         last = datetime.fromisoformat(row["completed_at"])
-        return datetime.now(timezone.utc) - last >= timedelta(minutes=interval_minutes)
+        return datetime.now(timezone.utc) - last >= timedelta(minutes=retry_minutes)
 
     def record_discovery_run(self, result):
         if not isinstance(result, dict):
