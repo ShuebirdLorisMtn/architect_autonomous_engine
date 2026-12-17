@@ -94,8 +94,16 @@ class BusinessContinuityTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.repo.complete_sale("business-1", "invented-approval", "transfer-doc")
         with self.assertRaises(ValueError):
+            self.repo.request_sale_approval(
+                "business-1", "Review purchase agreement before an offer exists"
+            )
+        with self.assertRaises(ValueError):
             self.repo.update_sale_status("business-1", "offer_received", "evidence://signed-offer")
         self.list_business("evidence://listing")
+        with self.assertRaises(ValueError):
+            self.repo.request_listing_approval(
+                "business-1", "Attempt duplicate public sale listing"
+            )
         self.repo.update_sale_status("business-1", "buyer_review", "evidence://buyer-review")
         self.repo.update_sale_status("business-1", "due_diligence", "evidence://due-diligence")
         self.repo.update_sale_status("business-1", "offer_received", "evidence://signed-offer")
