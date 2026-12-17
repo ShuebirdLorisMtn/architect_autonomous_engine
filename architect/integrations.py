@@ -126,6 +126,41 @@ class GoogleNewsRSS:
                 self.failures.append(failure)
         return rows
 
+    def fetch_topic(self, topic, limit=10):
+        """Find related publisher coverage for one signal; results remain secondary-source leads."""
+        query = '"' + str(topic or "").strip().replace('"', "")[:180] + '"'
+        params = urllib.parse.urlencode({"q": query, "hl": "en-US", "gl": "US", "ceid": "US:en"})
+        url = "https://news.google.com/rss/search?" + params
+        request = urllib.request.Request(url, headers={"User-Agent": "TheArchitect/2.0"})
+        self.failures = []
+        try:
+            with urllib.request.urlopen(request, timeout=8) as response:
+                root = ET.fromstring(response.read())
+            rows = []
+            for item in root.findall(".//item")[:max(1, min(int(limit), 20))]:
+                title = (item.findtext("title") or "").strip()
+                link = (item.findtext("link") or "").strip()
+                published = (item.findtext("pubDate") or "").strip()
+                source_el = item.find("source")
+                publisher = (source_el.text or "").strip() if source_el is not None else "Google News RSS"
+                if not title or not link:
+                    continue
+                rows.append({
+                    "topic": title,
+                    "approx_traffic": None,
+                    "source": link,
+                    "source_name": publisher,
+                    "signal_type": "related_industry_news",
+                    "query": query,
+                    "published_at": published,
+                    "observed_at": datetime.now(timezone.utc).isoformat(),
+                    "interpretation_limit": "Related news coverage is secondary-source research, not direct buyer evidence or proof of demand.",
+                })
+            return rows
+        except Exception as exc:
+            self.failures.append({"source": self.name, "query": query, "error": str(exc)})
+            return []
+
 
 class IntegrationRegistry:
     def statuses(self):
