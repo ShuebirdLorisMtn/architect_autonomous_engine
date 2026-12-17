@@ -427,8 +427,8 @@ class AgencyManager:
         topic = investigation["topic"]
         try:
             news_adapter = GoogleNewsRSS()
-            primary_candidates = news_adapter.fetch_primary_topic(topic, limit=5)
             related_candidates = news_adapter.fetch_topic(topic, limit=10)
+            primary_candidates = news_adapter.fetch_primary_topic(topic, limit=5)
             related = []
             seen_urls = set()
             for source in primary_candidates + related_candidates:
