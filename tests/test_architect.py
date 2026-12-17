@@ -268,6 +268,9 @@ class ArchitectPlatformTests(unittest.TestCase):
         procurement_response = {
             "fetched_at": "2026-12-17T00:01:00Z",
             "response_sha256": "procurement-hash",
+            "request": {"filters": {"keywords": ["industrial equipment maintenance"]}},
+            "page_metadata": {"page": 1, "hasNext": False},
+            "messages": [],
         }
         with patch("architect.orchestrator.GoogleNewsRSS") as news, patch(
             "architect.orchestrator.SourceVerifier", return_value=FakeVerifier()
