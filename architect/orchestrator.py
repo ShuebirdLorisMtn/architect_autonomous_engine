@@ -154,7 +154,11 @@ class AgencyManager:
     def execute_next_ready_work_package(self):
         if not self.can_autorun_local_research:
             return {"status": "paused", "reason": "Local model execution is not configured"}
-        for package in self.work_packages.list():
+        packages = self.work_packages.list()
+        for package in packages:
+            if package["status"] == "in_review":
+                return self.execute_work_package_review(package["id"])
+        for package in packages:
             if package["status"] != "queued":
                 continue
             if not package["project_id"].startswith("opportunity:"):
@@ -215,6 +219,7 @@ class AgencyManager:
             "accepted_dependency_handoffs": dependency_outputs,
             "deliverable": package["deliverable"],
             "acceptance_criteria": package["acceptance_criteria"],
+            "previous_review_notes": package.get("review_notes", ""),
             "instruction": (
                 "Use only the supplied evidence and accepted dependency handoffs. "
                 "Do not imply that a URL was opened or independently verified unless it was. "
