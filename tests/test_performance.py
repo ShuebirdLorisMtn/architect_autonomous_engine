@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 
 from architect.performance import AgentPerformanceRepository, calculate_score
+from architect.agents import AGENT_TYPES, validate_agent_roster
 
 
 class AgentPerformanceTests(unittest.TestCase):
@@ -68,6 +69,22 @@ class AgentPerformanceTests(unittest.TestCase):
         bad["accuracy"] = 6
         with self.assertRaises(ValueError):
             calculate_score(bad)
+
+
+    def test_agent_reviews_are_role_specific_and_profiles_are_not_ranked(self):
+        research = self.repo.profile("Market Research")
+        finance = self.repo.profile("Unit Economics & Finance")
+        self.assertIn("demand validation", research["role_review_guide"])
+        self.assertIn("traceable inputs", finance["role_review_guide"])
+        self.assertNotIn("rank", research)
+        self.assertNotIn("leaderboard", research)
+
+    def test_specialist_roster_has_one_unique_owner_per_role(self):
+        self.assertTrue(validate_agent_roster())
+        duplicate_roster = AGENT_TYPES + [AGENT_TYPES[0]]
+        with self.assertRaises(ValueError):
+            validate_agent_roster(duplicate_roster)
+        self.assertEqual(len({agent.key for agent in AGENT_TYPES}), len(AGENT_TYPES))
 
 
 if __name__ == "__main__":
