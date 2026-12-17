@@ -1,8 +1,12 @@
 import io
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from architect.integrations import GoogleNewsRSS, IntegrationRegistry, TrendsRSS
+from architect.orchestrator import AgencyManager
+from architect.venture import VentureRepository
 
 
 NEWS_XML = b"""<?xml version="1.0" encoding="UTF-8"?>
@@ -20,6 +24,7 @@ class ResearchAdapterTests(unittest.TestCase):
         mocked_open.side_effect = lambda *args, **kwargs: io.BytesIO(NEWS_XML)
         rows = GoogleNewsRSS().fetch(limit_per_query=1)
         self.assertEqual(len(rows), len(GoogleNewsRSS.QUERIES))
+        self.assertTrue(any("acquisition" in query for query in GoogleNewsRSS.QUERIES))
         first = rows[0]
         self.assertEqual(first["source"], "https://publisher.example/story")
         self.assertEqual(first["source_name"], "Example Publisher")
@@ -49,6 +54,28 @@ class ResearchAdapterTests(unittest.TestCase):
         self.assertEqual(result["status"], "unavailable")
         self.assertEqual(result["retrieved_count"], 0)
         self.assertEqual(len(result["source_failures"]), 2)
+
+    @patch("architect.integrations.IntegrationRegistry.market_signals")
+    def test_manager_persists_scan_history_without_creating_opportunities(self, scan):
+        scan.return_value = {
+            "status": "success",
+            "retrieved_count": 1,
+            "items": [{
+                "topic": "Regional maintenance backlog",
+                "source": "https://publisher.example/story",
+                "source_name": "Example Publisher",
+                "signal_type": "industry_news",
+            }],
+            "warning": "Research leads only",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            manager = object.__new__(AgencyManager)
+            manager.venture = VentureRepository(Path(tmp) / "venture.db")
+            result = manager.scan_market_discovery("US")
+            self.assertEqual(result["stored_count"], 1)
+            self.assertEqual(len(manager.venture.discovery_runs()), 1)
+            self.assertEqual(len(manager.venture.market_signals()), 1)
+            self.assertEqual(manager.venture.opportunities(), [])
 
 
 if __name__ == "__main__":
