@@ -1,11 +1,13 @@
 """Explicit external research adapters with provenance and conservative signal semantics."""
+import hashlib
+import json
 import os
 from concurrent.futures import ThreadPoolExecutor
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 
 @dataclass
@@ -206,6 +208,95 @@ class GoogleNewsRSS:
             if failure:
                 self.failures.append(failure)
         return rows
+
+
+class USASpendingAPI:
+    """Free public federal contract-award search; records are procurement signals, not private demand."""
+
+    name = "USAspending.gov API"
+    endpoint = "https://api.usaspending.gov/api/v2/search/spending_by_award/"
+
+    def __init__(self):
+        self.failures = []
+        self.last_response = None
+
+    def search_awards(self, topic, limit=10, years=5):
+        end_date = datetime.now(timezone.utc).date()
+        start_date = end_date - timedelta(days=365 * max(1, min(int(years), 10)))
+        payload = {
+            "filters": {
+                "award_type_codes": ["A", "B", "C", "D"],
+                "keywords": [str(topic or "").strip()[:180]],
+                "time_period": [{
+                    "start_date": start_date.isoformat(),
+                    "end_date": end_date.isoformat(),
+                }],
+            },
+            "fields": [
+                "Award ID", "Recipient Name", "Start Date", "End Date",
+                "Award Amount", "Awarding Agency", "Description", "NAICS",
+                "Place of Performance State Code", "Recipient UEI",
+                "generated_internal_id", "Award Type", "Base Obligation Date",
+            ],
+            "page": 1,
+            "limit": max(1, min(int(limit), 10)),
+            "sort": "Award Amount",
+            "order": "desc",
+            "subawards": False,
+            "spending_level": "awards",
+        }
+        request = urllib.request.Request(
+            self.endpoint,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                "User-Agent": "TheArchitect-Research/1.0",
+            },
+            method="POST",
+        )
+        self.failures = []
+        self.last_response = None
+        try:
+            with urllib.request.urlopen(request, timeout=12) as response:
+                raw = response.read(1_500_001)
+                if len(raw) > 1_500_000:
+                    raise ValueError("USAspending response exceeded the permitted size")
+                data = json.loads(raw.decode("utf-8"))
+            results = data.get("results") or []
+            normalized = []
+            for row in results:
+                normalized.append({
+                    "award_id": row.get("Award ID"),
+                    "recipient_name": row.get("Recipient Name"),
+                    "award_amount": row.get("Award Amount"),
+                    "awarding_agency": row.get("Awarding Agency"),
+                    "description": row.get("Description"),
+                    "naics": row.get("NAICS"),
+                    "place_of_performance_state_code": row.get("Place of Performance State Code"),
+                    "start_date": row.get("Start Date"),
+                    "end_date": row.get("End Date"),
+                    "award_type": row.get("Award Type"),
+                    "generated_internal_id": row.get("generated_internal_id"),
+                    "recipient_uei": row.get("Recipient UEI"),
+                })
+            self.last_response = {
+                "request": payload,
+                "result_count": len(normalized),
+                "page_metadata": data.get("page_metadata"),
+                "messages": data.get("messages") or [],
+                "results": normalized,
+                "response_sha256": hashlib.sha256(raw).hexdigest(),
+                "fetched_at": datetime.now(timezone.utc).isoformat(),
+            }
+            return normalized
+        except Exception as exc:
+            self.failures.append({
+                "source": self.name,
+                "query": str(topic or "")[:180],
+                "error": str(exc),
+            })
+            return []
 
 
 class IntegrationRegistry:
