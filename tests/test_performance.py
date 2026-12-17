@@ -75,7 +75,7 @@ class AgentPerformanceTests(unittest.TestCase):
         research = self.repo.profile("Market Research")
         finance = self.repo.profile("Unit Economics & Finance")
         self.assertIn("demand validation", research["role_review_guide"])
-        self.assertIn("traceable inputs", finance["role_review_guide"])
+        self.assertIn("Traceable inputs", finance["role_review_guide"])
         self.assertNotIn("rank", research)
         self.assertNotIn("leaderboard", research)
 
