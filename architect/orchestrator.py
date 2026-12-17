@@ -179,7 +179,7 @@ class AgencyManager:
             "opportunity": {
                 "title": opportunity["title"],
                 "description": opportunity["problem"],
-                "target_customer": opportunity["target_customer"],
+                "target_customer": opportunity["customer"],
                 "geography": opportunity["geography"],
             },
             "source_evidence": source_evidence,
