@@ -601,6 +601,9 @@ class AgencyManager:
             )
             current = self.venture.get_opportunity(opportunity["id"])
             existing_urls = {item["source_url"] for item in current["evidence"]}
+            existing_source_claims = {
+                (item["source_url"], item["claim"]) for item in current["evidence"]
+            }
             added_evidence = 0
             selected_sources = [
                 value for domain, value in reachable_by_domain.items()
@@ -612,8 +615,6 @@ class AgencyManager:
             for source, fetched in selected_sources:
                 source_url = source["source"]
                 is_public_data = source.get("signal_type") == "government_procurement_data"
-                if source_url in existing_urls and not is_public_data:
-                    continue
                 if is_public_data:
                     evidence_claim = source["claim"]
                     evidence_type = "public_data"
@@ -625,6 +626,10 @@ class AgencyManager:
                     )
                     evidence_type = "hypothesis"
                     confidence = 0.2
+                if source_url in existing_urls and not is_public_data:
+                    continue
+                if (source_url, evidence_claim) in existing_source_claims:
+                    continue
                 evidence_id = self.venture.add_evidence(
                     opportunity["id"],
                     source.get("source_name") or "Unknown publisher",
