@@ -1,11 +1,12 @@
 import io
+import json
 import tempfile
 import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from architect.integrations import GoogleNewsRSS, IntegrationRegistry, TrendsRSS
+from architect.integrations import GoogleNewsRSS, IntegrationRegistry, TrendsRSS, USASpendingAPI
 from architect.orchestrator import AgencyManager
 from architect.venture import VentureRepository
 
@@ -31,6 +32,42 @@ class ResearchAdapterTests(unittest.TestCase):
         self.assertEqual(first["source_name"], "Example Publisher")
         self.assertEqual(first["signal_type"], "industry_news")
         self.assertIn("not verified demand", first["interpretation_limit"])
+
+    @patch("architect.integrations.urllib.request.urlopen")
+    def test_usaspending_search_returns_primary_contract_records_and_request_provenance(self, mocked_open):
+        payload = {
+            "results": [{
+                "Award ID": "CONT-123",
+                "Recipient Name": "Regional Equipment Services",
+                "Award Amount": 1250000.0,
+                "Awarding Agency": "Department of Example",
+                "Description": "Industrial equipment maintenance services",
+                "NAICS": "811310",
+                "Place of Performance State Code": 1,
+                "Start Date": "2025-01-01",
+                "End Date": "2026-12-31",
+                "Award Type": "DELIVERY ORDER",
+                "generated_internal_id": "CONT_AWD_123",
+                "Recipient UEI": "UEI123",
+            }],
+            "page_metadata": {"page": 1, "hasNext": False},
+            "messages": [],
+        }
+        mocked_open.return_value = io.BytesIO(json.dumps(payload).encode("utf-8"))
+        adapter = USASpendingAPI()
+        rows = adapter.search_awards("industrial equipment maintenance", limit=1)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["recipient_name"], "Regional Equipment Services")
+        self.assertEqual(rows[0]["award_amount"], 1250000.0)
+        self.assertEqual(adapter.last_response["result_count"], 1)
+        request = mocked_open.call_args.args[0]
+        self.assertEqual(request.full_url, adapter.endpoint)
+        self.assertEqual(request.get_method(), "POST")
+        request_payload = json.loads(request.data.decode("utf-8"))
+        self.assertEqual(request_payload["filters"]["award_type_codes"], ["A", "B", "C", "D"])
+        self.assertEqual(request_payload["filters"]["keywords"], ["industrial equipment maintenance"])
+        self.assertIn("Award Amount", request_payload["fields"])
+        self.assertEqual(request_payload["spending_level"], "awards")
 
     @patch("architect.integrations.urllib.request.urlopen")
     def test_topic_search_includes_government_and_academic_source_leads(self, mocked_open):
