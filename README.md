@@ -197,3 +197,5 @@ The planner creates one accountable work package per specialist role, with role-
 - `POST /api/opportunities/{id}/plan` — creates the evidence-gated, idempotent 12-specialist research plan.
 - `POST /api/research/trends` — collects Google Trends and Google News RSS signals; signals are not automatically promoted into opportunities.
 - Manual `POST /api/opportunities` intake is disabled.
+
+The scheduler performs an initial public-signal scan when it starts, then repeats at `ARCHITECT_DISCOVERY_INTERVAL_MINUTES` (default 1440). Results and run history are persistent; repeated identical source/topic pairs are deduplicated. `GET /api/discovery-runs` exposes scan history. Scanning is research-only and never creates businesses, spends money, or contacts anyone.
