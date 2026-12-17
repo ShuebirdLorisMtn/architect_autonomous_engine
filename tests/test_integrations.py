@@ -1,0 +1,55 @@
+import io
+import unittest
+from unittest.mock import patch
+
+from architect.integrations import GoogleNewsRSS, IntegrationRegistry, TrendsRSS
+
+
+NEWS_XML = b"""<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"><channel><item>
+<title>Regional manufacturer reports sustained order backlog</title>
+<link>https://publisher.example/story</link>
+<pubDate>Tue, 15 Dec 2026 12:00:00 GMT</pubDate>
+<source url="https://publisher.example">Example Publisher</source>
+</item></channel></rss>"""
+
+
+class ResearchAdapterTests(unittest.TestCase):
+    @patch("architect.integrations.urllib.request.urlopen")
+    def test_news_feed_preserves_source_and_labels_signal_as_lead(self, mocked_open):
+        mocked_open.return_value = io.BytesIO(NEWS_XML)
+        rows = GoogleNewsRSS().fetch(limit_per_query=1)
+        self.assertEqual(len(rows), len(GoogleNewsRSS.QUERIES))
+        first = rows[0]
+        self.assertEqual(first["source"], "https://publisher.example/story")
+        self.assertEqual(first["source_name"], "Example Publisher")
+        self.assertEqual(first["signal_type"], "industry_news")
+        self.assertIn("not verified demand", first["interpretation_limit"])
+
+    def test_trends_geo_validation_rejects_arbitrary_url_input(self):
+        with self.assertRaises(ValueError):
+            TrendsRSS().fetch("https://attacker.example")
+
+    @patch.object(GoogleNewsRSS, "fetch", return_value=[{
+        "topic": "Order backlog", "source": "https://publisher.example/story",
+        "source_name": "Example Publisher", "signal_type": "industry_news",
+    }])
+    @patch.object(TrendsRSS, "fetch", side_effect=RuntimeError("feed timeout"))
+    def test_registry_returns_partial_results_and_source_failures(self, trends, news):
+        result = IntegrationRegistry().market_signals("US")
+        self.assertEqual(result["status"], "success")
+        self.assertEqual(result["retrieved_count"], 1)
+        self.assertEqual(result["source_failures"][0]["source"], "Google Trends RSS")
+        self.assertIn("not establish customer demand", result["warning"])
+
+    @patch.object(GoogleNewsRSS, "fetch", side_effect=RuntimeError("news unavailable"))
+    @patch.object(TrendsRSS, "fetch", side_effect=RuntimeError("trends unavailable"))
+    def test_registry_reports_unavailable_when_all_sources_fail(self, trends, news):
+        result = IntegrationRegistry().market_signals("US")
+        self.assertEqual(result["status"], "unavailable")
+        self.assertEqual(result["retrieved_count"], 0)
+        self.assertEqual(len(result["source_failures"]), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
