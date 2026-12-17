@@ -515,7 +515,7 @@ class AgencyManager:
                     "The USAspending.gov public API returned "
                     + str(len(awards)) + " matching federal contract-award records for query '"
                     + topic + "' in the requested time window. This is federal procurement activity, "
-                    "not proof of private-market demand, profitability, or a viable business. "
+                    "not proof of current open solicitations, future buyer intent, private-market demand, profitability, or a viable business. "
                     + "Examples: " + " || ".join(award_lines)
                 )
                 procurement_source = {
