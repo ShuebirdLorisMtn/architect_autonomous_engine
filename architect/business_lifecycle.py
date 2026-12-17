@@ -286,9 +286,17 @@ class BusinessContinuityRepository:
                 raise ValueError("Operating business not found or already transitioned")
         return self.get(business_id)
 
-    def record_period_allocation(self, business_id, period, **financial_inputs):
+    def record_period_allocation(
+        self, business_id, period, *, reconciliation_confirmed=False,
+        evidence_ref=None, **financial_inputs
+    ):
         if not period:
             raise ValueError("Financial period is required")
+        if reconciliation_confirmed is not True:
+            raise ValueError("Financial inputs must be explicitly confirmed as reconciled before allocation")
+        evidence_ref = str(evidence_ref or "").strip()
+        if not evidence_ref:
+            raise ValueError("A traceable financial reconciliation evidence reference is required")
         profile = self.get(business_id)
         if not profile:
             raise ValueError("Business continuity profile not found")
@@ -298,13 +306,27 @@ class BusinessContinuityRepository:
             **financial_inputs, reinvestment_rate=profile["reinvestment_rate"]
         )
         record_id = str(uuid.uuid4())
+        inputs_record = {
+            **financial_inputs,
+            "reconciliation_confirmed": True,
+            "evidence_ref": evidence_ref,
+        }
         with self._db() as db:
+            existing = db.execute(
+                "SELECT id FROM business_financial_allocations WHERE business_id=? AND period=?",
+                (business_id, period),
+            ).fetchone()
+            if existing:
+                raise ValueError("An allocation already exists for this business and period")
             db.execute(
                 "INSERT INTO business_financial_allocations VALUES(?,?,?,?,?,?)",
-                (record_id, business_id, period, json.dumps(financial_inputs, sort_keys=True),
+                (record_id, business_id, period, json.dumps(inputs_record, sort_keys=True),
                  json.dumps(allocation, sort_keys=True), _now()),
             )
-        return {"id": record_id, "business_id": business_id, "period": period, **allocation}
+        return {
+            "id": record_id, "business_id": business_id, "period": period,
+            "evidence_ref": evidence_ref, **allocation,
+        }
 
 
 class _Connection:
