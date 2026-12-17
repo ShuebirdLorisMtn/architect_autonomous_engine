@@ -118,6 +118,36 @@ class ArchitectPlatformTests(unittest.TestCase):
                 result["business"]["id"], "listed"
             )
 
+    def test_assessment_approval_rejects_multiple_urls_from_one_domain(self):
+        opportunity = self.manager.venture.create_opportunity(
+            "Repeated publisher lead", "Unverified customer problem",
+            "Buyer group unknown", "United States",
+        )
+        class StubVerifier:
+            def verify_url(self, url):
+                return {
+                    "requested_url": url, "final_url": url,
+                    "domain": "single-publisher.example",
+                    "fetched_at": "2026-12-17T00:00:00Z",
+                    "http_status": 200, "content_type": "text/html",
+                    "content_sha256": "hash", "status": "reachable_metadata_only",
+                    "page_title": "Publisher article", "page_description": "Summary",
+                    "canonical_url": url, "excerpt": "Excerpt", "error": None,
+                }
+        for index in range(3):
+            evidence_id = self.manager.venture.add_evidence(
+                opportunity["id"], "Same publisher",
+                "https://single-publisher.example/article-" + str(index),
+                "2026-12-17T00:00:00Z", "Observation " + str(index),
+                "observation", 0.5,
+            )
+            self.manager.venture.verify_evidence_source(
+                opportunity["id"], evidence_id, StubVerifier()
+            )
+        assessment = self.manager.venture.assess(opportunity["id"], {"review": "needed"})
+        with self.assertRaisesRegex(ValueError, "three distinct reachable source domains"):
+            self.manager.request_assessment_approval(opportunity["id"], assessment["id"])
+
     def test_opportunity_plan_executes_one_role_owned_package_and_waits_for_review(self):
         opportunity = self.manager.venture.create_opportunity(
             "Regional maintenance service gap",
