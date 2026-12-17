@@ -163,6 +163,21 @@ class AgentPerformanceRepository:
                          (rid, agent, category, description, evidence_ref, awarded_by, _now()))
         return rid
 
+    def record_shared_recognition(self, agents, category, description, evidence_ref, awarded_by):
+        """Credit every named contributor for one shared, evidence-backed outcome."""
+        if not isinstance(agents, list):
+            raise ValueError("agents must be a list")
+        names = [_required(name, "agent") for name in agents]
+        if len(names) < 2:
+            raise ValueError("Shared recognition requires at least two contributors")
+        if len({name.casefold() for name in names}) != len(names):
+            raise ValueError("Shared recognition cannot list an agent more than once")
+        # Each contributor receives an individual record linked to the same event evidence.
+        return [
+            self.record_recognition(name, category, description, evidence_ref, awarded_by)
+            for name in names
+        ]
+
     def profile(self, agent):
         agent = _required(agent, "agent")
         evaluations = self.evaluations(agent)
