@@ -187,6 +187,72 @@ class ArchitectPlatformTests(unittest.TestCase):
                 result["business"]["id"], "listed"
             )
 
+    def test_auto_assessment_is_local_only_and_defers_without_required_evidence(self):
+        opportunity = self.manager.venture.create_opportunity(
+            "Research-only candidate", "An unverified market problem",
+            "Potential buyer group", "United States",
+        )
+        dimensions = (
+            "buyer_demand", "market_size_access", "unit_economics",
+            "competitive_position", "delivery_feasibility", "legal_compliance",
+            "risk_and_failure_modes", "scale_fit", "transferability", "capital_and_cash",
+        )
+        response = {
+            "executive_summary": "Available evidence is insufficient to establish readiness.",
+            "material_risks": ["No direct buyer evidence is available."],
+            "readiness": {
+                name: {
+                    "status": "unknown", "evidence_ids": [],
+                    "rationale": "Required source-backed evidence has not been collected.",
+                }
+                for name in dimensions
+            },
+        }
+        class LocalModel:
+            connected = True
+            base = "http://127.0.0.1:11434"
+            def complete(self, system, prompt):
+                self.prompt = prompt
+                return json.dumps(response)
+        model = LocalModel()
+        self.manager.model = model
+        result = self.manager.run_opportunity_assessment(opportunity["id"])
+        self.assertEqual(result["status"], "insufficient_evidence")
+        self.assertFalse(result["build_readiness"]["ready"])
+        self.assertFalse(result["business_created"])
+        self.assertTrue(result["owner_approval_required"])
+        self.assertIn("never a direct buyer observation", model.prompt)
+
+    def test_auto_assessment_never_uses_remote_model_automatically(self):
+        opportunity = self.manager.venture.create_opportunity(
+            "Remote-only candidate", "An unverified problem",
+            "Potential buyer group", "United States",
+        )
+        class RemoteModel:
+            connected = True
+            base = "https://paid-model.example/v1"
+            def complete(self, system, prompt):
+                raise AssertionError("remote model must not be called")
+        self.manager.model = RemoteModel()
+        result = self.manager.run_opportunity_assessment(opportunity["id"])
+        self.assertEqual(result["status"], "paused")
+        self.assertIn("remote model spend", result["reason"])
+
+    def test_auto_assessment_rejects_unstructured_model_output(self):
+        opportunity = self.manager.venture.create_opportunity(
+            "Malformed assessment candidate", "An unverified problem",
+            "Potential buyer group", "United States",
+        )
+        class LocalModel:
+            connected = True
+            base = "http://localhost:11434"
+            def complete(self, system, prompt):
+                return "This is not JSON."
+        self.manager.model = LocalModel()
+        result = self.manager.run_opportunity_assessment(opportunity["id"])
+        self.assertEqual(result["status"], "failed")
+        self.assertIn("valid JSON", result["reason"])
+
     def test_signal_investigation_creates_only_a_hypothesis_after_three_reachable_domains(self):
         self.manager.venture.record_market_signals([{
             "topic": "Regional equipment maintenance backlog",
