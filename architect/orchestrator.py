@@ -136,6 +136,103 @@ class AgencyManager:
             "external_actions_executed": False,
         }
 
+    def work_package_artifact_path(self, package_id):
+        return self.workspace / "work-packages" / (str(package_id) + ".md")
+
+    def execute_work_package(self, package_id):
+        package = self.work_packages.get(package_id)
+        if not package:
+            raise ValueError("Work package not found")
+        if not package["project_id"].startswith("opportunity:"):
+            raise ValueError("Automatic execution is currently restricted to opportunity research plans")
+        opportunity_id = package["project_id"].split(":", 1)[1]
+        opportunity = self.venture.get_opportunity(opportunity_id)
+        if not opportunity:
+            raise ValueError("Source opportunity no longer exists")
+        if package["status"] != "queued":
+            raise ValueError("Only queued work packages can be executed")
+        by_role = {agent.key: agent for agent in self.agents}
+        agent = by_role.get(package["lead_agent"])
+        if not agent:
+            raise ValueError("Assigned specialist is not available")
+        started = self.work_packages.start(package_id)
+        dependency_outputs = []
+        for dependency_id in started["dependencies"]:
+            dependency = self.work_packages.get(dependency_id)
+            if not dependency or dependency["status"] != "accepted":
+                raise ValueError("Every dependency must be accepted before handoff")
+            dependency_outputs.append({
+                "lead": dependency["lead_agent"],
+                "deliverable": dependency["deliverable"],
+                "evidence": dependency["evidence"],
+                "review_notes": dependency["review_notes"],
+            })
+        source_evidence = [{
+            "source_name": item["source_name"],
+            "source_url": item["source_url"],
+            "observed_at": item["observed_at"],
+            "claim": item["claim"],
+            "evidence_type": item["evidence_type"],
+            "confidence": item["confidence"],
+        } for item in opportunity["evidence"]]
+        context = json.dumps({
+            "opportunity": {
+                "title": opportunity["title"],
+                "description": opportunity["description"],
+                "target_customer": opportunity["target_customer"],
+                "geography": opportunity["geography"],
+            },
+            "source_evidence": source_evidence,
+            "accepted_dependency_handoffs": dependency_outputs,
+            "deliverable": started["deliverable"],
+            "acceptance_criteria": started["acceptance_criteria"],
+            "instruction": (
+                "Use only the supplied evidence and accepted dependency handoffs. "
+                "Do not imply that a URL was opened or independently verified unless it was. "
+                "Mark missing information unknown. Do not fabricate research, citations, quotes, "
+                "customers, supplier data, market size, prices, or financial results."
+            ),
+        }, indent=2, sort_keys=True)
+        try:
+            result = agent.run(
+                opportunity["title"] + ": " + opportunity["description"],
+                context,
+            )
+            path = self.work_package_artifact_path(package_id)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            content = (
+                "# " + started["deliverable"] + "\n\n"
+                + "- Work package: " + package_id + "\n"
+                + "- Accountable lead: " + started["lead_agent"] + "\n"
+                + "- Generation mode: " + result.mode + "\n"
+                + "- Status: submitted for independent review; not accepted or verified\n\n"
+                + "## Acceptance criteria\n"
+                + "\n".join("- " + item for item in started["acceptance_criteria"])
+                + "\n\n## Specialist work product\n\n" + result.content
+                + "\n\n## Source evidence supplied to this task\n"
+                + "\n".join(
+                    "- " + item["source_name"] + " — " + item["source_url"]
+                    + " (" + item["evidence_type"] + ")"
+                    for item in source_evidence
+                )
+                + "\n"
+            )
+            path.write_text(content, encoding="utf-8")
+            submitted = self.work_packages.submit_for_review(
+                package_id, "work-package://" + package_id
+            )
+            return {
+                "work_package": submitted,
+                "artifact": "work-package://" + package_id,
+                "artifact_path": str(path),
+                "generation_mode": result.mode,
+                "reviewer": submitted["reviewer_agent"],
+                "status": "submitted_for_independent_review",
+            }
+        except Exception as exc:
+            self.work_packages.fail(package_id, package["lead_agent"], str(exc))
+            raise
+
     def create_project(self,name,idea):
         if not name.strip() or not idea.strip():
             raise ValueError("Workspace name and business idea are required")
