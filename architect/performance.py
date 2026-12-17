@@ -99,6 +99,8 @@ class AgentPerformanceRepository:
             raise ValueError("outcome_verified and integrity_flag must be booleans")
         if outcome_verified and "real_world_results" not in (scores or {}):
             raise ValueError("Verified outcomes require a real_world_results score")
+        if not outcome_verified and "real_world_results" in (scores or {}):
+            raise ValueError("Real-world results cannot be scored unless independently verified")
         total, checked = calculate_score(scores)
         evaluation_id = str(uuid.uuid4())
         with self.db() as conn:
