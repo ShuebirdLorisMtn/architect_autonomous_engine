@@ -176,6 +176,37 @@ class WorkPackageRepository:
             self._event(db, package_id, "started", row["lead_agent"])
         return self.get(package_id)
 
+    def fail(self, package_id, actor, reason):
+        reason = str(reason or "").strip()
+        if not reason:
+            raise ValueError("A failure reason is required")
+        with self._db() as db:
+            row = db.execute("SELECT status FROM work_packages WHERE id=?", (package_id,)).fetchone()
+            if not row:
+                raise ValueError("Work package not found")
+            if row["status"] != "in_progress":
+                raise ValueError("Only in-progress work can be marked failed")
+            db.execute(
+                "UPDATE work_packages SET status='failed',review_notes=?,updated_at=? WHERE id=?",
+                (reason, _now(), package_id),
+            )
+            self._event(db, package_id, "failed", actor, reason)
+        return self.get(package_id)
+
+    def retry(self, package_id, actor="chief_architect"):
+        with self._db() as db:
+            row = db.execute("SELECT status FROM work_packages WHERE id=?", (package_id,)).fetchone()
+            if not row:
+                raise ValueError("Work package not found")
+            if row["status"] != "failed":
+                raise ValueError("Only failed work packages can be retried")
+            db.execute(
+                "UPDATE work_packages SET status='queued',review_notes='',updated_at=? WHERE id=?",
+                (_now(), package_id),
+            )
+            self._event(db, package_id, "requeued", actor, "Retry requested")
+        return self.get(package_id)
+
     def submit_for_review(self, package_id, evidence):
         evidence = str(evidence or "").strip()
         if not evidence:
