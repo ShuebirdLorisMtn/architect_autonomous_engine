@@ -208,6 +208,12 @@ class AgencyManager:
             "evidence_type": item["evidence_type"],
             "confidence": item["confidence"],
         } for item in opportunity["evidence"]]
+        previous_artifact_path = self.work_package_artifact_path(package_id)
+        previous_artifact = (
+            previous_artifact_path.read_text(encoding="utf-8")
+            if package.get("review_notes") and previous_artifact_path.is_file()
+            else ""
+        )
         context = json.dumps({
             "opportunity": {
                 "title": opportunity["title"],
@@ -220,6 +226,7 @@ class AgencyManager:
             "deliverable": package["deliverable"],
             "acceptance_criteria": package["acceptance_criteria"],
             "previous_review_notes": package.get("review_notes", ""),
+            "previous_work_product_for_revision": previous_artifact,
             "instruction": (
                 "Use only the supplied evidence and accepted dependency handoffs. "
                 "Do not imply that a URL was opened or independently verified unless it was. "
