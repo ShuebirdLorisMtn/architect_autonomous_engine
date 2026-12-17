@@ -452,7 +452,7 @@ class VentureRepository:
     def signal_investigation_events(self, signal_id):
         with self.db() as c:
             rows = c.execute(
-                "SELECT * FROM signal_investigation_events WHERE signal_id=? ORDER BY created_at,id",
+                "SELECT * FROM signal_investigation_events WHERE signal_id=? ORDER BY rowid",
                 (signal_id,),
             ).fetchall()
         return [
