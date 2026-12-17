@@ -31,6 +31,22 @@ class ResearchAdapterTests(unittest.TestCase):
         self.assertEqual(first["signal_type"], "industry_news")
         self.assertIn("not verified demand", first["interpretation_limit"])
 
+    @patch("architect.integrations.urllib.request.urlopen")
+    def test_news_query_failure_does_not_abort_remaining_discovery(self, mocked_open):
+        calls = {"count": 0}
+        def response(*args, **kwargs):
+            calls["count"] += 1
+            if calls["count"] == 1:
+                raise TimeoutError("one query timed out")
+            return io.BytesIO(NEWS_XML)
+        mocked_open.side_effect = response
+        adapter = GoogleNewsRSS()
+        rows = adapter.fetch(limit_per_query=1)
+        self.assertEqual(calls["count"], len(adapter.QUERIES))
+        self.assertEqual(len(rows), len(adapter.QUERIES) - 1)
+        self.assertEqual(len(adapter.failures), 1)
+        self.assertIn("timed out", adapter.failures[0]["error"])
+
     def test_trends_geo_validation_rejects_arbitrary_url_input(self):
         with self.assertRaises(ValueError):
             TrendsRSS().fetch("https://attacker.example")
