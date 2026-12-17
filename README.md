@@ -22,7 +22,7 @@ Its objective is not maximum company size. It is the right business, at the righ
 - **Optional model provider:** any OpenAI-compatible chat-completions endpoint, including a local Ollama endpoint.
 - **Offline mode:** works without paid services using clearly labelled planning templates.
 - **Integration registry:** reports configured, available and not-configured connectors honestly.
-- **Public trend signal adapter:** optional Google Trends RSS retrieval; retrieved topics are stored as market signals, never automatically promoted to opportunities.
+- **Public signal discovery:** Google Trends RSS plus 22 independent Google News query families covering local services, physical industries, digital services, supply constraints, property, infrastructure, manufacturing, acquisitions and more. Individual query failures do not abort the remaining scan. Signals remain leads, never proof of demand or automatic opportunities.
 - **Opportunity repository:** separate opportunity, source evidence, assessment, and business records; new databases start empty.
 - **Evidence gate:** a candidate with no sourced evidence is deferred. Business creation requires sourced evidence and a recorded owner-reviewed assessment.
 - **Scale-fit engine:** provisional recommendations across micro/local, owner-operated specialist, scalable small, high-growth, and enterprise archetypes. Missing facts are disclosed.
@@ -84,7 +84,7 @@ Business creation is deliberately not exposed in the dashboard/API until scoped 
 
 - `GET /api/status`
 - `GET /api/opportunities`
-- `POST /api/opportunities` — record a candidate opportunity (not a business)
+- `POST /api/opportunities` — intentionally disabled; public market signals cannot be manually promoted into opportunities.
 - `POST /api/opportunities/<id>/evidence` — attach source evidence
 - `POST /api/opportunities/<id>/assess` — record a conservative assessment/defer decision
 - `GET /api/signals` — retrieved public market signals
@@ -164,24 +164,27 @@ The implementation branch also contains persistent specialist work packages and 
 - `POST /api/work-packages`
 - `POST /api/work-packages/{id}/start`
 - `POST /api/work-packages/{id}/submit`
-- `POST /api/work-packages/{id}/review`
+- `POST /api/work-packages/{id}/review` — invokes the assigned reviewer; request-supplied reviewer names or decisions are ignored.
 - `POST /api/work-packages/{id}/revise`
 
-Each work package has one accountable specialist lead, explicit acceptance criteria, same-workspace dependencies, named collaborators, and a distinct independent reviewer. Downstream work cannot start until dependencies are accepted. Work submitted for review needs an evidence reference; rejected work can be revised and resubmitted by its accountable lead.
+Each work package has one accountable specialist lead, explicit acceptance criteria, same-workspace dependencies, named collaborators, and a distinct assigned reviewer. Downstream work cannot start until dependencies are accepted. Work submitted for review needs an evidence reference. The review endpoint invokes the assigned reviewer using a connected loopback model only; it must return machine-verifiable results for every criterion, including a specific reason. Invalid or incomplete review output cannot accept work. This reviewer checks the artifact against its criteria only; it does not independently authenticate external URLs or prove real-world claims. Rejected work can be revised and resubmitted by its accountable lead.
 
 ### Business continuity and reinvestment API
 
 - `GET /api/business-continuity`
 - `POST /api/business-continuity/register`
-- `POST /api/business-continuity/{business_id}/sale-status`
+- `POST /api/business-continuity/{business_id}/request-listing-approval` — requests owner approval before public sale listing.
+- `POST /api/business-continuity/{business_id}/sale-status` — requires listing evidence and the matching approved owner authorization for the `listed` transition.
 - `POST /api/business-continuity/{business_id}/reinvestment-rate`
 - `POST /api/business-continuity/{business_id}/financial-allocation`
+- `GET /api/business-continuity/{business_id}/financial-allocations` — immutable input/allocation snapshots and evidence references.
+- `GET /api/business-continuity/{business_id}/sale-history` — append-only sale-stage evidence history.
 - `POST /api/business-continuity/{business_id}/complete-sale`
 - `POST /api/business-continuity/{business_id}/wind-down`
 
 Sale-process status is stored separately from operating status: listing or buyer diligence does not pause operations. A completed transfer requires owner approval and transfer evidence. Wind-down requires a separate explicit approval and continuity plan. Each business has its own reinvestment rate. Allocation calculations first account for taxes, debt, working capital, maintenance/capital needs, and reserves; they do not establish audited cash or legal distributability.
 
-These controls are foundations, not evidence that the platform is fully operational. The business lifecycle repository still needs to be connected to a complete approved business-creation and accounting integration flow before live portfolio use.
+These controls are foundations, not evidence that the platform is fully operational. Financial reconciliation is asserted by an authorized owner and linked to an evidence reference; the application does not independently reconcile bank statements, ledger balances, taxes, or legal distribution limits. Allocation snapshots are immutable after recording. The business lifecycle repository still needs a complete accounting integration and end-to-end validation before live portfolio use.
 
 
 ## Autonomous discovery foundation
