@@ -96,6 +96,8 @@ def make_handler(manager):
             if path=="/api/agent-performance":
                 return self.send_json({"profiles": manager.performance.profiles(), "evaluations": manager.performance.evaluations(), "recognitions": manager.performance.recognitions()})
             if path=="/api/signals": return self.send_json(manager.venture.market_signals())
+            if path=="/api/signal-investigations":
+                return self.send_json(manager.venture.signal_investigation_queue())
             if path=="/api/discovery-runs": return self.send_json(manager.venture.discovery_runs())
             if path=="/api/projects": return self.send_json(manager.store.projects())
             if path=="/api/approvals": return self.send_json(manager.store.approvals())
