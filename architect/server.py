@@ -53,6 +53,12 @@ def make_handler(manager):
             if path=="/api/status": return self.send_json(manager.dashboard())
             if path=="/api/opportunities": return self.send_json(manager.venture.opportunities())
             if path=="/api/business-continuity": return self.send_json(manager.business_continuity.list())
+            if path.startswith("/api/business-continuity/") and path.endswith("/financial-allocations"):
+                bid=path.split("/")[-2]
+                return self.send_json(manager.business_continuity.period_allocations(bid))
+            if path.startswith("/api/business-continuity/") and path.endswith("/sale-history"):
+                bid=path.split("/")[-2]
+                return self.send_json(manager.business_continuity.sale_history(bid))
             if path=="/api/work-packages":
                 project_id=parse_qs(urlparse(self.path).query).get("project_id",[None])[0]
                 return self.send_json(manager.work_packages.list(project_id))
@@ -122,7 +128,8 @@ def make_handler(manager):
                     return self.send_json(item,201)
                 if self.path.startswith("/api/business-continuity/") and self.path.endswith("/sale-status"):
                     bid=self.path.split("/")[-2]
-                    return self.send_json(manager.business_continuity.update_sale_status(bid,data.get("sale_status")))
+                    return self.send_json(manager.business_continuity.update_sale_status(
+                        bid, data.get("sale_status"), data.get("evidence_ref")))
                 if self.path.startswith("/api/business-continuity/") and self.path.endswith("/reinvestment-rate"):
                     bid=self.path.split("/")[-2]
                     return self.send_json(manager.business_continuity.update_reinvestment_rate(bid,data.get("reinvestment_rate")))
