@@ -78,7 +78,7 @@ Copy `.env.example` to `.env` and export the values in your shell or deployment 
 
 The dashboard records research hypotheses separately from businesses. Attach source name, URL, observation date and the actual claim before assessment. Trend topics and news headlines remain leads, not proof of demand or willingness to pay.
 
-Business creation is deliberately not exposed in the dashboard/API until scoped approval records and the complete evidence/assessment gates are integrated. Legacy project outputs, where present, are planning artifacts—not live stores, verified supplier quotes, or deployed websites.
+Business creation is not a one-click opportunity promotion. The backend now requires a structured, evidence-backed readiness review across buyer demand, market size/access, unit economics, competitive position, delivery feasibility, legal/compliance, counter-evidence and failure modes, scale fit, transferability, and capital/cash. Each dimension must cite reachable evidence; buyer demand requires two distinct direct-observation sources, and the risk review must include counter-evidence. Three distinct reachable source URLs and domains are also required. Owner assessment approval and a separate build approval remain mandatory. The dashboard shows readiness blockers. Legacy project outputs, where present, are planning artifacts—not live stores, verified supplier quotes, or deployed websites.
 
 ## API overview
 
