@@ -7,7 +7,7 @@
 <header><div><h1>THE ARCHITECT</h1><div class="muted">Autonomous business-building workspace · owner-controlled</div></div><div class="row"><span id="mode" class="pill">Connecting…</span><span id="projectCount" class="pill">0 workspaces</span></div></header>
 <main><div class="layout"><aside>
 <section class="panel"><h2>Autonomous opportunity discovery</h2><p class="muted small">Collect public search-interest and industry-news signals across physical, digital, and hybrid markets. Signals are research leads—not proof of demand or permission to invest.</p><button id="trends">Run market signal scan</button><p id="trendResult" class="muted small">No scan has been run in this session.</p></section>
-<section class="panel"><h2>Owner connection</h2><label>Owner token (only if configured)</label><input id="token" type="password" placeholder="Optional local owner token"><button class="secondary" id="saveToken">Use token for this session</button><p class="muted small">Keep this dashboard on localhost. Remote hosting requires authentication and HTTPS.</p></section>
+<section class="panel"><h2>Owner connection</h2><label>Owner token (only if configured)</label><input id="token" type="password" placeholder="Optional local owner token"><button class="secondary" id="saveToken">Use token for this session</button><p id="tokenNotice" class="muted small">Keep this dashboard on localhost. Remote hosting requires authentication and HTTPS.</p></section>
 <section class="panel"><h2>Operating hierarchy</h2><p><b>Owner</b> → Agency Manager → Chief Architect → 12 specialists.</p><div id="hierarchy" class="muted small">Loading hierarchy…</div></section>
 <section class="panel"><h2>Connected integrations</h2><div id="integrations" class="muted small">Loading…</div></section>
 </aside><section>
@@ -21,7 +21,7 @@
 const $=id=>document.getElementById(id);
 const tokenKey="architect_owner_token";
 $("token").value=sessionStorage.getItem(tokenKey)||"";
-$("saveToken").onclick=()=>{sessionStorage.setItem(tokenKey,$("token").value.trim());$("notice").textContent="Token saved for this browser session.";loadAll()};
+$("saveToken").onclick=()=>{sessionStorage.setItem(tokenKey,$("token").value.trim());$("tokenNotice").textContent="Token saved for this browser session.";loadAll()};
 async function api(url,opts={}){opts.headers={...(opts.headers||{}),"Authorization":"Bearer "+(sessionStorage.getItem(tokenKey)||"")};let r=await fetch(url,opts);let d=await r.json();if(!r.ok)throw Error(d.error||r.statusText);return d}
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function tab(name){document.querySelectorAll("[id^=tab-]").forEach(x=>x.classList.add("hidden"));$("tab-"+name).classList.remove("hidden");document.querySelectorAll("[data-tab]").forEach(x=>x.classList.toggle("active",x.dataset.tab===name))}
