@@ -762,9 +762,18 @@ class VentureRepository:
             result["evidence"] = [dict(x) for x in c.execute(
                 "SELECT * FROM opportunity_evidence WHERE opportunity_id=? ORDER BY observed_at DESC",
                 (opportunity_id,))]
-            result["assessments"] = [dict(x) for x in c.execute(
+            result["assessments"] = []
+            for assessment_row in c.execute(
                 "SELECT * FROM venture_assessments WHERE opportunity_id=? ORDER BY created_at DESC",
-                (opportunity_id,))]
+                (opportunity_id,),
+            ):
+                assessment = dict(assessment_row)
+                payload = json.loads(assessment.get("assessment_json") or "{}")
+                assessment["status"] = payload.get("status")
+                assessment["decision"] = payload.get("decision")
+                assessment["build_readiness"] = payload.get("build_readiness")
+                assessment["reason"] = payload.get("reason")
+                result["assessments"].append(assessment)
             return result
 
     def opportunities(self):
