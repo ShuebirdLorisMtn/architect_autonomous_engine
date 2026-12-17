@@ -153,6 +153,18 @@ class VentureRepository:
               raw_json TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS market_signal_fingerprints(
               fingerprint TEXT PRIMARY KEY, signal_id TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS signal_investigations(
+              id TEXT PRIMARY KEY, signal_id TEXT NOT NULL UNIQUE, status TEXT NOT NULL,
+              attempt_count INTEGER NOT NULL, opportunity_id TEXT, created_at TEXT NOT NULL,
+              updated_at TEXT NOT NULL, result_json TEXT NOT NULL,
+              FOREIGN KEY(signal_id) REFERENCES market_signals(id),
+              FOREIGN KEY(opportunity_id) REFERENCES opportunities(id));
+            CREATE TABLE IF NOT EXISTS signal_investigation_sources(
+              id TEXT PRIMARY KEY, signal_id TEXT NOT NULL, source_url TEXT NOT NULL,
+              source_name TEXT NOT NULL, headline TEXT NOT NULL, published_at TEXT,
+              fetched_at TEXT NOT NULL, fetch_status TEXT NOT NULL, result_json TEXT NOT NULL,
+              UNIQUE(signal_id, source_url),
+              FOREIGN KEY(signal_id) REFERENCES market_signals(id));
             CREATE TABLE IF NOT EXISTS discovery_runs(
               id TEXT PRIMARY KEY, started_at TEXT NOT NULL, completed_at TEXT NOT NULL,
               status TEXT NOT NULL, retrieved_count INTEGER NOT NULL, details_json TEXT NOT NULL);
@@ -202,6 +214,7 @@ class VentureRepository:
             raise ValueError("items must be a list")
         stamp = _now()
         saved = []
+        queued_in_this_batch = False
         with self.db() as c:
             for item in items:
                 topic = _text(item.get("topic"), "topic")
@@ -218,6 +231,14 @@ class VentureRepository:
                           (sid, topic, item.get("approx_traffic"), source, stamp,
                            _text(geography, "geography"), json.dumps(item, sort_keys=True)))
                 saved.append(sid)
+                if not queued_in_this_batch and item.get("signal_type") == "industry_news":
+                    c.execute(
+                        "INSERT OR IGNORE INTO signal_investigations "
+                        "(id,signal_id,status,attempt_count,opportunity_id,created_at,updated_at,result_json) "
+                        "VALUES(?,?,?,?,?,?,?,?)",
+                        (str(uuid.uuid4()), sid, "queued", 0, None, stamp, stamp, "{}"),
+                    )
+                    queued_in_this_batch = True
         return saved
 
     def discovery_due(self, interval_minutes):
@@ -257,6 +278,111 @@ class VentureRepository:
         with self.db() as c:
             return [dict(row) for row in c.execute(
                 "SELECT * FROM market_signals ORDER BY retrieved_at DESC LIMIT ?", (int(limit),))]
+
+    def signal_investigation_queue(self, limit=100):
+        with self.db() as c:
+            rows = c.execute(
+                "SELECT q.*,s.topic,s.source_url,s.retrieved_at,s.geography,s.raw_json "
+                "FROM signal_investigations q JOIN market_signals s ON s.id=q.signal_id "
+                "ORDER BY q.created_at,q.id LIMIT ?",
+                (int(limit),),
+            ).fetchall()
+        return [
+            {
+                **dict(row),
+                "signal": json.loads(row["raw_json"]),
+                "result": json.loads(row["result_json"]),
+            }
+            for row in rows
+        ]
+
+    def claim_next_signal_investigation(self, stale_minutes=30):
+        from datetime import timedelta
+        now = datetime.now(timezone.utc)
+        stale_before = (now - timedelta(minutes=stale_minutes)).isoformat()
+        with self.db() as c:
+            c.execute("BEGIN IMMEDIATE")
+            row = c.execute(
+                "SELECT signal_id FROM signal_investigations "
+                "WHERE status='queued' OR (status='in_progress' AND updated_at<?) "
+                "ORDER BY created_at,id LIMIT 1",
+                (stale_before,),
+            ).fetchone()
+            if not row:
+                return None
+            signal_id = row["signal_id"]
+            c.execute(
+                "UPDATE signal_investigations SET status='in_progress',"
+                "attempt_count=attempt_count+1,updated_at=? WHERE signal_id=?",
+                (_now(), signal_id),
+            )
+            result = c.execute(
+                "SELECT q.*,s.topic,s.source_url,s.retrieved_at,s.geography,s.raw_json "
+                "FROM signal_investigations q JOIN market_signals s ON s.id=q.signal_id "
+                "WHERE q.signal_id=?",
+                (signal_id,),
+            ).fetchone()
+        return {
+            **dict(result),
+            "signal": json.loads(result["raw_json"]),
+            "result": json.loads(result["result_json"]),
+        }
+
+    def record_signal_investigation_source(self, signal_id, source, fetch_result):
+        source_url = _text(source.get("source"), "source URL")
+        fetch_result = dict(fetch_result or {})
+        record_id = str(uuid.uuid4())
+        fetched_at = fetch_result.get("fetched_at") or _now()
+        with self.db() as c:
+            c.execute(
+                "INSERT OR IGNORE INTO signal_investigation_sources "
+                "VALUES(?,?,?,?,?,?,?,?,?)",
+                (
+                    record_id, signal_id, source_url,
+                    str(source.get("source_name") or "Unknown publisher"),
+                    str(source.get("topic") or ""),
+                    source.get("published_at"),
+                    fetched_at,
+                    str(fetch_result.get("status") or "unknown"),
+                    json.dumps(fetch_result, sort_keys=True),
+                ),
+            )
+        return record_id
+
+    def signal_investigation_sources(self, signal_id):
+        with self.db() as c:
+            rows = c.execute(
+                "SELECT * FROM signal_investigation_sources WHERE signal_id=? "
+                "ORDER BY fetched_at,source_url",
+                (signal_id,),
+            ).fetchall()
+        return [
+            {
+                "id": row["id"], "signal_id": row["signal_id"],
+                "source_url": row["source_url"], "source_name": row["source_name"],
+                "headline": row["headline"], "published_at": row["published_at"],
+                "fetched_at": row["fetched_at"], "fetch_status": row["fetch_status"],
+                "result": json.loads(row["result_json"]),
+            }
+            for row in rows
+        ]
+
+    def complete_signal_investigation(self, signal_id, status, result, opportunity_id=None):
+        allowed = {"insufficient_sources", "opportunity_created", "failed", "deferred"}
+        if status not in allowed:
+            raise ValueError("Invalid signal investigation result status")
+        with self.db() as c:
+            cur = c.execute(
+                "UPDATE signal_investigations SET status=?,opportunity_id=?,"
+                "updated_at=?,result_json=? WHERE signal_id=? AND status='in_progress'",
+                (status, opportunity_id, _now(), json.dumps(result, sort_keys=True), signal_id),
+            )
+            if cur.rowcount != 1:
+                raise ValueError("Signal investigation is not currently in progress")
+        return next(
+            item for item in self.signal_investigation_queue()
+            if item["signal_id"] == signal_id
+        )
 
     def create_opportunity(self, title, problem, customer, geography):
         values = (_text(title, "title"), _text(problem, "problem"),
