@@ -222,6 +222,60 @@ class ArchitectPlatformTests(unittest.TestCase):
             server.server_close()
             thread.join(timeout=5)
 
+    def test_assigned_reviewer_checks_every_criterion_and_cannot_verify_sources(self):
+        class ReviewModel:
+            connected = True
+            base = "http://127.0.0.1:11434"
+            def __init__(self, response):
+                self.response = response
+            def complete(self, system, prompt, timeout=90):
+                return self.response
+
+        criteria = ["Includes source references", "Labels unknowns"]
+        package = self.manager.work_packages.create(
+            "opportunity:review-test", "Review evidence discipline",
+            "Evidence review", criteria, "research", reviewer_agent="strategy",
+        )
+        self.manager.work_packages.start(package["id"])
+        artifact = self.manager.work_package_artifact_path(package["id"])
+        artifact.parent.mkdir(parents=True, exist_ok=True)
+        artifact.write_text(
+            "Source references: https://source.example/report\nUnknowns: supplier costs remain unknown.",
+            encoding="utf-8",
+        )
+        self.manager.work_packages.submit_for_review(
+            package["id"], "work-package://" + package["id"]
+        )
+        valid = {
+            "decision": "accept",
+            "criteria": [
+                {"criterion": criteria[0], "passed": True, "reason": "Reference is present."},
+                {"criterion": criteria[1], "passed": True, "reason": "Unknowns are explicit."},
+            ],
+            "blockers": [],
+            "summary": "The artifact meets the two stated documentation criteria.",
+        }
+        self.manager.model = ReviewModel(json.dumps(valid))
+        result = self.manager.execute_work_package_review(package["id"])
+        self.assertEqual(result["status"], "accepted")
+        self.assertEqual(result["source_verification"], "not_performed")
+        self.assertIn("external source authenticity", result["warning"])
+
+        second = self.manager.work_packages.create(
+            "opportunity:review-test", "Reject incomplete review output",
+            "Second evidence review", criteria, "research", reviewer_agent="strategy",
+        )
+        self.manager.work_packages.start(second["id"])
+        second_artifact = self.manager.work_package_artifact_path(second["id"])
+        second_artifact.write_text("Incomplete draft", encoding="utf-8")
+        self.manager.work_packages.submit_for_review(
+            second["id"], "work-package://" + second["id"]
+        )
+        self.manager.model = ReviewModel('{"decision":"accept","criteria":[]}')
+        rejected = self.manager.execute_work_package_review(second["id"])
+        self.assertEqual(rejected["status"], "revision_required")
+        self.assertIn("did not cover", rejected["review_notes"])
+
     def test_approval_state_is_one_way(self):
         p=self.store.create_project("Demo","idea")
         aid=self.store.request_approval(p["id"],"publish","review")
