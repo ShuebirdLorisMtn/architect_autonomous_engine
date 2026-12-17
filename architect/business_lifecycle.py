@@ -1,5 +1,6 @@
 """Operating continuity and evidence-based profit allocation for created businesses."""
 import json
+import math
 import sqlite3
 import uuid
 from datetime import datetime, timezone
@@ -24,11 +25,13 @@ def calculate_profit_allocation(*, net_profit, taxes_due, debt_obligations,
     }
     normalized = {}
     for key, value in values.items():
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
-            raise ValueError(f"{key} must be a non-negative numeric amount")
+        if (isinstance(value, bool) or not isinstance(value, (int, float)) or
+                not math.isfinite(value) or value < 0):
+            raise ValueError(f"{key} must be a finite non-negative numeric amount")
         normalized[key] = float(value)
-    if isinstance(reinvestment_rate, bool) or not isinstance(reinvestment_rate, (int, float)):
-        raise ValueError("Reinvestment rate must be numeric")
+    if (isinstance(reinvestment_rate, bool) or not isinstance(reinvestment_rate, (int, float)) or
+            not math.isfinite(reinvestment_rate)):
+        raise ValueError("Reinvestment rate must be finite and numeric")
     if not 0 <= reinvestment_rate <= 1:
         raise ValueError("Reinvestment rate must be between 0 and 1")
 
@@ -36,6 +39,7 @@ def calculate_profit_allocation(*, net_profit, taxes_due, debt_obligations,
         "taxes_due", "debt_obligations", "working_capital_need",
         "maintenance_and_capex", "reserve_contribution",
     ))
+    shortfall = max(0.0, prior_claims - normalized["net_profit"])
     available = max(0.0, normalized["net_profit"] - prior_claims)
     reinvestment = round(available * float(reinvestment_rate), 2)
     creator_distribution = round(available - reinvestment, 2)
@@ -43,11 +47,13 @@ def calculate_profit_allocation(*, net_profit, taxes_due, debt_obligations,
         "net_profit": normalized["net_profit"],
         "prior_claims_and_reserves": round(prior_claims, 2),
         "available_for_allocation": round(available, 2),
+        "obligation_shortfall": round(shortfall, 2),
+        "allocation_blocked": shortfall > 0,
         "reinvestment_rate": float(reinvestment_rate),
         "business_reinvestment": reinvestment,
         "creator_distribution": creator_distribution,
         "currency": "unspecified",
-        "status": "calculated_from_supplied_inputs_not_audited",
+        "status": "blocked_obligations_exceed_profit" if shortfall > 0 else "calculated_from_supplied_inputs_not_audited",
         "warning": "This calculation is not accounting, tax, legal, or solvency approval. Confirm reconciled cash and legal distribution limits before payment.",
     }
 
