@@ -3,6 +3,7 @@ import tempfile
 import threading
 import unittest
 import urllib.request
+from unittest.mock import patch
 from pathlib import Path
 
 from architect.autonomy import TrustLevel, permitted
@@ -117,6 +118,84 @@ class ArchitectPlatformTests(unittest.TestCase):
             self.manager.business_continuity.update_sale_status(
                 result["business"]["id"], "listed"
             )
+
+    def test_signal_investigation_creates_only_a_hypothesis_after_three_reachable_domains(self):
+        self.manager.venture.record_market_signals([{
+            "topic": "Regional equipment maintenance backlog",
+            "source": "https://news.google.com/rss/articles/seed",
+            "source_name": "Google News RSS",
+            "signal_type": "industry_news",
+            "query": "equipment maintenance backlog",
+        }], "United States")
+        related = [
+            {"topic": "Maintenance backlog reported", "source": "https://publisher-one.example/a",
+             "source_name": "Publisher One", "published_at": "2026-12-16"},
+            {"topic": "Equipment service delays", "source": "https://publisher-two.example/b",
+             "source_name": "Publisher Two", "published_at": "2026-12-16"},
+            {"topic": "Industrial repair demand", "source": "https://publisher-three.example/c",
+             "source_name": "Publisher Three", "published_at": "2026-12-16"},
+            {"topic": "Duplicate publisher story", "source": "https://publisher-one.example/d",
+             "source_name": "Publisher One", "published_at": "2026-12-16"},
+        ]
+        class FakeVerifier:
+            def verify_url(self, url):
+                domain = url.split("/")[2]
+                return {
+                    "requested_url": url, "final_url": url, "domain": domain,
+                    "fetched_at": "2026-12-17T00:00:00Z",
+                    "http_status": 200, "content_type": "text/html",
+                    "content_sha256": "hash-" + domain,
+                    "status": "reachable_metadata_only",
+                    "page_title": "Publisher article", "page_description": "Article summary",
+                    "canonical_url": url, "excerpt": "A short reported excerpt.",
+                    "error": None,
+                }
+        with patch("architect.orchestrator.GoogleNewsRSS") as news, patch(
+            "architect.orchestrator.SourceVerifier", return_value=FakeVerifier()
+        ):
+            news.return_value.fetch_topic.return_value = related
+            result = self.manager.investigate_next_signal()
+        self.assertEqual(result["status"], "opportunity_created")
+        self.assertTrue(result["opportunity_is_hypothesis_only"])
+        self.assertEqual(result["customer_validation"], "not_performed")
+        opportunity = self.manager.venture.get_opportunity(result["opportunity_id"])
+        self.assertIn("Unknown", opportunity["customer"])
+        self.assertEqual(len(opportunity["evidence"]), 3)
+        self.assertTrue(all(e["evidence_type"] == "hypothesis" for e in opportunity["evidence"]))
+        self.assertTrue(all(e["confidence"] == 0.2 for e in opportunity["evidence"]))
+        self.assertEqual(len(self.manager.business_continuity.list()), 0)
+        self.assertEqual(result["work_packages_created"], 12)
+
+    def test_signal_investigation_does_not_create_opportunity_without_three_domains(self):
+        self.manager.venture.record_market_signals([{
+            "topic": "Possible local service gap",
+            "source": "https://news.google.com/rss/articles/seed2",
+            "signal_type": "industry_news", "query": "local services demand",
+        }], "United States")
+        related = [
+            {"topic": "First report", "source": "https://publisher-one.example/a",
+             "source_name": "Publisher One"},
+            {"topic": "Second report", "source": "https://publisher-two.example/b",
+             "source_name": "Publisher Two"},
+        ]
+        class FakeVerifier:
+            def verify_url(self, url):
+                domain = url.split("/")[2]
+                return {
+                    "domain": domain, "fetched_at": "2026-12-17T00:00:00Z",
+                    "status": "reachable_metadata_only", "http_status": 200,
+                    "content_type": "text/html", "page_title": "Report",
+                    "page_description": "Summary", "excerpt": "Excerpt",
+                    "content_sha256": "hash", "final_url": url,
+                }
+        with patch("architect.orchestrator.GoogleNewsRSS") as news, patch(
+            "architect.orchestrator.SourceVerifier", return_value=FakeVerifier()
+        ):
+            news.return_value.fetch_topic.return_value = related
+            result = self.manager.investigate_next_signal()
+        self.assertEqual(result["status"], "insufficient_sources")
+        self.assertEqual(self.manager.venture.opportunities(), [])
+        self.assertEqual(len(self.manager.business_continuity.list()), 0)
 
     def test_assessment_approval_rejects_multiple_urls_from_one_domain(self):
         opportunity = self.manager.venture.create_opportunity(
