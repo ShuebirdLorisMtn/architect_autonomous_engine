@@ -74,7 +74,7 @@ class ResearchAdapterTests(unittest.TestCase):
         by_name = {item.name: item for item in statuses}
         self.assertEqual(by_name["USAspending.gov API"].status, "available")
         self.assertEqual(by_name["Public source reachability"].status, "available")
-        self.assertIn("not open solicitations", by_name["USAspending.gov API"].detail)
+        self.assertIn("not open solicitations", by_name["USAspending.gov API"].description)
 
     @patch("architect.integrations.urllib.request.urlopen")
     def test_usaspending_failure_is_recorded_without_fabricating_awards(self, mocked_open):
