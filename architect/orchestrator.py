@@ -576,7 +576,7 @@ class AgencyManager:
             })[:5]
             census_adapter = CensusCBPStateData()
             census_rows = (
-                census_adapter.search_by_naics(naics_codes, limit=250)
+                census_adapter.search_by_naics(naics_codes, limit=500)
                 if naics_codes else []
             )
             if not related and not awards and not census_rows:
