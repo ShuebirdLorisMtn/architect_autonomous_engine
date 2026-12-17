@@ -53,6 +53,12 @@ class GoogleNewsRSS:
         '"business expansion" OR "new facility" industry',
         '"digital services" OR "software demand" industry',
         '"local services" demand shortage',
+        '"small business acquisition" OR "business for sale"',
+        '"search fund" acquisition small business',
+        '"independent sponsor" acquisition business',
+        '"business buyer" acquisition market',
+        '"owner retirement" business succession sale',
+        '"strategic acquisition" small company',
     )
 
     def fetch(self, limit_per_query=20):
