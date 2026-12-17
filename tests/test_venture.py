@@ -93,6 +93,28 @@ class VentureFoundationTests(unittest.TestCase):
         self.assertEqual(len(self.repo.market_signals()), 1)
         self.assertEqual(self.repo.opportunities(), [])
 
+    def test_duplicate_public_signals_are_not_reinserted(self):
+        item = {
+            "topic": "Order backlog",
+            "approx_traffic": None,
+            "source": "https://publisher.example/story",
+        }
+        first = self.repo.record_market_signals([item], "US")
+        second = self.repo.record_market_signals([item], "US")
+        self.assertEqual(len(first), 1)
+        self.assertEqual(second, [])
+        self.assertEqual(len(self.repo.market_signals()), 1)
+
+    def test_discovery_schedule_is_persistent_and_interval_gated(self):
+        self.assertTrue(self.repo.discovery_due(1440))
+        self.repo.record_discovery_run({
+            "status": "success", "retrieved_count": 4, "stored_count": 3,
+        })
+        self.assertFalse(self.repo.discovery_due(1440))
+        self.assertEqual(len(self.repo.discovery_runs()), 1)
+        with self.assertRaises(ValueError):
+            self.repo.discovery_due(1)
+
     def test_assessment_with_no_evidence_defers(self):
         opp = self.repo.create_opportunity("Candidate", "Problem", "Buyers", "Local")
         result = self.repo.assess(opp["id"], {"market_size": "unknown"})
