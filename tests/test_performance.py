@@ -87,5 +87,19 @@ class AgentPerformanceTests(unittest.TestCase):
         self.assertEqual(len({agent.key for agent in AGENT_TYPES}), len(AGENT_TYPES))
 
 
+    def test_shared_achievement_credits_every_contributor_without_ranking(self):
+        ids = self.repo.record_shared_recognition(
+            ["Market Research", "Finance", "Analytics"], "impact",
+            "Together identified and rejected an opportunity with unsupported economics",
+            "audit:shared-42", "Chief Architect")
+        self.assertEqual(len(ids), 3)
+        for agent in ["Market Research", "Finance", "Analytics"]:
+            self.assertEqual(self.repo.profile(agent)["recognition_count"], 1)
+        with self.assertRaises(ValueError):
+            self.repo.record_shared_recognition(
+                ["Market Research", "Market Research"], "impact", "Duplicate credit",
+                "audit:shared-43", "Chief Architect")
+
+
 if __name__ == "__main__":
     unittest.main()
