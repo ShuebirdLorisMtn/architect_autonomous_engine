@@ -52,6 +52,11 @@ def make_handler(manager):
             if path.startswith("/api/") and not self.require_owner(): return
             if path=="/api/status": return self.send_json(manager.dashboard())
             if path=="/api/opportunities": return self.send_json(manager.venture.opportunities())
+            if path.startswith("/api/opportunities/") and path.endswith("/market-participants"):
+                oid=path.split("/")[-2]
+                if not manager.venture.get_opportunity(oid):
+                    return self.send_json({"error":"Opportunity not found"},404)
+                return self.send_json(manager.market_participants.list_for_opportunity(oid))
             if path.startswith("/api/opportunities/") and "/evidence/" in path and path.endswith("/fetches"):
                 parts = path.strip("/").split("/")
                 if len(parts) != 6 or parts[3] != "evidence":
