@@ -15,6 +15,8 @@ class DashboardJavaScriptTests(unittest.TestCase):
         self.assertIn('$("tokenNotice")', html)
         self.assertIn('data-tab="businesses"', html)
         self.assertIn('id="tab-businesses"', html)
+        self.assertIn("verifyEvidenceSource", html)
+        self.assertIn("/verify", html)
 
     def test_inline_dashboard_script_parses(self):
         root = Path(__file__).resolve().parents[1]
