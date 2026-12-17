@@ -245,7 +245,7 @@ class ArchitectPlatformTests(unittest.TestCase):
         self.assertEqual(unchanged["stage"], "approved_to_build")
         self.assertEqual(unchanged["evidence"], [])
 
-    def test_federal_procurement_data_is_not_mistaken_for_direct_buyer_observation(self):
+    def test_public_procurement_and_census_data_are_not_direct_buyer_observations(self):
         self.manager.venture.record_market_signals([{
             "topic": "Industrial equipment maintenance",
             "source": "https://news.google.com/rss/articles/procurement-seed",
@@ -280,13 +280,32 @@ class ArchitectPlatformTests(unittest.TestCase):
             "page_metadata": {"page": 1, "hasNext": False},
             "messages": [],
         }
+        census_rows = [
+            {"state": "Florida", "naics": "811310", "establishments": 500,
+             "employees": 4200, "annual_payroll_thousands": 350000,
+             "noise_flags": {"employees": "G", "annual_payroll": "H"}},
+            {"state": "Alabama", "naics": "811310", "establishments": 200,
+             "employees": 1600, "annual_payroll_thousands": 120000,
+             "noise_flags": {"employees": "G", "annual_payroll": "G"}},
+        ]
+        census_response = {
+            "fetched_at": "2026-12-17T00:02:00Z",
+            "content_sha256": "census-hash",
+            "dataset_year": 2023,
+            "naics_vintage": "2017",
+            "data_file": "cbp23st.txt",
+            "matched_naics_codes": ["811310"],
+            "scope_limitations": ["Employer establishments only; nonemployers excluded."],
+        }
         with patch("architect.orchestrator.GoogleNewsRSS") as news, patch(
             "architect.orchestrator.SourceVerifier", return_value=FakeVerifier()
         ), patch("architect.orchestrator.USASpendingAPI") as spending, patch(
             "architect.orchestrator.CensusCBPStateData"
         ) as census:
             census.return_value.failures = []
-            census.return_value.last_response = None
+            census.return_value.last_response = census_response
+            census.return_value.source_url = "https://www2.census.gov/programs-surveys/cbp/datasets/2023/cbp23st.zip"
+            census.return_value.search_by_naics.return_value = census_rows
             news.return_value.fetch_primary_topic.return_value = []
             news.return_value.fetch_topic.return_value = related
             news.return_value.failures = []
@@ -297,13 +316,16 @@ class ArchitectPlatformTests(unittest.TestCase):
             result = self.manager.investigate_next_signal()
         self.assertEqual(result["status"], "opportunity_created", result)
         self.assertEqual(result["federal_procurement_awards_found"], 1)
+        self.assertEqual(result["census_cbp_state_rows_found"], 2)
+        self.assertEqual(result["census_cbp_naics_codes"], ["811310"])
         self.assertEqual(result["source_tier_candidate_counts"], {
-            "other_publisher": 2, "government_api": 1,
+            "other_publisher": 2, "government_api": 1, "government_dataset": 1,
         })
         opportunity = self.manager.venture.get_opportunity(result["opportunity_id"])
         public_data = [e for e in opportunity["evidence"] if e["evidence_type"] == "public_data"]
-        self.assertEqual(len(public_data), 1)
+        self.assertEqual(len(public_data), 2)
         self.assertIn("federal contract-award records", public_data[0]["claim"])
+        self.assertIn("Census Bureau 2023 County Business Patterns", public_data[1]["claim"])
         with self.assertRaisesRegex(ValueError, "two direct observations"):
             self.manager.request_assessment_approval(
                 opportunity["id"],
