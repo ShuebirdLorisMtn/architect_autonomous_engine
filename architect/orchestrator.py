@@ -504,7 +504,7 @@ class AgencyManager:
                 if (
                     fetched.get("status") not in (
                         "reachable_metadata_only", "reachable_unsupported_content_type",
-                        "reachable_api_data",
+                        "reachable_api_data", "reachable_dataset",
                     )
                     or not domain
                     or fetched.get("source_tier_candidate") == "aggregator_or_syndication_candidate"
@@ -693,14 +693,19 @@ class AgencyManager:
             added_evidence = 0
             selected_sources = [
                 value for domain, value in reachable_by_domain.items()
-                if domain != "api.usaspending.gov"
+                if domain not in ("api.usaspending.gov", "www2.census.gov")
             ][:5]
             procurement_source = reachable_by_domain.get("api.usaspending.gov")
+            census_source = reachable_by_domain.get("www2.census.gov")
             if procurement_source:
                 selected_sources.append(procurement_source)
+            if census_source:
+                selected_sources.append(census_source)
             for source, fetched in selected_sources:
                 source_url = source["source"]
-                is_public_data = source.get("signal_type") == "government_procurement_data"
+                is_public_data = source.get("signal_type") in (
+                    "government_procurement_data", "census_business_pattern_data"
+                )
                 if is_public_data:
                     evidence_claim = source["claim"]
                     evidence_type = "public_data"
