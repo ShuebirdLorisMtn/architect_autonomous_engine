@@ -10,6 +10,7 @@ from .security import authorize, is_loopback
 from .store import Store
 from .scheduler import Scheduler
 from .performance import AgentPerformanceRepository
+from urllib.parse import urlparse, parse_qs
 
 LOG=logging.getLogger("architect.server")
 
@@ -50,6 +51,9 @@ def make_handler(manager):
             if path.startswith("/api/") and not self.require_owner(): return
             if path=="/api/status": return self.send_json(manager.dashboard())
             if path=="/api/opportunities": return self.send_json(manager.venture.opportunities())
+            if path=="/api/work-packages":
+                project_id=parse_qs(urlparse(self.path).query).get("project_id",[None])[0]
+                return self.send_json(manager.work_packages.list(project_id))
             if path=="/api/agent-performance":
                 return self.send_json({"profiles": manager.performance.profiles(), "evaluations": manager.performance.evaluations(), "recognitions": manager.performance.recognitions()})
             if path=="/api/signals": return self.send_json(manager.venture.market_signals())
@@ -84,6 +88,22 @@ def make_handler(manager):
             if not self.require_owner(): return
             try:
                 data=self.read_body()
+                if self.path=="/api/work-packages":
+                    item=manager.work_packages.create(
+                        data.get("project_id"), data.get("objective"), data.get("deliverable"),
+                        data.get("acceptance_criteria"), data.get("lead_agent"),
+                        data.get("dependencies"), data.get("collaborators"), data.get("reviewer_agent"))
+                    return self.send_json(item,201)
+                if self.path.startswith("/api/work-packages/") and self.path.endswith("/start"):
+                    wid=self.path.split("/")[-2]
+                    return self.send_json(manager.work_packages.start(wid))
+                if self.path.startswith("/api/work-packages/") and self.path.endswith("/submit"):
+                    wid=self.path.split("/")[-2]
+                    return self.send_json(manager.work_packages.submit_for_review(wid,data.get("evidence")))
+                if self.path.startswith("/api/work-packages/") and self.path.endswith("/review"):
+                    wid=self.path.split("/")[-2]
+                    return self.send_json(manager.work_packages.review(
+                        wid,data.get("reviewer_agent"),data.get("accepted"),data.get("notes")))
                 if self.path=="/api/agent-performance/evaluations":
                     item = manager.performance.record_evaluation(
                         data.get("agent"), data.get("reviewer"), data.get("period"),
