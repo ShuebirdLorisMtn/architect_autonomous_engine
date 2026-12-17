@@ -276,6 +276,7 @@ class ArchitectPlatformTests(unittest.TestCase):
             news.return_value.fetch_topic.return_value = related
             spending.return_value.search_awards.return_value = [award]
             spending.return_value.last_response = procurement_response
+            spending.return_value.failures = []
             result = self.manager.investigate_next_signal()
         self.assertEqual(result["status"], "opportunity_created")
         self.assertEqual(result["federal_procurement_awards_found"], 1)
