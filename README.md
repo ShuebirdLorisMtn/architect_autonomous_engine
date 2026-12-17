@@ -1,10 +1,14 @@
-# The Architect 2.0 — Autonomous Business-Building Workspace
+# The Architect — Opportunity-First Venture Development Engine
 
-The Architect is a local-first, owner-controlled business-building platform. It turns an owner brief into a coordinated set of specialist work products, stores each project's work separately, maintains agency-wide and project-specific knowledge, and supports recurring internal review.
+The Architect is intended to discover real market opportunities, assess and compare them with source-level evidence, recommend the right business scale, build only approved opportunities, establish and prove real operations, and prepare successful businesses for sale.
+
+Its objective is not maximum company size. It is the right business, at the right scale, with a credible path to sustainable operation and transfer to a buyer. A small local business can be the correct outcome; enterprise scale must be justified by evidence.
+
+**Status: foundation under active development — not an operational autonomous venture studio.** The current implementation includes an opportunity/evidence repository, provisional scale classification, exit-readiness checklist, and a public Google Trends RSS signal adapter. It does not yet independently discover and validate market opportunities across multiple sources or build, sell, operate, and exit real businesses.
 
 ## Current platform
 
-- **Owner dashboard:** create and inspect business workspaces, agent deliverables, artifacts, approvals, memory, integrations and audit events.
+- **Owner dashboard:** opportunity pipeline, sourced evidence capture, signal review, legacy workspace inspection, approvals, memory, integrations and audit events.
 - **Agency Manager:** top-level orchestrator for project execution.
 - **Chief Architect:** creates the project charter, dependencies, workstreams and definition of done.
 - **12 specialists:** Market Research; Business Strategy; Product & Offer; Brand & Positioning; Content & Creative; Organic Growth & Distribution; Sales & Customer Journey; Unit Economics & Finance; Operations & Fulfillment; Risk & Compliance; Engineering & Automation; Analytics & Learning.
@@ -18,7 +22,11 @@ The Architect is a local-first, owner-controlled business-building platform. It 
 - **Optional model provider:** any OpenAI-compatible chat-completions endpoint, including a local Ollama endpoint.
 - **Offline mode:** works without paid services using clearly labelled planning templates.
 - **Integration registry:** reports configured, available and not-configured connectors honestly.
-- **Public trend signal adapter:** optional Google Trends RSS retrieval when the runtime has internet access.
+- **Public trend signal adapter:** optional Google Trends RSS retrieval; retrieved topics are stored as market signals, never automatically promoted to opportunities.
+- **Opportunity repository:** separate opportunity, source evidence, assessment, and business records; new databases start empty.
+- **Evidence gate:** a candidate with no sourced evidence is deferred. Business creation requires sourced evidence and a recorded owner-reviewed assessment.
+- **Scale-fit engine:** provisional recommendations across micro/local, owner-operated specialist, scalable small, high-growth, and enterprise archetypes. Missing facts are disclosed.
+- **Build-to-sell checks:** records documentation gaps in financials, repeatable revenue, operations, founder independence, transferable assets, relationships, compliance and risks. A checklist never declares a business sale-ready.
 
 ## Start locally
 
@@ -30,11 +38,7 @@ python architect_engine.py serve
 
 Open http://127.0.0.1:8787. Stop with Ctrl+C.
 
-Create a workspace from the command line:
-
-```bash
-python architect_engine.py run --name "Smart Bird Feeders" --idea "A differentiated feeder for backyard bird watchers"
-```
+The former business-idea-first command is retained only as legacy code and is not part of the new opportunity-first workflow. Start from researched opportunity records in the dashboard instead.
 
 Print the operating principles:
 
@@ -70,15 +74,20 @@ Copy `.env.example` to `.env` and export the values in your shell or deployment 
 
 **Do not expose the dashboard directly to the public internet.** It is intended for localhost or a properly secured private deployment. The owner token is a simple access gate, not a substitute for a full identity provider, CSRF strategy, rate limiting, HTTPS and production security review.
 
-## Workspace outputs
+## Opportunity-first records
 
-Each project gets a separate folder under `workspaces/<project-slug>/<project-id>/` containing a project charter, specialist briefs and an HTML business blueprint preview. These are planning artifacts—not live stores, verified supplier quotes, or deployed websites.
+The dashboard records candidate opportunities separately from businesses. Attach source name, URL, observation date and the actual claim before assessment. Trend topics remain market signals and are not proof of demand or willingness to pay.
+
+Business creation is deliberately not exposed in the dashboard/API until scoped approval records and the complete evidence/assessment gates are integrated. Legacy project outputs, where present, are planning artifacts—not live stores, verified supplier quotes, or deployed websites.
 
 ## API overview
 
 - `GET /api/status`
-- `GET /api/projects`
-- `POST /api/projects` — JSON: `{"name":"...","idea":"..."}`
+- `GET /api/opportunities`
+- `POST /api/opportunities` — record a candidate opportunity (not a business)
+- `POST /api/opportunities/<id>/evidence` — attach source evidence
+- `POST /api/opportunities/<id>/assess` — record a conservative assessment/defer decision
+- `GET /api/signals` — retrieved public market signals
 - `GET /api/project/<id>`
 - `POST /api/project/<id>/run` — reruns internal planning
 - `GET /api/approvals`
@@ -92,9 +101,9 @@ Each project gets a separate folder under `workspaces/<project-slug>/<project-id
 
 ## What is not connected yet
 
-The platform foundation is implemented and tested, but the following require real provider accounts, verified APIs, scoped credentials and additional integration work:
+The foundation and current automated tests do not establish operational readiness. The following require implementation, real provider accounts, verified APIs, scoped credentials and end-to-end validation:
 
-- Live multi-source web research and citation/evidence extraction.
+- Autonomous multi-source market discovery, research, citation/evidence extraction, signal deduplication and opportunity generation. Google Trends RSS is only one signal source.
 - Supplier directories, identity verification, quotes, samples and procurement.
 - Storefront creation, checkout, payments, tax, inventory and fulfillment.
 - Social network publishing, inboxes, email and CRM.
