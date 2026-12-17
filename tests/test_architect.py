@@ -10,8 +10,15 @@ from architect.store import Store
 
 class OfflineModel:
     connected = False
+    base = ""
     def complete(self, system, prompt, timeout=90):
         return None
+
+class LocalModel:
+    connected = True
+    base = "http://127.0.0.1:11434"
+    def complete(self, system, prompt, timeout=90):
+        return "Model-generated draft. No external source verification performed."
 
 class ArchitectPlatformTests(unittest.TestCase):
     def setUp(self):
@@ -125,6 +132,36 @@ class ArchitectPlatformTests(unittest.TestCase):
             self.manager.work_packages.get(strategy["id"])["dependencies"],
             [research["id"]],
         )
+
+    def test_autonomous_queue_runs_only_on_loopback_model(self):
+        remote = OfflineModel()
+        remote.connected = True
+        remote.base = "https://api.example.com/v1"
+        self.manager.model = remote
+        self.assertFalse(self.manager.can_autorun_local_research)
+        self.assertEqual(
+            self.manager.execute_next_ready_work_package()["status"], "paused"
+        )
+
+        local_manager = AgencyManager(
+            self.store, LocalModel(), self.root / "local-workspaces"
+        )
+        opportunity = local_manager.venture.create_opportunity(
+            "Regional maintenance service gap",
+            "Operators report long service delays",
+            "Regional equipment operators",
+            "Southeastern United States",
+        )
+        local_manager.venture.add_evidence(
+            opportunity["id"], "Industry report",
+            "https://agency.example/report", "2026-12-16T00:00:00Z",
+            "Report documents a service backlog", "observation", 0.8,
+        )
+        local_manager.opportunity_planner.plan(opportunity["id"])
+        result = local_manager.execute_next_ready_work_package()
+        self.assertEqual(result["status"], "submitted_for_independent_review")
+        self.assertEqual(result["generation_mode"], "model")
+        self.assertFalse(local_manager.can_autorun_local_research is False)
 
     def test_approval_state_is_one_way(self):
         p=self.store.create_project("Demo","idea")
