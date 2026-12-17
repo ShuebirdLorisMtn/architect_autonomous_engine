@@ -205,8 +205,14 @@ class SourceVerifier:
                 result.update(parser.result())
                 if result["canonical_url"]:
                     result["canonical_url"] = urljoin(current, result["canonical_url"])
-                result["status"] = "reachable_metadata_only"
-                result["error"] = None
+                if not any((
+                    result["page_title"], result["page_description"], result["excerpt"]
+                )):
+                    result["status"] = "reachable_no_extractable_metadata"
+                    result["error"] = "The page responded but no readable title, description, or excerpt was extracted"
+                else:
+                    result["status"] = "reachable_metadata_only"
+                    result["error"] = None
                 return result
             raise ValueError("Source redirect limit reached")
         except Exception as exc:
