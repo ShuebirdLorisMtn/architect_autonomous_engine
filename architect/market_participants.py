@@ -100,7 +100,7 @@ class MarketParticipantRepository:
                     continue
                 db.execute(
                     """INSERT INTO market_participants VALUES(
-                        ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?
+                        ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?
                     )""",
                     (
                         str(uuid.uuid4()), opportunity_id, name, "unclassified",
