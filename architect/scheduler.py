@@ -49,6 +49,18 @@ class Scheduler:
                             "error": str(exc),
                         })
 
+                if self.manager.can_autorun_local_research:
+                    try:
+                        task_result = self.manager.execute_next_ready_work_package()
+                        if task_result.get("status") not in ("idle", "paused"):
+                            LOG.info(
+                                "Autonomous local specialist task %s: %s",
+                                task_result.get("work_package", {}).get("id"),
+                                task_result.get("status"),
+                            )
+                    except Exception:
+                        LOG.exception("Autonomous local specialist execution failed")
+
                 for item in self.manager.store.due_schedules():
                     try:
                         self.manager.run_project(
