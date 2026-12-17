@@ -4,7 +4,7 @@ The Architect is intended to discover real market opportunities, assess and comp
 
 Its objective is not maximum company size. It is the right business, at the right scale, with a credible path to sustainable operation and transfer to a buyer. A small local business can be the correct outcome; enterprise scale must be justified by evidence.
 
-**Status: foundation under active development — not an operational autonomous venture studio.** The current implementation includes an opportunity/evidence repository, provisional scale classification, exit-readiness checklist, and a public Google Trends RSS signal adapter. It does not yet independently discover and validate market opportunities across multiple sources or build, sell, operate, and exit real businesses.
+**Status: foundation under active development — not an operational autonomous venture studio.** The current implementation includes an opportunity/evidence repository, provisional scale classification, exit-readiness checklist, Google Trends and Google News RSS signal discovery, persistent specialist work packages, assigned-agent artifact review, and owner-gated business lifecycle records. These signals are not yet independently validated against primary sources or direct buyer evidence. Supplier verification, real commerce, customer acquisition, ongoing operations, accounting reconciliation and completed business exits are not yet integrated end to end.
 
 ## Current platform
 
