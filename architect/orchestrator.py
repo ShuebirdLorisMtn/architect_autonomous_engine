@@ -648,13 +648,17 @@ class AgencyManager:
                     "signal_topic": topic,
                     "related_articles_retrieved": len(related),
                     "federal_procurement_awards_found": len(awards),
+                    "census_cbp_state_rows_found": len(census_rows),
+                    "census_cbp_naics_codes": naics_codes,
                     "procurement_api_messages": (
                         procurement_adapter.last_response.get("messages", [])
                         if procurement_adapter.last_response else []
                     ),
                     "reachable_independent_domains": len(reachable_by_domain),
                     "required_independent_domains": 3,
-                    "provider_failures": news_adapter.failures + procurement_adapter.failures,
+                    "provider_failures": (
+                        news_adapter.failures + procurement_adapter.failures + census_adapter.failures
+                    ),
                     "reason": "Insufficient distinct reachable publisher domains; no opportunity was created.",
                 }
                 self.venture.complete_signal_investigation(
@@ -749,11 +753,15 @@ class AgencyManager:
                 "supplier_validation": "not_performed",
                 "direct_buyer_evidence": "not_obtained",
                 "federal_procurement_awards_found": len(awards),
+                "census_cbp_state_rows_found": len(census_rows),
+                "census_cbp_naics_codes": naics_codes,
                 "procurement_api_messages": (
                     procurement_adapter.last_response.get("messages", [])
                     if procurement_adapter.last_response else []
                 ),
-                "provider_failures": news_adapter.failures + procurement_adapter.failures,
+                "provider_failures": (
+                    news_adapter.failures + procurement_adapter.failures + census_adapter.failures
+                ),
                 "reachable_source_domains": sorted(reachable_by_domain),
                 "source_tier_candidate_counts": source_tier_counts,
                 "evidence_records_added": added_evidence,
