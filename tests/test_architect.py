@@ -159,6 +159,7 @@ class ArchitectPlatformTests(unittest.TestCase):
         self.assertEqual(result["status"], "opportunity_created")
         self.assertTrue(result["opportunity_is_hypothesis_only"])
         self.assertEqual(result["customer_validation"], "not_performed")
+        self.assertEqual(result["source_tier_candidate_counts"], {"other_publisher": 3})
         opportunity = self.manager.venture.get_opportunity(result["opportunity_id"])
         self.assertIn("Unknown", opportunity["customer"])
         self.assertEqual(len(opportunity["evidence"]), 3)
