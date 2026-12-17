@@ -10,6 +10,7 @@ from .security import authorize, is_loopback
 from .store import Store
 from .scheduler import Scheduler
 from .performance import AgentPerformanceRepository
+from .business_lifecycle import calculate_profit_allocation
 from urllib.parse import urlparse, parse_qs
 
 LOG=logging.getLogger("architect.server")
@@ -51,6 +52,7 @@ def make_handler(manager):
             if path.startswith("/api/") and not self.require_owner(): return
             if path=="/api/status": return self.send_json(manager.dashboard())
             if path=="/api/opportunities": return self.send_json(manager.venture.opportunities())
+            if path=="/api/business-continuity": return self.send_json(manager.business_continuity.list())
             if path=="/api/work-packages":
                 project_id=parse_qs(urlparse(self.path).query).get("project_id",[None])[0]
                 return self.send_json(manager.work_packages.list(project_id))
@@ -88,6 +90,25 @@ def make_handler(manager):
             if not self.require_owner(): return
             try:
                 data=self.read_body()
+                if self.path=="/api/business-continuity/register":
+                    item=manager.business_continuity.register(data.get("business_id"),data.get("reinvestment_rate"))
+                    return self.send_json(item,201)
+                if self.path.startswith("/api/business-continuity/") and self.path.endswith("/sale-status"):
+                    bid=self.path.split("/")[-2]
+                    return self.send_json(manager.business_continuity.update_sale_status(bid,data.get("sale_status")))
+                if self.path.startswith("/api/business-continuity/") and self.path.endswith("/reinvestment-rate"):
+                    bid=self.path.split("/")[-2]
+                    return self.send_json(manager.business_continuity.update_reinvestment_rate(bid,data.get("reinvestment_rate")))
+                if self.path.startswith("/api/business-continuity/") and self.path.endswith("/complete-sale"):
+                    bid=self.path.split("/")[-2]
+                    return self.send_json(manager.business_continuity.complete_sale(bid,data.get("owner_approval_ref"),data.get("transfer_evidence")))
+                if self.path.startswith("/api/business-continuity/") and self.path.endswith("/wind-down"):
+                    bid=self.path.split("/")[-2]
+                    return self.send_json(manager.business_continuity.approve_wind_down(bid,data.get("owner_approval_ref"),data.get("continuity_plan")))
+                if self.path.startswith("/api/business-continuity/") and self.path.endswith("/financial-allocation"):
+                    bid=self.path.split("/")[-2]
+                    period=data.pop("period",None)
+                    return self.send_json(manager.business_continuity.record_period_allocation(bid,period,**data),201)
                 if self.path=="/api/work-packages":
                     item=manager.work_packages.create(
                         data.get("project_id"), data.get("objective"), data.get("deliverable"),
