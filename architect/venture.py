@@ -146,6 +146,10 @@ class VentureRepository:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.db() as conn:
             conn.executescript("""
+            CREATE TABLE IF NOT EXISTS market_signals(
+              id TEXT PRIMARY KEY, topic TEXT NOT NULL, approx_traffic TEXT,
+              source_url TEXT NOT NULL, retrieved_at TEXT NOT NULL, geography TEXT NOT NULL,
+              raw_json TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS opportunities(
               id TEXT PRIMARY KEY, title TEXT NOT NULL, problem TEXT NOT NULL,
               customer TEXT NOT NULL, geography TEXT NOT NULL, stage TEXT NOT NULL,
@@ -170,6 +174,28 @@ class VentureRepository:
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys=ON")
         return _Connection(conn)
+
+    def record_market_signals(self, items, geography="US"):
+        """Persist retrieved public signals with provenance; never promote them to opportunities."""
+        if not isinstance(items, list):
+            raise ValueError("items must be a list")
+        stamp = _now()
+        saved = []
+        with self.db() as c:
+            for item in items:
+                topic = _text(item.get("topic"), "topic")
+                source = _text(item.get("source"), "source")
+                sid = str(uuid.uuid4())
+                c.execute("INSERT INTO market_signals VALUES(?,?,?,?,?,?,?)",
+                          (sid, topic, item.get("approx_traffic"), source, stamp,
+                           _text(geography, "geography"), json.dumps(item, sort_keys=True)))
+                saved.append(sid)
+        return saved
+
+    def market_signals(self, limit=200):
+        with self.db() as c:
+            return [dict(row) for row in c.execute(
+                "SELECT * FROM market_signals ORDER BY retrieved_at DESC LIMIT ?", (int(limit),))]
 
     def create_opportunity(self, title, problem, customer, geography):
         values = (_text(title, "title"), _text(problem, "problem"),
