@@ -187,6 +187,48 @@ class ArchitectPlatformTests(unittest.TestCase):
         )
         self.assertIn("explicit insufficiency", research_package["acceptance_criteria"][0])
 
+    def test_signal_investigation_does_not_modify_an_opportunity_past_research_stage(self):
+        existing = self.manager.venture.create_opportunity(
+            "Already approved opportunity", "Previously assessed",
+            "Known buyer group", "United States",
+        )
+        with self.manager.venture.db() as db:
+            db.execute(
+                "UPDATE opportunities SET stage='approved_to_build' WHERE id=?",
+                (existing["id"],),
+            )
+        self.manager.venture.record_market_signals([{
+            "topic": "Already approved opportunity",
+            "source": "https://news.google.com/rss/articles/seed3",
+            "signal_type": "industry_news", "query": "approved opportunity",
+        }], "United States")
+        related = [
+            {"topic": "Report one", "source": "https://publisher-one.example/a", "source_name": "One"},
+            {"topic": "Report two", "source": "https://publisher-two.example/b", "source_name": "Two"},
+            {"topic": "Report three", "source": "https://publisher-three.example/c", "source_name": "Three"},
+        ]
+        class FakeVerifier:
+            def verify_url(self, url):
+                domain = url.split("/")[2]
+                return {
+                    "domain": domain, "fetched_at": "2026-12-17T00:00:00Z",
+                    "status": "reachable_metadata_only", "http_status": 200,
+                    "content_type": "text/html", "page_title": "Report",
+                    "page_description": "Summary", "excerpt": "Excerpt",
+                    "content_sha256": "hash", "final_url": url,
+                }
+        with patch("architect.orchestrator.GoogleNewsRSS") as news, patch(
+            "architect.orchestrator.SourceVerifier", return_value=FakeVerifier()
+        ):
+            news.return_value.fetch_primary_topic.return_value = []
+            news.return_value.fetch_topic.return_value = related
+            result = self.manager.investigate_next_signal()
+        self.assertEqual(result["status"], "deferred")
+        self.assertEqual(result["existing_opportunity_id"], existing["id"])
+        unchanged = self.manager.venture.get_opportunity(existing["id"])
+        self.assertEqual(unchanged["stage"], "approved_to_build")
+        self.assertEqual(unchanged["evidence"], [])
+
     def test_signal_investigation_does_not_create_opportunity_without_three_domains(self):
         self.manager.venture.record_market_signals([{
             "topic": "Possible local service gap",
