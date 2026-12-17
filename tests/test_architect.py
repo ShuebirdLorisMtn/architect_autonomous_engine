@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 
 from architect.autonomy import TrustLevel, permitted
+from architect.actions import ActionGateway, ApprovalRequired
 from architect.integrations import IntegrationRegistry
 from architect.orchestrator import AgencyManager
 from architect.store import Store
@@ -68,6 +69,26 @@ class ArchitectPlatformTests(unittest.TestCase):
         content=Path(preview["path"]).read_text()
         self.assertNotIn("<script>",content)
         self.assertIn("&lt;script&gt;",content)
+
+
+    def test_external_action_gateway_requires_matching_approval_and_adapter(self):
+        p=self.store.create_project("Demo","idea")
+        gateway=ActionGateway(self.store)
+        class Adapter:
+            def execute(self,payload): return {"accepted":payload["value"]}
+        gateway.register("publish",Adapter())
+        aid=self.store.request_approval(p["id"],"publish","owner reviewed")
+        with self.assertRaises(ApprovalRequired):
+            gateway.execute(p["id"],"publish",aid,{"value":"draft"})
+        self.store.decide_approval(aid,"approved")
+        self.assertEqual(gateway.execute(p["id"],"publish",aid,{"value":"draft"}),{"accepted":"draft"})
+
+    def test_unconfigured_provider_refuses_external_action(self):
+        from architect.providers import SupplierProvider, ProviderNotConfigured
+        provider=SupplierProvider()
+        self.assertEqual(provider.health()["status"],"not_configured")
+        with self.assertRaises(ProviderNotConfigured):
+            provider.execute({"quote":"request"})
 
     def test_integrations_are_honest_about_missing_credentials(self):
         rows=IntegrationRegistry().statuses()
