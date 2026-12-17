@@ -326,6 +326,8 @@ class AgencyManager:
                 criterion = item.get("criterion")
                 if criterion not in expected or criterion in reviewed:
                     raise ValueError("Review criteria do not match the assigned acceptance criteria")
+                if not str(item.get("reason", "")).strip():
+                    raise ValueError("Every acceptance criterion needs a specific review reason")
                 reviewed[criterion] = item
             if set(reviewed) != set(expected):
                 raise ValueError("Review did not cover every acceptance criterion")
