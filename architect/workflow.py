@@ -38,6 +38,16 @@ class WorkPackageRepository:
                 );
                 CREATE INDEX IF NOT EXISTS idx_work_packages_project
                     ON work_packages(project_id, status);
+                CREATE TABLE IF NOT EXISTS work_package_events (
+                    id TEXT PRIMARY KEY,
+                    work_package_id TEXT NOT NULL,
+                    event_type TEXT NOT NULL,
+                    actor TEXT NOT NULL,
+                    details TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_work_package_events
+                    ON work_package_events(work_package_id, created_at);
             """)
 
     def _db(self):
@@ -45,6 +55,20 @@ class WorkPackageRepository:
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys=ON")
         return _Connection(db)
+
+    @staticmethod
+    def _event(db, package_id, event_type, actor, details=""):
+        db.execute(
+            "INSERT INTO work_package_events VALUES(?,?,?,?,?,?)",
+            (str(uuid.uuid4()), package_id, event_type, actor, str(details), _now()),
+        )
+
+    def events(self, package_id):
+        with self._db() as db:
+            return [dict(row) for row in db.execute(
+                "SELECT * FROM work_package_events WHERE work_package_id=? ORDER BY created_at",
+                (package_id,),
+            )]
 
     @staticmethod
     def _roles():
@@ -101,6 +125,7 @@ class WorkPackageRepository:
                  json.dumps(collaborators), reviewer_agent, "queued", "", "",
                  stamp, stamp),
             )
+            self._event(db, package_id, "created", "chief_architect", "Accountable lead: " + lead_agent)
         return self.get(package_id)
 
     def get(self, package_id):
@@ -148,6 +173,7 @@ class WorkPackageRepository:
                 "UPDATE work_packages SET status='in_progress',updated_at=? WHERE id=?",
                 (_now(), package_id),
             )
+            self._event(db, package_id, "started", row["lead_agent"])
         return self.get(package_id)
 
     def submit_for_review(self, package_id, evidence):
@@ -164,6 +190,7 @@ class WorkPackageRepository:
                 "UPDATE work_packages SET status='in_review',evidence=?,updated_at=? WHERE id=?",
                 (evidence, _now(), package_id),
             )
+            self._event(db, package_id, "submitted_for_review", "lead_agent", evidence)
         return self.get(package_id)
 
     def revise(self, package_id, lead_agent, evidence):
@@ -182,6 +209,7 @@ class WorkPackageRepository:
                 "UPDATE work_packages SET status='in_review',evidence=?,review_notes='',updated_at=? WHERE id=?",
                 (evidence, _now(), package_id),
             )
+            self._event(db, package_id, "revision_submitted", lead_agent, evidence)
         return self.get(package_id)
 
     def review(self, package_id, reviewer_agent, accepted, notes):
@@ -203,6 +231,7 @@ class WorkPackageRepository:
                 "UPDATE work_packages SET status=?,review_notes=?,updated_at=? WHERE id=?",
                 (status, notes, _now(), package_id),
             )
+            self._event(db, package_id, "reviewed", reviewer_agent, status + ": " + notes)
         return self.get(package_id)
 
 
