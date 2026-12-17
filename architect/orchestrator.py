@@ -569,7 +569,6 @@ class AgencyManager:
                     "reachable_independent_domains": len(reachable_by_domain),
                     "required_independent_domains": 3,
                     "provider_failures": news_adapter.failures + procurement_adapter.failures,
-                    "source_records": self.venture.signal_investigation_sources(signal_id),
                     "reason": "Insufficient distinct reachable publisher domains; no opportunity was created.",
                 }
                 self.venture.complete_signal_investigation(
