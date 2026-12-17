@@ -237,6 +237,33 @@ class VentureRepository:
             ids = [r["id"] for r in c.execute("SELECT id FROM opportunities ORDER BY created_at DESC")]
         return [self.get_opportunity(oid) for oid in ids]
 
+    def approve_assessment(self, assessment_id, owner_reviewed=False):
+        """Advance only after multi-source evidence and an explicit review action."""
+        if owner_reviewed is not True:
+            raise ValueError("Assessment approval requires an explicit owner review")
+        with self.db() as c:
+            row = c.execute(
+                "SELECT opportunity_id,assessment_json FROM venture_assessments WHERE id=?",
+                (assessment_id,)).fetchone()
+            if not row:
+                raise ValueError("Assessment not found")
+            evidence = c.execute(
+                "SELECT source_url,evidence_type FROM opportunity_evidence WHERE opportunity_id=?",
+                (row["opportunity_id"],)).fetchall()
+            unique_sources = {item["source_url"] for item in evidence}
+            observations = sum(1 for item in evidence if item["evidence_type"] == "observation")
+            if len(unique_sources) < 3 or observations < 2:
+                raise ValueError("Assessment requires at least three distinct sources and two direct observations")
+            payload = json.loads(row["assessment_json"])
+            payload["decision"] = "approved_to_build"
+            payload["status"] = "owner_reviewed"
+            payload["reviewed_at"] = _now()
+            c.execute("UPDATE venture_assessments SET assessment_json=? WHERE id=?",
+                      (json.dumps(payload, sort_keys=True), assessment_id))
+            c.execute("UPDATE opportunities SET stage='approved_to_build',updated_at=? WHERE id=?",
+                      (_now(), row["opportunity_id"]))
+        return {"id": assessment_id, **payload}
+
     def create_business_from_opportunity(self, opportunity_id, name, scale_facts,
                                          owner_approved=False, assessment_approved=False):
         if not owner_approved or not assessment_approved:
@@ -246,6 +273,12 @@ class VentureRepository:
             raise ValueError("Opportunity not found")
         if not opportunity["evidence"]:
             raise ValueError("Business creation requires sourced opportunity evidence")
+        with self.db() as c:
+            latest = c.execute(
+                "SELECT assessment_json FROM venture_assessments WHERE opportunity_id=? ORDER BY created_at DESC LIMIT 1",
+                (opportunity_id,)).fetchone()
+        if not latest or json.loads(latest["assessment_json"]).get("decision") != "approved_to_build":
+            raise ValueError("Business creation requires a recorded, owner-reviewed assessment approval")
         scale = classify_business_scale(scale_facts)
         bid, stamp = str(uuid.uuid4()), _now()
         with self.db() as c:
