@@ -30,6 +30,7 @@ class DashboardJavaScriptTests(unittest.TestCase):
         self.assertIn("Evidence confidence: ", html)
         self.assertIn("Source-domain candidates", html)
         self.assertIn("Federal contract-award records found", html)
+        self.assertIn("Census CBP state rows matched", html)
         self.assertIn("award_records", html)
         self.assertIn("census_state_rows", html)
         self.assertIn("scope_limitations", html)
