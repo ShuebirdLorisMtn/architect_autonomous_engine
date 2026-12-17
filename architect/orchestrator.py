@@ -155,9 +155,8 @@ class AgencyManager:
         agent = by_role.get(package["lead_agent"])
         if not agent:
             raise ValueError("Assigned specialist is not available")
-        started = self.work_packages.start(package_id)
         dependency_outputs = []
-        for dependency_id in started["dependencies"]:
+        for dependency_id in package["dependencies"]:
             dependency = self.work_packages.get(dependency_id)
             if not dependency or dependency["status"] != "accepted":
                 raise ValueError("Every dependency must be accepted before handoff")
@@ -178,14 +177,14 @@ class AgencyManager:
         context = json.dumps({
             "opportunity": {
                 "title": opportunity["title"],
-                "description": opportunity["problem"],
+                "problem": opportunity["problem"],
                 "target_customer": opportunity["customer"],
                 "geography": opportunity["geography"],
             },
             "source_evidence": source_evidence,
             "accepted_dependency_handoffs": dependency_outputs,
-            "deliverable": started["deliverable"],
-            "acceptance_criteria": started["acceptance_criteria"],
+            "deliverable": package["deliverable"],
+            "acceptance_criteria": package["acceptance_criteria"],
             "instruction": (
                 "Use only the supplied evidence and accepted dependency handoffs. "
                 "Do not imply that a URL was opened or independently verified unless it was. "
@@ -193,9 +192,10 @@ class AgencyManager:
                 "customers, supplier data, market size, prices, or financial results."
             ),
         }, indent=2, sort_keys=True)
+        started = self.work_packages.start(package_id)
         try:
             result = agent.run(
-                opportunity["title"] + ": " + opportunity["description"],
+                opportunity["title"] + ": " + opportunity["problem"],
                 context,
             )
             path = self.work_package_artifact_path(package_id)
