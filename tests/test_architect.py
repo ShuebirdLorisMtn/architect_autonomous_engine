@@ -62,15 +62,34 @@ class ArchitectPlatformTests(unittest.TestCase):
             "Regional equipment operators",
             "Southeastern United States",
         )
+        evidence_ids = []
         for index in range(3):
-            self.manager.venture.add_evidence(
+            evidence_ids.append(self.manager.venture.add_evidence(
                 opportunity["id"], "Independent source " + str(index),
                 "https://source.example/" + str(index),
                 "2026-12-16T00:00:00Z",
                 "Documented maintenance delay observation " + str(index),
                 "observation", 0.8,
-            )
+            ))
         assessment = self.manager.venture.assess(opportunity["id"], {"evidence_review": "complete"})
+        with self.assertRaises(ValueError):
+            self.manager.request_assessment_approval(
+                opportunity["id"], assessment["id"]
+            )
+        class StubVerifier:
+            def verify_url(self, url):
+                return {
+                    "requested_url": url, "final_url": url,
+                    "domain": "source.example", "fetched_at": "2026-12-17T00:00:00Z",
+                    "http_status": 200, "content_type": "text/html",
+                    "content_sha256": "source-hash", "status": "reachable_metadata_only",
+                    "page_title": "Public source report", "page_description": "Source summary",
+                    "canonical_url": url, "excerpt": "Short source excerpt.", "error": None,
+                }
+        for evidence_id in evidence_ids:
+            self.manager.venture.verify_evidence_source(
+                opportunity["id"], evidence_id, StubVerifier()
+            )
         approval_id = self.manager.request_assessment_approval(
             opportunity["id"], assessment["id"]
         )
