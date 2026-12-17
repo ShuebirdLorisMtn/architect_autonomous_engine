@@ -263,6 +263,103 @@ class AgencyManager:
             self.work_packages.fail(package_id, package["lead_agent"], str(exc))
             raise
 
+    def execute_work_package_review(self, package_id):
+        """Run the assigned reviewer on a submitted artifact using a local model only."""
+        package = self.work_packages.get(package_id)
+        if not package:
+            raise ValueError("Work package not found")
+        if package["status"] != "in_review":
+            raise ValueError("Only submitted work packages can be reviewed")
+        reviewer_key = package.get("reviewer_agent")
+        if not reviewer_key or reviewer_key == package["lead_agent"]:
+            raise ValueError("A distinct assigned reviewer is required")
+        if not self.can_autorun_local_research:
+            return {
+                "status": "paused",
+                "reason": "Assigned-agent review requires a connected loopback model; remote model spend is not automatic",
+            }
+        reviewer = next((agent for agent in self.agents if agent.key == reviewer_key), None)
+        if not reviewer:
+            raise ValueError("Assigned reviewer is not available")
+        artifact_path = self.work_package_artifact_path(package_id)
+        if not artifact_path.is_file():
+            raise ValueError("Submitted work product is missing")
+        artifact = artifact_path.read_text(encoding="utf-8")
+        review_contract = {
+            "decision": "accept or revise",
+            "criteria": [
+                {"criterion": criterion, "passed": True, "reason": "specific reason"}
+                for criterion in package["acceptance_criteria"]
+            ],
+            "blockers": [],
+            "summary": "concise review summary",
+        }
+        prompt = (
+            "Independently review this submitted work product for the assigned reviewer role. "
+            "Assess every acceptance criterion exactly once. A criterion passes only when the "
+            "artifact itself demonstrates it. If evidence is missing, ambiguous, or merely "
+            "promised as future work, mark it false. Do not invent evidence or use external "
+            "network access. You cannot authenticate source URLs or establish real-world truth; "
+            "never claim that external sources were verified. Return only valid JSON matching "
+            "this schema (values shown are examples):\n"
+            + json.dumps(review_contract, indent=2)
+            + "\n\nReviewer role: " + reviewer.title
+            + "\nDeliverable: " + package["deliverable"]
+            + "\nAcceptance criteria: " + json.dumps(package["acceptance_criteria"])
+            + "\nSubmitted artifact:\n" + artifact[:30000]
+        )
+        raw = self.model.complete(
+            "You are the assigned independent quality reviewer. Be conservative, evidence-led, and willing to reject incomplete work.",
+            prompt,
+            timeout=90,
+        )
+        try:
+            result = json.loads(raw or "")
+            criteria = result["criteria"]
+            expected = package["acceptance_criteria"]
+            if not isinstance(criteria, list) or len(criteria) != len(expected):
+                raise ValueError("Review omitted or duplicated acceptance criteria")
+            reviewed = {}
+            for item in criteria:
+                if not isinstance(item, dict) or not isinstance(item.get("passed"), bool):
+                    raise ValueError("Review criteria must contain explicit boolean results")
+                criterion = item.get("criterion")
+                if criterion not in expected or criterion in reviewed:
+                    raise ValueError("Review criteria do not match the assigned acceptance criteria")
+                reviewed[criterion] = item
+            if set(reviewed) != set(expected):
+                raise ValueError("Review did not cover every acceptance criterion")
+            blockers = result.get("blockers", [])
+            if not isinstance(blockers, list):
+                raise ValueError("Review blockers must be a list")
+            accepted = (
+                result.get("decision") == "accept"
+                and all(item["passed"] for item in reviewed.values())
+                and not blockers
+            )
+            summary = str(result.get("summary", "")).strip()
+            criterion_notes = [
+                criterion + ": " + str(reviewed[criterion].get("reason", "")).strip()
+                for criterion in expected
+            ]
+            notes = (summary + "\n" if summary else "") + "\n".join(criterion_notes)
+            if blockers:
+                notes += "\nBlockers: " + "; ".join(str(item) for item in blockers)
+        except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+            accepted = False
+            notes = "Machine-verifiable review failed; manual correction or review required. " + str(exc)
+        reviewed_package = self.work_packages.review(
+            package_id, reviewer_key, accepted, notes
+        )
+        return {
+            "status": reviewed_package["status"],
+            "reviewer": reviewer_key,
+            "review_notes": notes,
+            "source_verification": "not_performed",
+            "warning": "Reviewer assessed artifact criteria only; external source authenticity and real-world claims remain unverified.",
+            "work_package": reviewed_package,
+        }
+
     def create_project(self,name,idea):
         if not name.strip() or not idea.strip():
             raise ValueError("Workspace name and business idea are required")
