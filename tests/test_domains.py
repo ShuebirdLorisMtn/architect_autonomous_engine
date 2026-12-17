@@ -7,7 +7,7 @@ class RegistrableDomainTests(unittest.TestCase):
     def test_collapses_common_subdomains_to_independent_publisher_domain(self):
         self.assertEqual(registrable_domain("https://www2.census.gov/data"), "census.gov")
         self.assertEqual(registrable_domain("https://api.usaspending.gov/api/v2"), "usaspending.gov")
-        self.assertEqual(registrable_domain("https://news.publisher.example/story"), "example")
+        self.assertEqual(registrable_domain("https://news.publisher.example/story"), "publisher.example")
 
     def test_handles_common_multilabel_public_suffixes(self):
         self.assertEqual(registrable_domain("https://news.publisher.co.uk/story"), "publisher.co.uk")
@@ -19,7 +19,7 @@ class RegistrableDomainTests(unittest.TestCase):
 
     def test_invalid_or_empty_hosts_do_not_create_fake_domains(self):
         self.assertEqual(registrable_domain(""), "")
-        self.assertEqual(registrable_domain("not a URL"), "not a url")
+        self.assertEqual(registrable_domain("not a URL"), "")
 
 
 if __name__ == "__main__":
