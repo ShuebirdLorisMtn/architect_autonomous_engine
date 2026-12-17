@@ -56,6 +56,32 @@ def make_handler(manager):
             if path=="/api/work-packages":
                 project_id=parse_qs(urlparse(self.path).query).get("project_id",[None])[0]
                 return self.send_json(manager.work_packages.list(project_id))
+            if path.startswith("/api/work-packages/") and path.endswith("/events"):
+                wid=path.split("/")[-2]
+                if not manager.work_packages.get(wid):
+                    return self.send_json({"error":"Work package not found"},404)
+                return self.send_json(manager.work_packages.events(wid))
+            if path.startswith("/work-package-artifact/"):
+                wid=path.rsplit("/",1)[-1]
+                package=manager.work_packages.get(wid)
+                if not package:
+                    return self.send_json({"error":"Work package not found"},404)
+                target=manager.work_package_artifact_path(wid).resolve()
+                root=(manager.workspace/"work-packages").resolve()
+                try:
+                    target.relative_to(root)
+                except ValueError:
+                    return self.send_json({"error":"Invalid artifact path"},403)
+                if not target.is_file():
+                    return self.send_json({"error":"Artifact not found"},404)
+                data=target.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type","text/markdown; charset=utf-8")
+                self.send_header("Content-Length",str(len(data)))
+                self.send_header("X-Content-Type-Options","nosniff")
+                self.end_headers()
+                self.wfile.write(data)
+                return
             if path=="/api/agent-performance":
                 return self.send_json({"profiles": manager.performance.profiles(), "evaluations": manager.performance.evaluations(), "recognitions": manager.performance.recognitions()})
             if path=="/api/signals": return self.send_json(manager.venture.market_signals())
@@ -148,6 +174,12 @@ def make_handler(manager):
                         data.get("acceptance_criteria"), data.get("lead_agent"),
                         data.get("dependencies"), data.get("collaborators"), data.get("reviewer_agent"))
                     return self.send_json(item,201)
+                if self.path.startswith("/api/work-packages/") and self.path.endswith("/execute"):
+                    wid=self.path.split("/")[-2]
+                    return self.send_json(manager.execute_work_package(wid),201)
+                if self.path.startswith("/api/work-packages/") and self.path.endswith("/retry"):
+                    wid=self.path.split("/")[-2]
+                    return self.send_json(manager.work_packages.retry(wid),202)
                 if self.path.startswith("/api/work-packages/") and self.path.endswith("/start"):
                     wid=self.path.split("/")[-2]
                     return self.send_json(manager.work_packages.start(wid))
