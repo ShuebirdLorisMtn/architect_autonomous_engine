@@ -1,0 +1,210 @@
+"""Operating continuity and evidence-based profit allocation for created businesses."""
+import json
+import sqlite3
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+
+def _now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def calculate_profit_allocation(*, net_profit, taxes_due, debt_obligations,
+                                working_capital_need, maintenance_and_capex,
+                                reserve_contribution, reinvestment_rate):
+    """Calculate an allocation only from supplied, reconciled financial inputs."""
+    values = {
+        "net_profit": net_profit,
+        "taxes_due": taxes_due,
+        "debt_obligations": debt_obligations,
+        "working_capital_need": working_capital_need,
+        "maintenance_and_capex": maintenance_and_capex,
+        "reserve_contribution": reserve_contribution,
+    }
+    normalized = {}
+    for key, value in values.items():
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+            raise ValueError(f"{key} must be a non-negative numeric amount")
+        normalized[key] = float(value)
+    if isinstance(reinvestment_rate, bool) or not isinstance(reinvestment_rate, (int, float)):
+        raise ValueError("Reinvestment rate must be numeric")
+    if not 0 <= reinvestment_rate <= 1:
+        raise ValueError("Reinvestment rate must be between 0 and 1")
+
+    prior_claims = sum(normalized[key] for key in (
+        "taxes_due", "debt_obligations", "working_capital_need",
+        "maintenance_and_capex", "reserve_contribution",
+    ))
+    available = max(0.0, normalized["net_profit"] - prior_claims)
+    reinvestment = round(available * float(reinvestment_rate), 2)
+    creator_distribution = round(available - reinvestment, 2)
+    return {
+        "net_profit": normalized["net_profit"],
+        "prior_claims_and_reserves": round(prior_claims, 2),
+        "available_for_allocation": round(available, 2),
+        "reinvestment_rate": float(reinvestment_rate),
+        "business_reinvestment": reinvestment,
+        "creator_distribution": creator_distribution,
+        "currency": "unspecified",
+        "status": "calculated_from_supplied_inputs_not_audited",
+        "warning": "This calculation is not accounting, tax, legal, or solvency approval. Confirm reconciled cash and legal distribution limits before payment.",
+    }
+
+
+class BusinessContinuityRepository:
+    """Tracks operations separately from the business's sale-process status."""
+
+    SALE_STATES = {"not_listed", "listed", "buyer_review", "due_diligence", "offer_received", "sold"}
+    OPERATION_STATES = {"operating", "wind_down_approved", "transferred"}
+
+    def __init__(self, database_path):
+        self.path = Path(database_path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self._db() as db:
+            db.executescript("""
+                CREATE TABLE IF NOT EXISTS business_continuity (
+                    business_id TEXT PRIMARY KEY,
+                    operating_status TEXT NOT NULL,
+                    sale_status TEXT NOT NULL,
+                    reinvestment_rate REAL NOT NULL,
+                    owner_approval_ref TEXT,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS business_financial_allocations (
+                    id TEXT PRIMARY KEY,
+                    business_id TEXT NOT NULL,
+                    period TEXT NOT NULL,
+                    inputs_json TEXT NOT NULL,
+                    allocation_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    UNIQUE(business_id, period)
+                );
+            """)
+
+    def _db(self):
+        db = sqlite3.connect(self.path, timeout=30)
+        db.row_factory = sqlite3.Row
+        return _Connection(db)
+
+    def register(self, business_id, reinvestment_rate):
+        if not business_id:
+            raise ValueError("Business ID is required")
+        if isinstance(reinvestment_rate, bool) or not isinstance(reinvestment_rate, (int, float)):
+            raise ValueError("Reinvestment rate must be numeric")
+        if not 0 <= reinvestment_rate <= 1:
+            raise ValueError("Reinvestment rate must be between 0 and 1")
+        with self._db() as db:
+            db.execute(
+                "INSERT INTO business_continuity VALUES(?,?,?,?,?,?)",
+                (business_id, "operating", "not_listed", float(reinvestment_rate), None, _now()),
+            )
+        return self.get(business_id)
+
+    def get(self, business_id):
+        with self._db() as db:
+            row = db.execute("SELECT * FROM business_continuity WHERE business_id=?", (business_id,)).fetchone()
+        return dict(row) if row else None
+
+    def list(self):
+        with self._db() as db:
+            return [dict(row) for row in db.execute(
+                "SELECT * FROM business_continuity ORDER BY updated_at DESC"
+            )]
+
+    def update_sale_status(self, business_id, sale_status):
+        if sale_status not in self.SALE_STATES - {"sold"}:
+            raise ValueError("Invalid sale-process status; use complete_sale for a completed transfer")
+        with self._db() as db:
+            row = db.execute(
+                "SELECT operating_status FROM business_continuity WHERE business_id=?",
+                (business_id,),
+            ).fetchone()
+            if not row:
+                raise ValueError("Business continuity profile not found")
+            if row["operating_status"] != "operating":
+                raise ValueError("Only an operating business can be marketed for sale")
+            db.execute(
+                "UPDATE business_continuity SET sale_status=?,updated_at=? WHERE business_id=?",
+                (sale_status, _now(), business_id),
+            )
+        return self.get(business_id)
+
+    def update_reinvestment_rate(self, business_id, rate):
+        if isinstance(rate, bool) or not isinstance(rate, (int, float)) or not 0 <= rate <= 1:
+            raise ValueError("Reinvestment rate must be between 0 and 1")
+        with self._db() as db:
+            cur = db.execute(
+                "UPDATE business_continuity SET reinvestment_rate=?,updated_at=? WHERE business_id=?",
+                (float(rate), _now(), business_id),
+            )
+            if cur.rowcount != 1:
+                raise ValueError("Business continuity profile not found")
+        return self.get(business_id)
+
+    def complete_sale(self, business_id, owner_approval_ref, transfer_evidence):
+        if not owner_approval_ref or not transfer_evidence:
+            raise ValueError("Completed sale requires owner approval and transfer evidence")
+        with self._db() as db:
+            row = db.execute(
+                "SELECT operating_status FROM business_continuity WHERE business_id=?",
+                (business_id,),
+            ).fetchone()
+            if not row:
+                raise ValueError("Business continuity profile not found")
+            if row["operating_status"] != "operating":
+                raise ValueError("Business is not in an operating state")
+            db.execute(
+                "UPDATE business_continuity SET operating_status='transferred',sale_status='sold',"
+                "owner_approval_ref=?,updated_at=? WHERE business_id=?",
+                (owner_approval_ref + "|" + transfer_evidence, _now(), business_id),
+            )
+        return self.get(business_id)
+
+    def approve_wind_down(self, business_id, owner_approval_ref, continuity_plan):
+        if not owner_approval_ref or not continuity_plan:
+            raise ValueError("Wind-down requires explicit owner approval and a continuity plan")
+        with self._db() as db:
+            cur = db.execute(
+                "UPDATE business_continuity SET operating_status='wind_down_approved',"
+                "owner_approval_ref=?,updated_at=? WHERE business_id=? AND operating_status='operating'",
+                (owner_approval_ref + "|" + continuity_plan, _now(), business_id),
+            )
+            if cur.rowcount != 1:
+                raise ValueError("Operating business not found or already transitioned")
+        return self.get(business_id)
+
+    def record_period_allocation(self, business_id, period, **financial_inputs):
+        if not period:
+            raise ValueError("Financial period is required")
+        profile = self.get(business_id)
+        if not profile:
+            raise ValueError("Business continuity profile not found")
+        if profile["operating_status"] != "operating":
+            raise ValueError("Financial allocations require an operating business")
+        allocation = calculate_profit_allocation(
+            **financial_inputs, reinvestment_rate=profile["reinvestment_rate"]
+        )
+        record_id = str(uuid.uuid4())
+        with self._db() as db:
+            db.execute(
+                "INSERT INTO business_financial_allocations VALUES(?,?,?,?,?,?)",
+                (record_id, business_id, period, json.dumps(financial_inputs, sort_keys=True),
+                 json.dumps(allocation, sort_keys=True), _now()),
+            )
+        return {"id": record_id, "business_id": business_id, "period": period, **allocation}
+
+
+class _Connection:
+    def __init__(self, connection):
+        self.connection = connection
+
+    def __enter__(self):
+        return self.connection
+
+    def __exit__(self, kind, value, traceback):
+        if kind:
+            self.connection.rollback()
+        else:
+            self.connection.commit()
+        self.connection.close()
