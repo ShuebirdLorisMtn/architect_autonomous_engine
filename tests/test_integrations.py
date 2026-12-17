@@ -1,12 +1,13 @@
 import io
 import json
+import zipfile
 import tempfile
 import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from architect.integrations import GoogleNewsRSS, IntegrationRegistry, TrendsRSS, USASpendingAPI
+from architect.integrations import CensusCBPStateData, GoogleNewsRSS, IntegrationRegistry, TrendsRSS, USASpendingAPI
 from architect.orchestrator import AgencyManager
 from architect.venture import VentureRepository
 
@@ -68,6 +69,35 @@ class ResearchAdapterTests(unittest.TestCase):
         self.assertEqual(request_payload["filters"]["keywords"], ["industrial equipment maintenance"])
         self.assertIn("Award Amount", request_payload["fields"])
         self.assertEqual(request_payload["spending_level"], "awards")
+
+    def test_census_cbp_state_data_filters_naics_and_all_legal_forms(self):
+        content = (
+            "01,811310,-,G,100,H,5000,J,20000,12\\n"
+            "12,811310,-,G,200,G,10000,H,40000,20\\n"
+            "12,811310,C,G,10,G,500,G,1000,1\\n"
+            "01,541330,-,G,20,G,1000,G,5000,5\\n"
+        )
+        archive_bytes = io.BytesIO()
+        with zipfile.ZipFile(archive_bytes, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("cbp23st.txt", content)
+        adapter = CensusCBPStateData(downloader=lambda url: archive_bytes.getvalue())
+        rows = adapter.search_by_naics(["811310"])
+        self.assertEqual([row["state"] for row in rows], ["Florida", "Alabama"])
+        self.assertEqual(rows[0]["establishments"], 20)
+        self.assertEqual(rows[0]["employees"], 200)
+        self.assertEqual(rows[0]["annual_payroll_thousands"], 40000)
+        self.assertEqual(rows[1]["noise_flags"]["annual_payroll"], "J")
+        self.assertEqual(adapter.last_response["dataset_year"], 2023)
+        self.assertEqual(adapter.last_response["naics_vintage"], "2017")
+        self.assertIn("nonemployer businesses are excluded", adapter.last_response["scope_limitations"][0])
+
+    def test_census_cbp_state_data_never_fabricates_on_download_failure(self):
+        adapter = CensusCBPStateData(
+            downloader=lambda url: (_ for _ in ()).throw(OSError("Census download unavailable"))
+        )
+        self.assertEqual(adapter.search_by_naics(["811310"]), [])
+        self.assertIsNone(adapter.last_response)
+        self.assertIn("Census download unavailable", adapter.failures[0]["error"])
 
     def test_registry_reports_procurement_and_public_source_capabilities(self):
         statuses = IntegrationRegistry().statuses()
