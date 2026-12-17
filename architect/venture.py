@@ -334,7 +334,7 @@ class VentureRepository:
         record_id = str(uuid.uuid4())
         fetched_at = fetch_result.get("fetched_at") or _now()
         with self.db() as c:
-            c.execute(
+            inserted = c.execute(
                 "INSERT OR IGNORE INTO signal_investigation_sources "
                 "VALUES(?,?,?,?,?,?,?,?,?)",
                 (
@@ -346,8 +346,8 @@ class VentureRepository:
                     str(fetch_result.get("status") or "unknown"),
                     json.dumps(fetch_result, sort_keys=True),
                 ),
-            )
-        return record_id
+            ).rowcount
+        return record_id if inserted else None
 
     def signal_investigation_sources(self, signal_id):
         with self.db() as c:
@@ -379,10 +379,20 @@ class VentureRepository:
             )
             if cur.rowcount != 1:
                 raise ValueError("Signal investigation is not currently in progress")
-        return next(
-            item for item in self.signal_investigation_queue()
-            if item["signal_id"] == signal_id
-        )
+        with self.db() as c:
+            row = c.execute(
+                "SELECT q.*,s.topic,s.source_url,s.retrieved_at,s.geography,s.raw_json "
+                "FROM signal_investigations q JOIN market_signals s ON s.id=q.signal_id "
+                "WHERE q.signal_id=?",
+                (signal_id,),
+            ).fetchone()
+        if not row:
+            raise ValueError("Signal investigation record disappeared")
+        return {
+            **dict(row),
+            "signal": json.loads(row["raw_json"]),
+            "result": json.loads(row["result_json"]),
+        }
 
     def create_opportunity(self, title, problem, customer, geography):
         values = (_text(title, "title"), _text(problem, "problem"),
