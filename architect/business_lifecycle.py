@@ -112,7 +112,7 @@ class BusinessContinuityRepository:
         with self._db() as db:
             db.execute(
                 "INSERT INTO business_continuity VALUES(?,?,?,?,?,?)",
-                (business_id, "operating", "not_listed", float(reinvestment_rate), None, _now()),
+                (business_id, "pre_operational", "not_listed", float(reinvestment_rate), None, _now()),
             )
         return self.get(business_id)
 
@@ -157,13 +157,36 @@ class BusinessContinuityRepository:
                 raise ValueError("Business continuity profile not found")
         return self.get(business_id)
 
+    def request_activation_approval(self, business_id, details):
+        return self._request_transition_approval(
+            business_id, "activate_business", details, required_status="pre_operational"
+        )
+
+    def activate(self, business_id, owner_approval_ref, launch_evidence):
+        if not owner_approval_ref or not launch_evidence:
+            raise ValueError("Activation requires owner approval and launch evidence")
+        with self._db() as db:
+            self._require_approved_transition(db, business_id, owner_approval_ref, "activate_business")
+            cur = db.execute(
+                "UPDATE business_continuity SET operating_status='operating',updated_at=? "
+                "WHERE business_id=? AND operating_status='pre_operational'",
+                (_now(), business_id),
+            )
+            if cur.rowcount != 1:
+                raise ValueError("Pre-operational business not found or already transitioned")
+            db.execute(
+                "UPDATE business_continuity SET owner_approval_ref=? WHERE business_id=?",
+                (owner_approval_ref + "|" + launch_evidence, business_id),
+            )
+        return self.get(business_id)
+
     def request_sale_approval(self, business_id, details):
         return self._request_transition_approval(business_id, "complete_business_sale", details)
 
     def request_wind_down_approval(self, business_id, details):
         return self._request_transition_approval(business_id, "business_wind_down", details)
 
-    def _request_transition_approval(self, business_id, action, details):
+    def _request_transition_approval(self, business_id, action, details, required_status="operating"):
         details = str(details or "").strip()
         if not details:
             raise ValueError("Approval details are required")
@@ -172,8 +195,8 @@ class BusinessContinuityRepository:
                 "SELECT operating_status FROM business_continuity WHERE business_id=?",
                 (business_id,),
             ).fetchone()
-            if not row or row["operating_status"] != "operating":
-                raise ValueError("An operating business is required")
+            if not row or row["operating_status"] != required_status:
+                raise ValueError("Business is not in the state required for this transition")
             approval_id = str(uuid.uuid4())
             db.execute(
                 "INSERT INTO approvals VALUES(?,?,?,?,?,?,?)",
