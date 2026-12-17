@@ -400,7 +400,7 @@ class VentureRepository:
         with self.db() as c:
             rows = c.execute(
                 "SELECT * FROM signal_investigation_sources WHERE signal_id=? "
-                "ORDER BY fetched_at,source_url",
+                "ORDER BY rowid",
                 (signal_id,),
             ).fetchall()
         return [
