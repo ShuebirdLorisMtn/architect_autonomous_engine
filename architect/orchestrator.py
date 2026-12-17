@@ -602,7 +602,10 @@ class AgencyManager:
             current = self.venture.get_opportunity(opportunity["id"])
             existing_urls = {item["source_url"] for item in current["evidence"]}
             added_evidence = 0
-            selected_sources = list(reachable_by_domain.values())[:6]
+            selected_sources = list(reachable_by_domain.values())[:5]
+            procurement_source = reachable_by_domain.get("api.usaspending.gov")
+            if procurement_source:
+                selected_sources.append(procurement_source)
             for source, fetched in selected_sources:
                 source_url = source["source"]
                 is_public_data = source.get("signal_type") == "government_procurement_data"
