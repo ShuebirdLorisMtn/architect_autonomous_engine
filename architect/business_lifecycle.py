@@ -95,6 +95,16 @@ class BusinessContinuityRepository:
                     created_at TEXT NOT NULL,
                     decided_at TEXT
                 );
+                CREATE TRIGGER IF NOT EXISTS prevent_financial_allocation_update
+                BEFORE UPDATE ON business_financial_allocations
+                BEGIN
+                    SELECT RAISE(ABORT, 'Financial allocation records are immutable');
+                END;
+                CREATE TRIGGER IF NOT EXISTS prevent_financial_allocation_delete
+                BEFORE DELETE ON business_financial_allocations
+                BEGIN
+                    SELECT RAISE(ABORT, 'Financial allocation records are immutable');
+                END;
                 CREATE TABLE IF NOT EXISTS business_sale_stage_events (
                     id TEXT PRIMARY KEY,
                     business_id TEXT NOT NULL,
@@ -285,6 +295,25 @@ class BusinessContinuityRepository:
             if cur.rowcount != 1:
                 raise ValueError("Operating business not found or already transitioned")
         return self.get(business_id)
+
+    def period_allocations(self, business_id):
+        """Return immutable allocation snapshots for one business, oldest first."""
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT * FROM business_financial_allocations WHERE business_id=? ORDER BY period",
+                (business_id,),
+            ).fetchall()
+        records = []
+        for row in rows:
+            records.append({
+                "id": row["id"],
+                "business_id": row["business_id"],
+                "period": row["period"],
+                "inputs": json.loads(row["inputs_json"]),
+                "allocation": json.loads(row["allocation_json"]),
+                "created_at": row["created_at"],
+            })
+        return records
 
     def record_period_allocation(
         self, business_id, period, *, reconciliation_confirmed=False,
