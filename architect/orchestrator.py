@@ -512,7 +512,7 @@ class AgencyManager:
                 item for item in self.venture.opportunities()
                 if item["title"] == topic and item["geography"] == geography
             ), None)
-            if existing and existing["stage"] in ("rejected", "deferred", "sold"):
+            if existing and existing["stage"] not in ("discovered", "researching"):
                 result = {
                     "signal_topic": topic,
                     "existing_opportunity_id": existing["id"],
