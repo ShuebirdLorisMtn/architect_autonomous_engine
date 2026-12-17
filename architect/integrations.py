@@ -402,7 +402,10 @@ class CensusCBPStateData:
                 if not candidates:
                     raise ValueError("Census CBP ZIP did not contain a text or CSV data file")
                 data_file = next(
-                    (item for item in candidates if "st" in item.filename.lower()),
+                    (
+                        item for item in candidates
+                        if item.filename.lower().replace("\\", "/").split("/")[-1] == "cbp23st.txt"
+                    ),
                     candidates[0],
                 )
                 if data_file.file_size > 100_000_000:
