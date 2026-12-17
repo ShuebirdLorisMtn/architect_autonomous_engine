@@ -60,6 +60,25 @@ For product-based opportunities, identify real manufacturers, wholesalers, print
 
 For non-product businesses, identify and validate the real capabilities, tools, partners, licenses, and operating resources required.
 
+### Business scale and growth-fit decision (required before a business plan)
+
+The Architect must recommend the right-sized business, not maximize size by default. It must consider reachable demand, market geography, customer concentration, competitive structure, delivery repeatability, owner objectives, available capital, staffing capacity, operational complexity, risk, and the economics at multiple sizes.
+
+Use scale classifications as planning archetypes, not rigid revenue or employee bands:
+- Micro / local: small geographic reach, lean capacity, low overhead, limited but defensible demand.
+- Owner-operated specialist: expertise-led, deliberately focused, and potentially lifestyle-oriented.
+- Scalable small business: repeatable delivery and systems that can grow without assuming venture-scale funding.
+- High-growth venture: broad market, repeatable economics, and evidence that rapid expansion is rational.
+- Enterprise-scale venture: complex operations and capital requirements justified by verified demand and defensible economics.
+
+The recommendation must explain its evidence, uncertainty, downside, and missing inputs. A stated desire for aggressive growth is not proof that growth is viable. A large theoretical market is not a reason to build a large company. The plan must model a conservative viable size and expansion scenarios, including the option to remain deliberately small. Growth is a means, not the objective.
+
+### Build-to-sell requirement
+
+The intended lifecycle ends in a sale to a real buyer. Exit readiness must therefore be designed in from the start: reconciled financials, repeatable and durable revenue, documented procedures, reduced founder dependency, transferable intellectual property and digital assets, transferable customer/supplier relationships where permitted, compliance records, and disclosed risks/liabilities.
+
+Track documentation completeness separately from actual sale readiness. A checklist score, valuation estimate, launch, or revenue milestone must never be represented as proof that a business is sale-ready. A business is not proven until its operating performance is supported by real records over an appropriate period, and a sale is not complete until a real transaction is confirmed.
+
 ### 6. Build the business
 
 Only after an opportunity passes explicit evidence, risk, and economics gates should The Architect create a business workspace. Build:
