@@ -88,17 +88,22 @@ class AgencyManager:
                     "fetch_status": latest["status"],
                 })
         sources = {item["source_url"] for item in reachable_evidence}
+        domains = {
+            (urlparse(item["source_url"]).hostname or "").lower()
+            for item in reachable_evidence
+        }
         observations = sum(
             1 for item in reachable_evidence if item["evidence_type"] == "observation"
         )
-        if len(sources) < 3 or observations < 2:
+        if len(sources) < 3 or len(domains) < 3 or observations < 2:
             raise ValueError(
-                "Owner assessment review requires at least three distinct reachable source pages "
+                "Owner assessment review requires at least three distinct reachable source domains "
                 "and two direct observations. Page reachability does not verify claim truth."
             )
         details = json.dumps({
             "assessment_id": assessment_id,
             "source_count": len(sources),
+            "source_domain_count": len(domains),
             "direct_observation_count": observations,
             "reachable_evidence": reachable_evidence,
             "claim_verification": "not_established_by_page_reachability",
