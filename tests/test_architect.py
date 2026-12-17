@@ -259,6 +259,7 @@ class ArchitectPlatformTests(unittest.TestCase):
         result = self.manager.execute_work_package_review(package["id"])
         self.assertEqual(result["status"], "accepted")
         self.assertEqual(result["source_verification"], "not_performed")
+        self.assertIn("External source verification: not performed.", result["review_notes"])
         self.assertIn("external source authenticity", result["warning"])
 
         second = self.manager.work_packages.create(
