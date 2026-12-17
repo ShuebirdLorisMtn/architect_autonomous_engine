@@ -251,6 +251,10 @@ def make_handler(manager):
                         data.get("evidence_type", "observation"),
                         float(data.get("confidence", 0.5)))
                     return self.send_json({"id":eid,"status":"evidence_recorded"},201)
+                if self.path.startswith("/api/opportunities/") and self.path.endswith("/assess-auto"):
+                    oid=self.path.split("/")[-2]
+                    result=manager.run_opportunity_assessment(oid)
+                    return self.send_json(result,201 if result.get("assessment") else 200)
                 if self.path.startswith("/api/opportunities/") and self.path.endswith("/assess"):
                     oid=self.path.split("/")[-2]
                     result=manager.venture.assess(oid,data.get("findings",{}))
