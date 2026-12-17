@@ -14,6 +14,7 @@ from .store import Store
 from .venture import VentureRepository
 from .workflow import WorkPackageRepository, OpportunityWorkPlanner
 from .business_lifecycle import BusinessContinuityRepository
+from .market_participants import MarketParticipantRepository
 from .domains import registrable_domain
 from .integrations import CensusCBPStateData, GoogleNewsRSS, USASpendingAPI
 from .source_verification import SourceVerifier
@@ -50,6 +51,7 @@ class AgencyManager:
         self.work_packages=WorkPackageRepository(self.store.path)
         self.opportunity_planner=OpportunityWorkPlanner(self.venture,self.work_packages)
         self.business_continuity=BusinessContinuityRepository(self.store.path)
+        self.market_participants=MarketParticipantRepository(self.store.path)
         self.model=model or ModelProvider()
         self.workspace=Path(workspace or SETTINGS.workspace)
         self.workspace.mkdir(parents=True,exist_ok=True)
