@@ -193,3 +193,7 @@ Manual opportunity creation through the public API is disabled. A future discove
 - `POST /api/opportunities/{id}/plan`
 
 The planner creates one accountable work package per specialist role, with role-specific deliverables, acceptance criteria, explicit dependencies, and a different independent reviewer. Plans are idempotent. A work package cannot start until its dependencies have been accepted.
+
+- `POST /api/opportunities/{id}/plan` — creates the evidence-gated, idempotent 12-specialist research plan.
+- `POST /api/research/trends` — collects Google Trends and Google News RSS signals; signals are not automatically promoted into opportunities.
+- Manual `POST /api/opportunities` intake is disabled.
