@@ -219,3 +219,12 @@ Buyer discovery, qualification, transaction support, and sale execution are part
 ## Dynamic work allocation and accountable handoffs
 
 Every work package has one accountable specialist lead, a defined deliverable, explicit acceptance criteria, and a persistent status. Dependencies must reference existing work in the same business workspace and must be accepted before downstream work starts. Collaboration and independent review are explicit roles, not duplicate ownership. The assigned reviewer must be different from the lead; submitted work requires an evidence reference and review notes. Rejected work returns for revision. The system records assignments, handoffs, evidence, decisions, and timestamps. Agent advancement or performance recognition never changes permissions or owner approval requirements.
+
+
+## Autonomous market discovery (initial adapter layer)
+
+The dashboard must not ask the owner to supply business ideas or seed fake candidates. The initial public-signal layer collects Google Trends search-interest signals and Google News industry headlines, stores provenance and retrieval metadata, and reports source failures. These signals remain a separate discovery inbox. Search attention and headlines are not demand validation, willingness to pay, a verified market gap, or an investment case. No signal is automatically promoted to an opportunity or business.
+
+Manual opportunity creation is disabled at the API boundary. A future research investigator must verify the signal through primary sources, competitor/substitute analysis, direct customer evidence where possible, reachable market sizing, operating feasibility, and traceable economics before creating an opportunity record. No synthetic records may appear in operational views.
+
+An opportunity with sourced evidence can receive an idempotent 12-specialist research plan. Each role owns one unique deliverable with acceptance criteria, explicit dependencies, and independent review. Downstream work waits for accepted dependencies. This plan is a research and diligence workflow, not a declaration that a business should be built.
