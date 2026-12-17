@@ -49,7 +49,14 @@ class Scheduler:
                             "error": str(exc),
                         })
 
-                if self.manager.can_autorun_local_research:
+                investigation_result = self.manager.investigate_next_signal()
+                if investigation_result.get("status") != "idle":
+                    LOG.info(
+                        "Autonomous signal investigation %s: %s",
+                        investigation_result.get("signal_topic"),
+                        investigation_result.get("status"),
+                    )
+                elif self.manager.can_autorun_local_research:
                     try:
                         task_result = self.manager.execute_next_ready_work_package()
                         if task_result.get("status") not in ("idle", "paused"):
