@@ -15,7 +15,7 @@ class SpecialistAgent:
     def __init__(self, model): self.model = model
     def run(self, idea, context=""):
         prompt = f"Business idea: {idea}\nContext from previous specialists:\n{context}\nCreate a useful, structured work product for your specialist role. Label assumptions and list what must be verified."
-        generated = self.model.complete(self.system, prompt)
+        generated = self.model.complete(self.system + " Your specialist role is " + self.title + ".", prompt)
         if generated:
             return AgentResult(self.title,self.title,generated,"model")
         return AgentResult(self.title,self.title,self.offline(idea,context),"offline_template")
