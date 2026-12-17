@@ -204,14 +204,18 @@ class AgencyManager:
                 "evidence": dependency["evidence"],
                 "review_notes": dependency["review_notes"],
             })
-        source_evidence = [{
-            "source_name": item["source_name"],
-            "source_url": item["source_url"],
-            "observed_at": item["observed_at"],
-            "claim": item["claim"],
-            "evidence_type": item["evidence_type"],
-            "confidence": item["confidence"],
-        } for item in opportunity["evidence"]]
+        source_evidence = []
+        for item in opportunity["evidence"]:
+            fetch_checks = self.venture.source_fetches(opportunity_id, item["id"])
+            source_evidence.append({
+                "source_name": item["source_name"],
+                "source_url": item["source_url"],
+                "observed_at": item["observed_at"],
+                "claim": item["claim"],
+                "evidence_type": item["evidence_type"],
+                "confidence": item["confidence"],
+                "source_fetch_checks": fetch_checks,
+            })
         previous_artifact_path = self.work_package_artifact_path(package_id)
         previous_artifact = (
             previous_artifact_path.read_text(encoding="utf-8")
@@ -234,6 +238,8 @@ class AgencyManager:
             "instruction": (
                 "Use only the supplied evidence and accepted dependency handoffs. "
                 "Do not imply that a URL was opened or independently verified unless it was. "
+                "A source fetch record establishes only page reachability and returned metadata, not "
+                "the truth of the source claim, demand, market size, supplier capability, or economics. "
                 "Mark missing information unknown. Do not fabricate research, citations, quotes, "
                 "customers, supplier data, market size, prices, or financial results."
             ),
@@ -258,10 +264,14 @@ class AgencyManager:
                 + "\n\n## Source evidence supplied to this task\n"
                 + "\n".join(
                     "- " + item["source_name"] + " — " + item["source_url"]
-                    + " (" + item["evidence_type"] + ")"
+                    + " (" + item["evidence_type"] + ", confidence " + str(item["confidence"]) + ")"
+                    + ("\n  Latest page check: " + item["source_fetch_checks"][0]["status"]
+                       + "; title: " + (item["source_fetch_checks"][0].get("page_title") or "not extracted")
+                       + "; fetched: " + item["source_fetch_checks"][0]["fetched_at"]
+                       if item["source_fetch_checks"] else "")
                     for item in source_evidence
                 )
-                + "\n"
+                + "\n\nSource reachability checks do not verify the underlying claims.\n"
             )
             path.write_text(content, encoding="utf-8")
             submitted = self.work_packages.submit_for_review(
