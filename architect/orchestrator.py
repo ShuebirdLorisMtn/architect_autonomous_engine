@@ -76,14 +76,6 @@ class AgencyManager:
         assessment = self.venture.get_assessment(assessment_id)
         if not assessment or assessment.get("opportunity_id") != opportunity_id:
             raise ValueError("Assessment not found for this opportunity")
-        readiness = assessment.get("build_readiness") or {}
-        if readiness.get("ready") is not True:
-            blockers = readiness.get("blocking_reasons") or [
-                "structured build-readiness assessment is incomplete"
-            ]
-            raise ValueError(
-                "Owner assessment approval is blocked: " + "; ".join(blockers[:8])
-            )
         reachable_evidence = []
         for item in opportunity["evidence"]:
             checks = self.venture.source_fetches(opportunity_id, item["id"])
@@ -111,6 +103,14 @@ class AgencyManager:
             raise ValueError(
                 "Owner assessment review requires at least three distinct reachable source domains "
                 "and two direct observations. Source reachability or dataset retrieval does not verify claim truth."
+            )
+        readiness = assessment.get("build_readiness") or {}
+        if readiness.get("ready") is not True:
+            blockers = readiness.get("blocking_reasons") or [
+                "structured build-readiness assessment is incomplete"
+            ]
+            raise ValueError(
+                "Owner assessment approval is blocked: " + "; ".join(blockers[:8])
             )
         details = json.dumps({
             "assessment_id": assessment_id,
