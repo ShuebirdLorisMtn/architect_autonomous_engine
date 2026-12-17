@@ -1,0 +1,270 @@
+"""Evidence-led venture lifecycle primitives: opportunities, right-sizing and exit readiness.
+
+This module deliberately does not discover or invent market facts. It stores sourced
+observations and produces provisional decisions from explicitly supplied evidence.
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+SCALE_TYPES = {
+    "MICRO_LOCAL": "Micro / local",
+    "SPECIALIST": "Owner-operated specialist",
+    "SCALABLE_SMALL": "Scalable small business",
+    "HIGH_GROWTH": "High-growth venture",
+    "ENTERPRISE": "Enterprise-scale venture",
+}
+VALID_STAGES = (
+    "discovered", "researching", "assessed", "shortlisted", "approved_to_build",
+    "building", "establishing", "proving", "sale_ready", "sold", "rejected", "deferred",
+)
+
+
+def _now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _text(value, field):
+    value = str(value or "").strip()
+    if not value:
+        raise ValueError(f"{field} is required")
+    return value
+
+
+def classify_business_scale(facts):
+    """Return a transparent, provisional scale recommendation.
+
+    Facts are not inferred. Missing inputs lower confidence and prevent a definitive
+    classification. This is a decision aid, not a substitute for market evidence.
+    """
+    if not isinstance(facts, dict):
+        raise ValueError("facts must be an object")
+    demand = facts.get("reachable_customers")
+    capacity = facts.get("owner_capacity")
+    capital = facts.get("available_capital")
+    market = facts.get("market_reach", "unknown")
+    complexity = facts.get("operational_complexity", "unknown")
+    repeatable = facts.get("repeatable_delivery")
+    founder_dependency = facts.get("founder_dependency", "unknown")
+    growth_intent = facts.get("growth_intent", "balanced")
+
+    reasons = []
+    missing = [k for k in ("reachable_customers", "owner_capacity", "available_capital",
+                            "market_reach", "operational_complexity", "repeatable_delivery")
+               if k not in facts or facts[k] is None]
+    if demand is not None and (not isinstance(demand, (int, float)) or demand < 0):
+        raise ValueError("reachable_customers must be a non-negative number")
+    if capacity is not None and (not isinstance(capacity, (int, float)) or capacity < 1):
+        raise ValueError("owner_capacity must be a positive number")
+    if capital is not None and (not isinstance(capital, (int, float)) or capital < 0):
+        raise ValueError("available_capital must be a non-negative number")
+    if market not in ("local", "regional", "national", "global", "unknown"):
+        raise ValueError("market_reach is invalid")
+    if complexity not in ("low", "medium", "high", "unknown"):
+        raise ValueError("operational_complexity is invalid")
+    if growth_intent not in ("lifestyle", "balanced", "aggressive"):
+        raise ValueError("growth_intent is invalid")
+
+    # The classification favors demonstrated fit and operating capacity, not ambition alone.
+    if demand is not None and demand <= 500 and market == "local" and complexity in ("low", "medium"):
+        scale = "MICRO_LOCAL"
+        reasons.append("Reachable demand appears local and bounded; a lean operation may serve it.")
+    elif growth_intent == "lifestyle" or (capacity is not None and capacity <= 2 and complexity == "low"):
+        scale = "SPECIALIST"
+        reasons.append("Owner capacity or stated lifestyle objective favors a deliberately focused operation.")
+    elif (market in ("national", "global") and repeatable is True and
+          complexity in ("low", "medium") and growth_intent != "lifestyle"):
+        scale = "SCALABLE_SMALL"
+        reasons.append("Broader reach and repeatable delivery support system-led growth without assuming enterprise scale.")
+    elif (market in ("national", "global") and repeatable is True and
+          complexity == "high" and growth_intent == "aggressive"):
+        scale = "HIGH_GROWTH"
+        reasons.append("Broad reach, repeatability, operational demands and explicit growth intent support a high-growth model.")
+    elif (market == "global" and complexity == "high" and
+          capacity is not None and capacity >= 20 and capital is not None and capital >= 1_000_000):
+        scale = "ENTERPRISE"
+        reasons.append("The supplied operating capacity, capital and global complexity indicate potential enterprise scale.")
+    else:
+        scale = "SPECIALIST" if growth_intent == "lifestyle" else "SCALABLE_SMALL"
+        reasons.append("Evidence does not justify a larger operating model; use a conservative, adaptable starting scale.")
+
+    if missing:
+        reasons.append("Missing inputs: " + ", ".join(missing) + ". Recommendation is provisional.")
+    if founder_dependency == "high":
+        reasons.append("High founder dependency is a transferability risk; document and systematize before scaling or sale.")
+    if capital is not None and capital == 0:
+        reasons.append("No available capital was supplied; do not assume paid growth or external financing.")
+    return {
+        "recommended_scale": scale,
+        "scale_label": SCALE_TYPES[scale],
+        "confidence": "low" if len(missing) >= 3 else ("medium" if missing else "provisional"),
+        "provisional": True,
+        "reasons": reasons,
+        "missing_inputs": missing,
+        "growth_is_not_automatic": True,
+    }
+
+
+EXIT_REQUIREMENTS = {
+    "verified_financials": "Financial statements reconciled to bank/payment records",
+    "repeatable_revenue": "Repeat customers, renewals, or repeatable acquisition evidence",
+    "documented_operations": "Current SOPs and operating responsibilities",
+    "founder_independence": "Business can operate without daily founder intervention",
+    "transferable_assets": "Ownership and transferability of IP, domains, accounts and assets documented",
+    "customer_supplier_transfer": "Contracts and customer/supplier relationships transferable where required",
+    "compliance_clearance": "Material licenses, tax, legal and regulatory obligations reviewed",
+    "risk_register": "Material risks, liabilities and disputes disclosed and addressed",
+}
+
+
+def evaluate_exit_readiness(evidence):
+    """Score documentation completeness; never declares a business sale-ready by score alone."""
+    if not isinstance(evidence, dict):
+        raise ValueError("evidence must be an object")
+    complete = [key for key in EXIT_REQUIREMENTS if evidence.get(key) is True]
+    missing = [key for key in EXIT_REQUIREMENTS if evidence.get(key) is not True]
+    pct = round(100 * len(complete) / len(EXIT_REQUIREMENTS))
+    return {
+        "documentation_completeness_pct": pct,
+        "completed": complete,
+        "gaps": [{"key": key, "requirement": EXIT_REQUIREMENTS[key]} for key in missing],
+        "sale_ready": False,
+        "status": "not_sale_ready",
+        "note": "This checklist measures documented readiness only. A real buyer, due diligence, verified earnings and transferable legal rights are still required.",
+    }
+
+
+class VentureRepository:
+    """SQLite persistence for opportunity-first records; no demo rows are inserted."""
+
+    def __init__(self, path):
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self.db() as conn:
+            conn.executescript("""
+            CREATE TABLE IF NOT EXISTS opportunities(
+              id TEXT PRIMARY KEY, title TEXT NOT NULL, problem TEXT NOT NULL,
+              customer TEXT NOT NULL, geography TEXT NOT NULL, stage TEXT NOT NULL,
+              created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS opportunity_evidence(
+              id TEXT PRIMARY KEY, opportunity_id TEXT NOT NULL, source_name TEXT NOT NULL,
+              source_url TEXT NOT NULL, observed_at TEXT NOT NULL, claim TEXT NOT NULL,
+              evidence_type TEXT NOT NULL, confidence REAL NOT NULL,
+              FOREIGN KEY(opportunity_id) REFERENCES opportunities(id));
+            CREATE TABLE IF NOT EXISTS venture_assessments(
+              id TEXT PRIMARY KEY, opportunity_id TEXT NOT NULL, assessment_json TEXT NOT NULL,
+              created_at TEXT NOT NULL,
+              FOREIGN KEY(opportunity_id) REFERENCES opportunities(id));
+            CREATE TABLE IF NOT EXISTS venture_businesses(
+              id TEXT PRIMARY KEY, opportunity_id TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
+              scale_type TEXT NOT NULL, stage TEXT NOT NULL, created_at TEXT NOT NULL,
+              FOREIGN KEY(opportunity_id) REFERENCES opportunities(id));
+            """)
+    
+    def db(self):
+        conn = sqlite3.connect(self.path, timeout=30)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys=ON")
+        return _Connection(conn)
+
+    def create_opportunity(self, title, problem, customer, geography):
+        values = (_text(title, "title"), _text(problem, "problem"),
+                  _text(customer, "customer"), _text(geography, "geography"))
+        oid, stamp = str(uuid.uuid4()), _now()
+        with self.db() as c:
+            c.execute("INSERT INTO opportunities VALUES(?,?,?,?,?,?,?,?)",
+                      (oid, *values, "discovered", stamp, stamp))
+        return self.get_opportunity(oid)
+
+    def add_evidence(self, opportunity_id, source_name, source_url, observed_at, claim,
+                     evidence_type="observation", confidence=0.5):
+        source_name = _text(source_name, "source_name")
+        source_url = _text(source_url, "source_url")
+        observed_at = _text(observed_at, "observed_at")
+        claim = _text(claim, "claim")
+        if not 0 <= float(confidence) <= 1:
+            raise ValueError("confidence must be between 0 and 1")
+        if evidence_type not in ("observation", "estimate", "hypothesis", "counter_evidence"):
+            raise ValueError("invalid evidence_type")
+        eid = str(uuid.uuid4())
+        with self.db() as c:
+            if not c.execute("SELECT 1 FROM opportunities WHERE id=?", (opportunity_id,)).fetchone():
+                raise ValueError("Opportunity not found")
+            c.execute("INSERT INTO opportunity_evidence VALUES(?,?,?,?,?,?,?,?)",
+                      (eid, opportunity_id, source_name, source_url, observed_at, claim,
+                       evidence_type, float(confidence)))
+        return eid
+
+    def assess(self, opportunity_id, findings):
+        if not isinstance(findings, dict):
+            raise ValueError("findings must be an object")
+        with self.db() as c:
+            row = c.execute("SELECT id FROM opportunities WHERE id=?", (opportunity_id,)).fetchone()
+            if not row:
+                raise ValueError("Opportunity not found")
+            count = c.execute("SELECT COUNT(*) FROM opportunity_evidence WHERE opportunity_id=?",
+                              (opportunity_id,)).fetchone()[0]
+            status = "insufficient_evidence" if count == 0 else "research_required"
+            payload = {"status": status, "evidence_count": count, "findings": findings,
+                       "decision": "defer", "reason": "No automatic approval: evidence and review gates are not yet satisfied."}
+            aid, stamp = str(uuid.uuid4()), _now()
+            c.execute("INSERT INTO venture_assessments VALUES(?,?,?,?)",
+                      (aid, opportunity_id, json.dumps(payload, sort_keys=True), stamp))
+            c.execute("UPDATE opportunities SET stage='researching',updated_at=? WHERE id=?",
+                      (stamp, opportunity_id))
+        return {"id": aid, **payload}
+
+    def get_opportunity(self, opportunity_id):
+        with self.db() as c:
+            row = c.execute("SELECT * FROM opportunities WHERE id=?", (opportunity_id,)).fetchone()
+            if not row:
+                return None
+            result = dict(row)
+            result["evidence"] = [dict(x) for x in c.execute(
+                "SELECT * FROM opportunity_evidence WHERE opportunity_id=? ORDER BY observed_at DESC",
+                (opportunity_id,))]
+            result["assessments"] = [dict(x) for x in c.execute(
+                "SELECT * FROM venture_assessments WHERE opportunity_id=? ORDER BY created_at DESC",
+                (opportunity_id,))]
+            return result
+
+    def opportunities(self):
+        with self.db() as c:
+            ids = [r["id"] for r in c.execute("SELECT id FROM opportunities ORDER BY created_at DESC")]
+        return [self.get_opportunity(oid) for oid in ids]
+
+    def create_business_from_opportunity(self, opportunity_id, name, scale_facts,
+                                         owner_approved=False, assessment_approved=False):
+        if not owner_approved or not assessment_approved:
+            raise ValueError("Business creation requires separate owner and assessment approval")
+        opportunity = self.get_opportunity(opportunity_id)
+        if not opportunity:
+            raise ValueError("Opportunity not found")
+        if not opportunity["evidence"]:
+            raise ValueError("Business creation requires sourced opportunity evidence")
+        scale = classify_business_scale(scale_facts)
+        bid, stamp = str(uuid.uuid4()), _now()
+        with self.db() as c:
+            try:
+                c.execute("INSERT INTO venture_businesses VALUES(?,?,?,?,?,?)",
+                          (bid, opportunity_id, _text(name, "name"),
+                           scale["recommended_scale"], "building", stamp))
+                c.execute("UPDATE opportunities SET stage='approved_to_build',updated_at=? WHERE id=?",
+                          (stamp, opportunity_id))
+            except sqlite3.IntegrityError as exc:
+                raise ValueError("A business already exists for this opportunity") from exc
+        return {"id": bid, "opportunity_id": opportunity_id, "name": name,
+                "scale": scale, "stage": "building"}
+
+
+class _Connection:
+    def __init__(self, conn): self.conn = conn
+    def __enter__(self): return self.conn
+    def __exit__(self, kind, value, traceback):
+        if kind: self.conn.rollback()
+        else: self.conn.commit()
+        self.conn.close()
