@@ -776,14 +776,20 @@ class VentureRepository:
                 (assessment_id,)).fetchone()
             if not row:
                 raise ValueError("Assessment not found")
-            evidence = c.execute(
-                "SELECT source_url,evidence_type FROM opportunity_evidence WHERE opportunity_id=?",
-                (row["opportunity_id"],)).fetchall()
+            evidence = self._evidence_with_fetch_status(c, row["opportunity_id"])
             unique_sources = {item["source_url"] for item in evidence}
             observations = sum(1 for item in evidence if item["evidence_type"] == "observation")
             if len(unique_sources) < 3 or observations < 2:
                 raise ValueError("Assessment requires at least three distinct sources and two direct observations")
             payload = json.loads(row["assessment_json"])
+            readiness = evaluate_build_readiness(
+                payload.get("findings", {}).get("readiness"), evidence
+            )
+            if not readiness["ready"]:
+                raise ValueError(
+                    "Build readiness is incomplete: " + "; ".join(readiness["blocking_reasons"][:8])
+                )
+            payload["build_readiness"] = readiness
             payload["decision"] = "approved_to_build"
             payload["status"] = "owner_reviewed"
             payload["reviewed_at"] = _now()
