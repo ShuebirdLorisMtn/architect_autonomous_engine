@@ -152,3 +152,33 @@ GitHub Actions runs compilation and the test suite on pushes and pull requests.
 5. Trust levels do not bypass approval for high-impact external actions.
 6. Preserve audit history and report failures plainly.
 7. Keep the owner in control of scope, costs and risk.
+
+
+## Additional operating controls
+
+The implementation branch also contains persistent specialist work packages and business continuity controls.
+
+### Work-package API
+
+- `GET /api/work-packages` (optional `?project_id=...`)
+- `POST /api/work-packages`
+- `POST /api/work-packages/{id}/start`
+- `POST /api/work-packages/{id}/submit`
+- `POST /api/work-packages/{id}/review`
+- `POST /api/work-packages/{id}/revise`
+
+Each work package has one accountable specialist lead, explicit acceptance criteria, same-workspace dependencies, named collaborators, and a distinct independent reviewer. Downstream work cannot start until dependencies are accepted. Work submitted for review needs an evidence reference; rejected work can be revised and resubmitted by its accountable lead.
+
+### Business continuity and reinvestment API
+
+- `GET /api/business-continuity`
+- `POST /api/business-continuity/register`
+- `POST /api/business-continuity/{business_id}/sale-status`
+- `POST /api/business-continuity/{business_id}/reinvestment-rate`
+- `POST /api/business-continuity/{business_id}/financial-allocation`
+- `POST /api/business-continuity/{business_id}/complete-sale`
+- `POST /api/business-continuity/{business_id}/wind-down`
+
+Sale-process status is stored separately from operating status: listing or buyer diligence does not pause operations. A completed transfer requires owner approval and transfer evidence. Wind-down requires a separate explicit approval and continuity plan. Each business has its own reinvestment rate. Allocation calculations first account for taxes, debt, working capital, maintenance/capital needs, and reserves; they do not establish audited cash or legal distributability.
+
+These controls are foundations, not evidence that the platform is fully operational. The business lifecycle repository still needs to be connected to a complete approved business-creation and accounting integration flow before live portfolio use.
