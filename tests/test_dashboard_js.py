@@ -26,6 +26,7 @@ class DashboardJavaScriptTests(unittest.TestCase):
         self.assertIn('id="signalInvestigations"', html)
         self.assertIn("Hypothesis only", html)
         self.assertIn("Source-domain candidates", html)
+        self.assertIn("Federal contract-award records found", html)
         self.assertIn("source_tier_candidate", html)
         self.assertIn("not qualified opportunities or businesses", html)
         self.assertIn("/verify", html)
