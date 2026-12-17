@@ -598,7 +598,9 @@ class AgencyManager:
                     )
                 census_claim = (
                     "The U.S. Census Bureau 2023 County Business Patterns state file reports "
-                    "employer-establishment counts for the matching 2017 NAICS codes. "
+                    "employer-establishment counts for 2017 NAICS codes that numerically match "
+                    "the award NAICS codes. The award-code vintage is not confirmed, so this is "
+                    "a candidate code match requiring concordance review. "
                     + " || ".join(census_lines)
                     + ". It excludes nonemployer businesses. Employment and payroll measures "
                     "carry Census noise flags. Establishment counts describe existing employer "
@@ -632,6 +634,8 @@ class AgencyManager:
                     "naics_vintage": census_response["naics_vintage"],
                     "data_file": census_response["data_file"],
                     "matched_naics_codes": census_response["matched_naics_codes"],
+                    "award_naics_vintage": "not_confirmed",
+                    "naics_match_basis": "exact numeric code match only; concordance review required",
                     "scope_limitations": census_response["scope_limitations"],
                     "census_state_rows": census_rows,
                     "error": None,
