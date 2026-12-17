@@ -500,9 +500,13 @@ class AgencyManager:
             if awards and procurement_adapter.last_response:
                 procurement_response = procurement_adapter.last_response
                 award_lines = [
-                    str(item.get("awarding_agency") or "Unknown agency") + " | "
+                    str(item.get("award_id") or "Award ID unavailable") + " | "
+                    + str(item.get("awarding_agency") or "Unknown agency") + " | "
                     + str(item.get("recipient_name") or "Unknown recipient") + " | "
                     + str(item.get("award_amount") or "Amount unavailable") + " | "
+                    + "NAICS " + str(item.get("naics") or "unknown") + " | "
+                    + str(item.get("start_date") or "start unknown") + " to "
+                    + str(item.get("end_date") or "end unknown") + " | "
                     + str(item.get("description") or "Description unavailable")[:180]
                     for item in awards[:4]
                 ]
