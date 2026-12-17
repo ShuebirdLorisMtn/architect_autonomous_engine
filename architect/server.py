@@ -121,6 +121,9 @@ def make_handler(manager):
                 if self.path.startswith("/api/work-packages/") and self.path.endswith("/submit"):
                     wid=self.path.split("/")[-2]
                     return self.send_json(manager.work_packages.submit_for_review(wid,data.get("evidence")))
+                if self.path.startswith("/api/work-packages/") and self.path.endswith("/revise"):
+                    wid=self.path.split("/")[-2]
+                    return self.send_json(manager.work_packages.revise(wid,data.get("lead_agent"),data.get("evidence")))
                 if self.path.startswith("/api/work-packages/") and self.path.endswith("/review"):
                     wid=self.path.split("/")[-2]
                     return self.send_json(manager.work_packages.review(
