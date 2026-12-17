@@ -26,6 +26,21 @@ RECOGNITION_CATEGORIES = {
 }
 LEVELS = ("Apprentice", "Proven Specialist", "Senior Specialist", "Department Leader")
 
+ROLE_REVIEW_GUIDES = {
+    "Market Research": "Evidence provenance, source diversity, demand validation, competitor coverage, uncertainty disclosure.",
+    "Business Strategy": "Decision quality, right-sized scale, strategic coherence, downside analysis, evidence-linked trade-offs.",
+    "Product & Offer": "Requirement clarity, supplier verification, sample/quality diligence, feasibility, specification completeness.",
+    "Brand & Positioning": "Audience relevance, distinctiveness, proof-safe claims, consistency, naming/IP diligence.",
+    "Content & Creative": "Brief adherence, audience relevance, clarity, originality, factual and brand accuracy.",
+    "Organic Growth & Distribution": "Channel fit, community-rule compliance, distribution design, measurable experiments, non-spam practices.",
+    "Sales & Customer Journey": "Journey completeness, transparent claims, objection coverage, customer consent, conversion friction analysis.",
+    "Unit Economics & Finance": "Traceable inputs, calculation accuracy, sensitivity analysis, cash discipline, clear unknowns.",
+    "Operations & Fulfillment": "SOP usability, process reliability, exception handling, service levels, capacity realism.",
+    "Risk & Compliance": "Issue coverage, jurisdiction/source accuracy, severity calibration, escalation quality, clear non-legal-advice boundaries.",
+    "Engineering & Automation": "Acceptance-test coverage, correctness, security, reliability, maintainability, honest deployment status.",
+    "Analytics & Learning": "Metric definitions, data quality, attribution limits, experiment validity, outcome reconciliation."
+}
+
 
 def _now():
     return datetime.now(timezone.utc).isoformat()
@@ -174,7 +189,7 @@ class AgentPerformanceRepository:
         strengths = [key for key, value in averages.items() if value >= 4.2]
         development = [key for key, value in averages.items() if value < 3.0]
         return {
-            "agent": agent, "level": level, "evaluation_count": len(evaluations),
+            "agent": agent, "role_review_guide": ROLE_REVIEW_GUIDES.get(agent, "Evaluate only against this agent’s documented role charter."), "level": level, "evaluation_count": len(evaluations),
             "recent_average": average, "dimension_averages": averages,
             "strengths": strengths, "development_areas": development,
             "verified_outcomes": verified_outcomes, "integrity_flags": integrity_issues,
