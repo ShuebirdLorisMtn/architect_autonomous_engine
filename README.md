@@ -13,6 +13,8 @@ The Architect is a local-first, owner-controlled business-building platform. It 
 - **Trust framework:** Training → Proven → Trusted. Trust is explicit and visible; it never automatically authorizes purchases, outbound messages, publishing, account changes, billing, customer-data processing or deployment.
 - **Recurring internal reviews:** optional schedules can rerun internal planning work. They do not perform external actions.
 - **Approval records and audit log:** owner decisions and consequential workflow events are recorded.
+- **Action Gateway:** future external adapters must be explicitly registered and present a matching owner-approved record before execution. No external adapter is active by default.
+- **Provider contracts:** supplier, commerce, social, deployment and CRM providers refuse execution until a real connector is implemented and configured.
 - **Optional model provider:** any OpenAI-compatible chat-completions endpoint, including a local Ollama endpoint.
 - **Offline mode:** works without paid services using clearly labelled planning templates.
 - **Integration registry:** reports configured, available and not-configured connectors honestly.
