@@ -149,10 +149,7 @@ def make_handler(manager):
                         data.get("evidence_ref"), data.get("awarded_by"))
                     return self.send_json({"id": rid, "status": "recorded"}, 201)
                 if self.path=="/api/opportunities":
-                    item=manager.venture.create_opportunity(
-                        data.get("title"), data.get("problem"), data.get("customer"),
-                        data.get("geography", "unspecified"))
-                    return self.send_json(item,201)
+                    return self.send_json({"error":"Manual opportunity intake is disabled. Opportunities must originate from the evidence-led discovery and research pipeline."},410)
                 if self.path.startswith("/api/opportunities/") and self.path.endswith("/evidence"):
                     oid=self.path.split("/")[-2]
                     eid=manager.venture.add_evidence(
