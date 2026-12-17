@@ -70,6 +70,15 @@ class ResearchAdapterTests(unittest.TestCase):
         self.assertEqual(request_payload["spending_level"], "awards")
 
     @patch("architect.integrations.urllib.request.urlopen")
+    def test_usaspending_failure_is_recorded_without_fabricating_awards(self, mocked_open):
+        mocked_open.side_effect = OSError("provider unavailable")
+        adapter = USASpendingAPI()
+        self.assertEqual(adapter.search_awards("industrial maintenance"), [])
+        self.assertIsNone(adapter.last_response)
+        self.assertEqual(len(adapter.failures), 1)
+        self.assertIn("provider unavailable", adapter.failures[0]["error"])
+
+    @patch("architect.integrations.urllib.request.urlopen")
     def test_topic_search_includes_government_and_academic_source_leads(self, mocked_open):
         mocked_open.side_effect = lambda *args, **kwargs: io.BytesIO(NEWS_XML)
         adapter = GoogleNewsRSS()
