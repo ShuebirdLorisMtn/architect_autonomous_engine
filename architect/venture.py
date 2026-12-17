@@ -759,9 +759,7 @@ class VentureRepository:
             if not row:
                 return None
             result = dict(row)
-            result["evidence"] = [dict(x) for x in c.execute(
-                "SELECT * FROM opportunity_evidence WHERE opportunity_id=? ORDER BY observed_at DESC",
-                (opportunity_id,))]
+            result["evidence"] = self._evidence_with_fetch_status(c, opportunity_id)
             result["assessments"] = []
             for assessment_row in c.execute(
                 "SELECT * FROM venture_assessments WHERE opportunity_id=? ORDER BY created_at DESC",
