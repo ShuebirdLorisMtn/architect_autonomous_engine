@@ -426,11 +426,12 @@ class AgencyManager:
         signal = investigation["signal"]
         topic = investigation["topic"]
         try:
-            related = GoogleNewsRSS().fetch_topic(topic, limit=10)
+            news_adapter = GoogleNewsRSS()
+            related = news_adapter.fetch_topic(topic, limit=10)
             if not related:
                 result = {
                     "reason": "No related publisher coverage was retrieved",
-                    "provider_failures": GoogleNewsRSS().failures,
+                    "provider_failures": news_adapter.failures,
                     "signal_topic": topic,
                 }
                 self.venture.complete_signal_investigation(
