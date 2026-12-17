@@ -1,4 +1,6 @@
 from pathlib import Path
+import json
+import math
 import html
 import re
 import uuid
@@ -60,6 +62,79 @@ class AgencyManager:
             result["stored_count"] = 0
         result["discovery_run_id"] = self.venture.record_discovery_run(result)
         return result
+
+    def request_assessment_approval(self, opportunity_id, assessment_id):
+        opportunity = self.venture.get_opportunity(opportunity_id)
+        if not opportunity:
+            raise ValueError("Opportunity not found")
+        assessment = next((item for item in opportunity["assessments"]
+                           if item["id"] == assessment_id), None)
+        if not assessment:
+            raise ValueError("Assessment not found for this opportunity")
+        sources = {item["source_url"] for item in opportunity["evidence"]}
+        observations = sum(1 for item in opportunity["evidence"]
+                           if item["evidence_type"] == "observation")
+        if len(sources) < 3 or observations < 2:
+            raise ValueError("Owner review requires at least three distinct sources and two direct observations")
+        details = json.dumps({
+            "assessment_id": assessment_id,
+            "source_count": len(sources),
+            "direct_observation_count": observations,
+        }, sort_keys=True)
+        return self.store.request_approval(opportunity_id, "approve_assessment", details)
+
+    def approve_opportunity_assessment(self, opportunity_id, assessment_id, approval_id):
+        approval = next((item for item in self.store.approvals(opportunity_id)
+                         if item["id"] == approval_id), None)
+        if not approval or approval["action"] != "approve_assessment" or approval["status"] != "approved":
+            raise ValueError("A matching approved owner assessment authorization is required")
+        details = json.loads(approval["details"])
+        if details.get("assessment_id") != assessment_id:
+            raise ValueError("Approval does not authorize this assessment")
+        return self.venture.approve_assessment(assessment_id, owner_reviewed=True)
+
+    def request_business_build_approval(self, opportunity_id, name, scale_facts, reinvestment_rate):
+        opportunity = self.venture.get_opportunity(opportunity_id)
+        if not opportunity:
+            raise ValueError("Opportunity not found")
+        if not opportunity["assessments"] or json.loads(
+            opportunity["assessments"][0]["assessment_json"]
+        ).get("decision") != "approved_to_build":
+            raise ValueError("A separately owner-approved assessment is required before build authorization")
+        name = str(name or "").strip()
+        if not name or not isinstance(scale_facts, dict):
+            raise ValueError("Business name and scale facts are required")
+        if (isinstance(reinvestment_rate, bool) or
+                not isinstance(reinvestment_rate, (int, float)) or
+                not math.isfinite(reinvestment_rate) or not 0 <= reinvestment_rate <= 1):
+            raise ValueError("A finite, business-specific reinvestment rate between 0 and 1 is required")
+        details = json.dumps({
+            "name": name,
+            "scale_facts": scale_facts,
+            "reinvestment_rate": float(reinvestment_rate),
+        }, sort_keys=True)
+        return self.store.request_approval(opportunity_id, "build_business", details)
+
+    def build_approved_business(self, opportunity_id, approval_id):
+        approval = next((item for item in self.store.approvals(opportunity_id)
+                         if item["id"] == approval_id), None)
+        if not approval or approval["action"] != "build_business" or approval["status"] != "approved":
+            raise ValueError("A matching approved owner build authorization is required")
+        details = json.loads(approval["details"])
+        business = self.venture.create_business_from_opportunity(
+            opportunity_id, details["name"], details["scale_facts"],
+            owner_approved=True, assessment_approved=True,
+        )
+        continuity = self.business_continuity.register(
+            business["id"], details["reinvestment_rate"]
+        )
+        self.store.event(opportunity_id, "business.build_authorized", business["id"])
+        return {
+            "business": business,
+            "continuity": continuity,
+            "status": "building_pre_operational",
+            "external_actions_executed": False,
+        }
 
     def create_project(self,name,idea):
         if not name.strip() or not idea.strip():
