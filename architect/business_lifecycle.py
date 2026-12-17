@@ -140,6 +140,21 @@ class BusinessContinuityRepository:
                 raise ValueError("Business continuity profile not found")
             if row["operating_status"] != "operating":
                 raise ValueError("Only an operating business can be marketed for sale")
+            current_status = db.execute(
+                "SELECT sale_status FROM business_continuity WHERE business_id=?",
+                (business_id,),
+            ).fetchone()["sale_status"]
+            progression = {
+                "not_listed": "listed",
+                "listed": "buyer_review",
+                "buyer_review": "due_diligence",
+                "due_diligence": "offer_received",
+            }
+            if sale_status != current_status and progression.get(current_status) != sale_status:
+                raise ValueError(
+                    "Sale status must advance one evidenced stage at a time: "
+                    "not_listed → listed → buyer_review → due_diligence → offer_received"
+                )
             db.execute(
                 "UPDATE business_continuity SET sale_status=?,updated_at=? WHERE business_id=?",
                 (sale_status, _now(), business_id),
