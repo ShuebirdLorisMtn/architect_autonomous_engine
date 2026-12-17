@@ -203,8 +203,7 @@ def make_handler(manager):
                     return self.send_json(manager.work_packages.revise(wid,data.get("lead_agent"),data.get("evidence")))
                 if self.path.startswith("/api/work-packages/") and self.path.endswith("/review"):
                     wid=self.path.split("/")[-2]
-                    return self.send_json(manager.work_packages.review(
-                        wid,data.get("reviewer_agent"),data.get("accepted"),data.get("notes")))
+                    return self.send_json(manager.execute_work_package_review(wid))
                 if self.path=="/api/agent-performance/evaluations":
                     item = manager.performance.record_evaluation(
                         data.get("agent"), data.get("reviewer"), data.get("period"),
