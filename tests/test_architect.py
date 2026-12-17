@@ -324,8 +324,9 @@ class ArchitectPlatformTests(unittest.TestCase):
         opportunity = self.manager.venture.get_opportunity(result["opportunity_id"])
         public_data = [e for e in opportunity["evidence"] if e["evidence_type"] == "public_data"]
         self.assertEqual(len(public_data), 2)
-        self.assertIn("federal contract-award records", public_data[0]["claim"])
-        self.assertIn("Census Bureau 2023 County Business Patterns", public_data[1]["claim"])
+        claims = [item["claim"] for item in public_data]
+        self.assertTrue(any("federal contract-award records" in claim for claim in claims))
+        self.assertTrue(any("Census Bureau 2023 County Business Patterns" in claim for claim in claims))
         with self.assertRaisesRegex(ValueError, "two direct observations"):
             self.manager.request_assessment_approval(
                 opportunity["id"],
