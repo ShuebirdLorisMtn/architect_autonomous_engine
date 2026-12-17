@@ -482,7 +482,7 @@ class VentureRepository:
         claim = _text(claim, "claim")
         if not 0 <= float(confidence) <= 1:
             raise ValueError("confidence must be between 0 and 1")
-        if evidence_type not in ("observation", "estimate", "hypothesis", "counter_evidence"):
+        if evidence_type not in ("observation", "estimate", "hypothesis", "counter_evidence", "public_data"):
             raise ValueError("invalid evidence_type")
         eid = str(uuid.uuid4())
         with self.db() as c:
@@ -533,8 +533,8 @@ class VentureRepository:
             "evidence_id": evidence_id,
             **result,
             "warning": (
-                "This check establishes only that a public page was reachable and exposes "
-                "the returned metadata. It does not verify the evidence claim, customer demand, "
+                "This check establishes only that a public source endpoint was reachable and returned "
+                "content or metadata. It does not verify the evidence claim, customer demand, "
                 "market size, supplier capability, or any financial assertion."
             ),
         }
