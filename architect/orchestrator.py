@@ -453,7 +453,13 @@ class AgencyManager:
                 try:
                     fetched = verifier.verify_url(source["source"])
                     domain = str(fetched.get("domain") or "").lower().removeprefix("www.")
-                    if domain.endswith(".gov"):
+                    aggregators = (
+                        "google.com", "bing.com", "msn.com", "yahoo.com",
+                        "aol.com", "apple.news", "flipboard.com", "newsbreak.com",
+                    )
+                    if any(domain == base or domain.endswith("." + base) for base in aggregators):
+                        fetched["source_tier_candidate"] = "aggregator_or_syndication_candidate"
+                    elif domain.endswith(".gov"):
                         fetched["source_tier_candidate"] = "government_domain_candidate"
                     elif domain.endswith(".edu"):
                         fetched["source_tier_candidate"] = "academic_domain_candidate"
@@ -482,8 +488,7 @@ class AgencyManager:
                         "reachable_metadata_only", "reachable_unsupported_content_type"
                     )
                     or not domain
-                    or domain == "news.google.com"
-                    or domain.endswith(".google.com")
+                    or fetched.get("source_tier_candidate") == "aggregator_or_syndication_candidate"
                 ):
                     continue
                 reachable_by_domain.setdefault(domain, (source, fetched))
