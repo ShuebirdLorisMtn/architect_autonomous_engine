@@ -537,6 +537,10 @@ class AgencyManager:
                     "content_sha256": procurement_response["response_sha256"],
                     "status": "reachable_api_data",
                     "source_tier_candidate": "government_api",
+                    "request": procurement_response["request"],
+                    "page_metadata": procurement_response.get("page_metadata"),
+                    "messages": procurement_response.get("messages", []),
+                    "award_records": awards,
                     "page_title": "USAspending.gov federal contract award search",
                     "page_description": (
                         str(len(awards)) + " matching federal contract-award records for " + topic
