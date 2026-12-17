@@ -29,6 +29,7 @@ class MarketParticipantRepository:
                     source_evidence_id TEXT NOT NULL,
                     award_id TEXT NOT NULL,
                     naics_code TEXT,
+                    naics_code_vintage TEXT,
                     award_amount REAL,
                     award_currency TEXT,
                     awarding_agency TEXT,
@@ -99,7 +100,7 @@ class MarketParticipantRepository:
                     continue
                 db.execute(
                     """INSERT INTO market_participants VALUES(
-                        ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?
+                        ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?
                     )""",
                     (
                         str(uuid.uuid4()), opportunity_id, name, "unclassified",
@@ -107,6 +108,7 @@ class MarketParticipantRepository:
                         "https://api.usaspending.gov/api/v2/search/spending_by_award/",
                         source_evidence_id, award_id,
                         str(award.get("naics") or "").strip() or None,
+                        "not_confirmed" if award.get("naics") else None,
                         amount, "USD" if amount is not None else None,
                         str(award.get("awarding_agency") or "").strip() or None,
                         str(award.get("description") or "").strip() or None,
