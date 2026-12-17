@@ -224,23 +224,28 @@ class WorkPackageRepository:
             self._event(db, package_id, "submitted_for_review", "lead_agent", evidence)
         return self.get(package_id)
 
-    def revise(self, package_id, lead_agent, evidence):
-        evidence = str(evidence or "").strip()
+    def revise(self, package_id, lead_agent, instructions):
+        instructions = str(instructions or "").strip()
         with self._db() as db:
-            row = db.execute("SELECT lead_agent,status FROM work_packages WHERE id=?", (package_id,)).fetchone()
+            row = db.execute(
+                "SELECT lead_agent,status,review_notes FROM work_packages WHERE id=?",
+                (package_id,),
+            ).fetchone()
             if not row:
                 raise ValueError("Work package not found")
             if row["lead_agent"] != lead_agent:
-                raise ValueError("Only the accountable lead may resubmit revised work")
+                raise ValueError("Only the accountable lead may revise this work")
             if row["status"] != "revision_required":
-                raise ValueError("Only work returned for revision can be resubmitted")
-            if not evidence:
-                raise ValueError("Revised deliverable evidence reference is required")
+                raise ValueError("Only work returned for revision can be requeued")
+            if not instructions:
+                raise ValueError("Revision instructions are required")
+            notes = (row["review_notes"] or "").strip()
+            notes += ("\\n" if notes else "") + "Revision instructions: " + instructions
             db.execute(
-                "UPDATE work_packages SET status='in_review',evidence=?,review_notes='',updated_at=? WHERE id=?",
-                (evidence, _now(), package_id),
+                "UPDATE work_packages SET status='queued',evidence='',review_notes=?,updated_at=? WHERE id=?",
+                (notes, _now(), package_id),
             )
-            self._event(db, package_id, "revision_submitted", lead_agent, evidence)
+            self._event(db, package_id, "revision_queued", lead_agent, instructions)
         return self.get(package_id)
 
     def review(self, package_id, reviewer_agent, accepted, notes):
