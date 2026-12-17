@@ -89,6 +89,7 @@ Business creation is not a one-click opportunity promotion. The backend now requ
 - `POST /api/opportunities/<id>/evidence/<evidence_id>/verify` — safely check public HTTPS reachability and capture page metadata; this does not verify the claim.
 - `GET /api/opportunities/<id>/evidence/<evidence_id>/fetches` — retrieve immutable source-fetch history.
 - `POST /api/opportunities/<id>/assess` — record a conservative assessment/defer decision
+- `POST /api/opportunities/<id>/assess-auto` — run a structured evidence assessment using a reachable local/loopback model only; it cannot trigger remote model spend or create a business.
 - `GET /api/signals` — retrieved public market signals
 - `GET /api/signal-investigations` — automatic research queue and investigation outcomes
 - `GET /api/signal-investigations/<signal_id>/sources` — related publisher pages and source-check results.
