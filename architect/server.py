@@ -99,6 +99,12 @@ def make_handler(manager):
                 if self.path.startswith("/api/business-continuity/") and self.path.endswith("/reinvestment-rate"):
                     bid=self.path.split("/")[-2]
                     return self.send_json(manager.business_continuity.update_reinvestment_rate(bid,data.get("reinvestment_rate")))
+                if self.path.startswith("/api/business-continuity/") and self.path.endswith("/request-sale-approval"):
+                    bid=self.path.split("/")[-2]
+                    return self.send_json(manager.business_continuity.request_sale_approval(bid,data.get("details")),201)
+                if self.path.startswith("/api/business-continuity/") and self.path.endswith("/request-wind-down-approval"):
+                    bid=self.path.split("/")[-2]
+                    return self.send_json(manager.business_continuity.request_wind_down_approval(bid,data.get("details")),201)
                 if self.path.startswith("/api/business-continuity/") and self.path.endswith("/complete-sale"):
                     bid=self.path.split("/")[-2]
                     return self.send_json(manager.business_continuity.complete_sale(bid,data.get("owner_approval_ref"),data.get("transfer_evidence")))
