@@ -1,6 +1,101 @@
 from pathlib import Path
 import html
-import json
 import re
 import uuid
-from .agents import AGENT_TYPES, ChiefArchitect if False else SpecialistAgent
+from .agents import AGENT_TYPES
+from .model import ModelProvider
+from .store import Store
+
+def safe_slug(value):
+    return (re.sub(r"[^a-z0-9]+","-",value.lower()).strip("-") or "project")[:60]
+
+class ChiefArchitect:
+    """Turns the owner brief into a coherent architecture and delegates to specialists."""
+    name = "Chief Architect"
+    def __init__(self, model, store):
+        self.model,self.store=model,store
+
+    def charter(self, idea, agency_memory):
+        context="\n".join(x["content"] for x in agency_memory[:8])
+        prompt=f"Owner's business brief: {idea}\nAgency lessons: {context}\nCreate a concise project charter: goal, customer, constraints, assumptions, workstreams, dependencies, risks, definition of done, and first validation milestone. Do not invent evidence."
+        answer=self.model.complete("You are the Chief Architect. Coordinate specialist expertise, identify dependencies, challenge unsupported assumptions, and keep the owner in control.",prompt)
+        if not answer:
+            answer=f"""PROJECT CHARTER — OFFLINE TEMPLATE
+Owner brief: {idea}
+Goal: turn the brief into a testable, economically plausible business.
+Workstreams: research; strategy; product; brand; content; distribution; sales; finance; operations; compliance; engineering; analytics.
+Dependencies: validate customer problem before committing product scope; verify unit economics before spending; complete risk checks before launch.
+Definition of done: documented buyer evidence, differentiated offer, verified costs, working prototype, channel test, measurement plan, and owner-approved launch checklist.
+First milestone: customer discovery and competitor evidence. No live market evidence has been collected in offline mode."""
+        return answer
+
+class AgencyManager:
+    """Top-level orchestrator. Chief Architect coordinates 12 specialists per workspace."""
+    def __init__(self, store=None, model=None, workspace=None):
+        from .config import SETTINGS
+        self.store=store or Store()
+        self.model=model or ModelProvider()
+        self.workspace=Path(workspace or SETTINGS.workspace)
+        self.workspace.mkdir(parents=True,exist_ok=True)
+        self.chief=ChiefArchitect(self.model,self.store)
+        self.agents=[kind(self.model) for kind in AGENT_TYPES]
+
+    def create_project(self,name,idea):
+        if not name.strip() or not idea.strip():
+            raise ValueError("Workspace name and business idea are required")
+        project=self.store.create_project(name,idea)
+        self.run_project(project["id"])
+        return self.detail(project["id"])
+
+    def run_project(self,pid):
+        project=self.store.project(pid)
+        if not project: raise ValueError("Project not found")
+        memories=self.store.memories(pid)
+        charter=self.chief.charter(project["idea"],memories)
+        self.store.add_task(pid,"Chief Architect","Project charter and delegation",charter)
+        context=charter
+        results=[]
+        for agent in self.agents:
+            result=agent.run(project["idea"],context)
+            self.store.add_task(pid,result.agent,result.title,result.content)
+            results.append(result)
+            context += "\n\n"+result.agent+" output:\n"+result.content
+        folder=self.workspace/safe_slug(project["name"])/pid
+        folder.mkdir(parents=True,exist_ok=True)
+        charter_path=folder/"project_charter.md"
+        charter_path.write_text("# Project charter\n\n"+charter,encoding="utf-8")
+        self.store.add_artifact(pid,"project_charter","Project charter",charter_path)
+        for result in results:
+            filename=safe_slug(result.agent)+".md"
+            path=folder/filename
+            path.write_text("# "+result.agent+"\n\nMode: "+result.mode+"\n\n"+result.content,encoding="utf-8")
+            self.store.add_artifact(pid,"agent_output",result.title,path)
+        page_sections="".join("<section><h2>"+html.escape(x.agent)+"</h2><pre>"+html.escape(x.content)+"</pre></section>" for x in results)
+        preview=("<!doctype html><html lang='en'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>"+html.escape(project["name"])+"</title><style>body{font:16px/1.6 system-ui;background:#f4f6fa;color:#172033;margin:0}main{max-width:900px;margin:auto;padding:30px}header,section{background:white;padding:24px;margin:18px 0;border-radius:14px}pre{white-space:pre-wrap;font:inherit}</style><main><header><h1>"+html.escape(project["name"])+"</h1><p>"+html.escape(project["idea"])+"</p><small>Planning preview only — not a live store or deployed site.</small></header>"+page_sections+"</main></html>")
+        preview_path=folder/"index.html"
+        preview_path.write_text(preview,encoding="utf-8")
+        self.store.add_artifact(pid,"website_preview","Local business blueprint preview",preview_path)
+        self.store.event(pid,"project.blueprint_ready",str(folder))
+        self.store.request_approval(pid,"external_launch","Review all artifacts and complete evidence/compliance checks before any external launch.")
+        return self.detail(pid)
+
+    def detail(self,pid):
+        project=self.store.project(pid)
+        if not project: return None
+        project["tasks"]=self.store.tasks(pid)
+        project["artifacts"]=self.store.artifacts(pid)
+        project["approvals"]=self.store.approvals(pid)
+        project["memories"]=self.store.memories(pid)
+        project["events"]=self.store.events(pid)
+        return project
+
+    def dashboard(self):
+        return {
+            "name":"The Architect",
+            "version":"2.0.0",
+            "mode":"AI-connected" if self.model.connected else "offline templates",
+            "hierarchy":{"owner":"You","agency_manager":"Agency Manager","chief_architect":"Chief Architect","specialists":[x.title for x in self.agents]},
+            "projects":self.store.projects(),
+            "trust_levels":["TRAINING","PROVEN","TRUSTED"],
+            "principles":["project-isolated memory","evidence before claims","approval-gated external actions","auditable work"]
+        }
