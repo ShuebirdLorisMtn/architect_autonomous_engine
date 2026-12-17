@@ -291,7 +291,8 @@ class OpportunityWorkPlanner:
 
     PLAN = (
         ("research", "Validate market and customer evidence", "Source-backed demand and competitor dossier",
-         ["Primary-source evidence for customer problem", "Buyer segments and alternatives identified",
+         ["Primary-source evidence for the customer problem, or explicit insufficiency with a defer/reject recommendation",
+          "Buyer segments and alternatives identified from evidence, or explicitly marked unknown",
           "Contradictory evidence and unknowns recorded"], [], "strategy"),
         ("strategy", "Determine business-model and scale fit", "Evidence-linked strategic options and scale recommendation",
          ["At least two viable models compared where evidence permits", "Scale choice tied to reachable demand and capacity",
