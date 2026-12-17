@@ -915,5 +915,34 @@ class ArchitectPlatformTests(unittest.TestCase):
         supplier=next(x for x in rows if x.name=="Supplier verification")
         self.assertEqual(supplier.status,"not_configured")
 
+
+    def test_generated_artifact_routes_require_owner_authorization(self):
+        package = self.manager.work_packages.create(
+            "opportunity:private-artifact", "Private research artifact",
+            "Research output", ["Contains private project research"],
+            "research", reviewer_agent="strategy",
+        )
+        server = ArchitectHTTPServer(("127.0.0.1", 0), make_handler(self.manager))
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        base = "http://127.0.0.1:" + str(server.server_address[1])
+        try:
+            with patch("architect.server.authorize", return_value=False):
+                for path in (
+                    "/work-package-artifact/" + package["id"],
+                    "/artifact/nonexistent-private-artifact",
+                ):
+                    request = urllib.request.Request(base + path, method="GET")
+                    with self.assertRaises(urllib.error.HTTPError) as raised:
+                        urllib.request.urlopen(request, timeout=5)
+                    self.assertEqual(raised.exception.code, 401)
+                    payload = json.loads(raised.exception.read())
+                    self.assertEqual(payload["error"], "Owner authorization required")
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+
+
 if __name__=="__main__":
     unittest.main()
