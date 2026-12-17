@@ -91,6 +91,8 @@ Business creation is deliberately not exposed in the dashboard/API until scoped 
 - `POST /api/opportunities/<id>/assess` — record a conservative assessment/defer decision
 - `GET /api/signals` — retrieved public market signals
 - `GET /api/signal-investigations` — automatic research queue and investigation outcomes
+- `GET /api/signal-investigations/<signal_id>/sources` — related publisher pages and source-check results.
+- `GET /api/signal-investigations/<signal_id>/events` — append-only investigation event history.
 - `GET /api/project/<id>`
 - `POST /api/project/<id>/run` — reruns internal planning
 - `GET /api/approvals`
@@ -192,7 +194,7 @@ These controls are foundations, not evidence that the platform is fully operatio
 
 ## Autonomous discovery foundation
 
-The dashboard does not ask the owner to invent or manually submit business ideas. The public-signal scan collects Google Trends search-interest items and Google News industry-monitoring headlines, preserves source URLs and retrieval metadata, and records partial source failures. One new industry-news lead per scan enters an automatic investigation queue. The investigator searches related publisher coverage and safely checks up to ten public HTTPS pages. It creates a research-hypothesis opportunity only after finding at least three distinct reachable publisher domains. The problem is explicitly unverified, the customer remains unknown, and the articles are stored as low-confidence hypotheses. Insufficient source coverage creates no opportunity.
+The dashboard does not ask the owner to invent or manually submit business ideas. The public-signal scan collects Google Trends search-interest items and Google News industry-monitoring headlines, preserves source URLs and retrieval metadata, and records partial source failures. One new industry-news lead per scan enters an automatic investigation queue. Transient failures are retried after a stale interval, up to three attempts, with append-only source and event history. The investigator searches related publisher coverage and safely checks up to ten public HTTPS pages. It creates a research-hypothesis opportunity only after finding at least three distinct reachable publisher domains. The problem is explicitly unverified, the customer remains unknown, and the articles are stored as low-confidence hypotheses. Insufficient source coverage creates no opportunity.
 
 Manual opportunity creation through the public API remains disabled. The investigator does not create a business. Assessment approval requires three distinct reachable source domains and at least two direct observations; page reachability does not verify claim truth. The evidence-gated 12-specialist planner accepts only an existing research hypothesis with at least one sourced evidence record:
 
