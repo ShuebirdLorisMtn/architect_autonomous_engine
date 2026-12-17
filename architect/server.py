@@ -122,6 +122,23 @@ def make_handler(manager):
                     bid=self.path.split("/")[-2]
                     period=data.pop("period",None)
                     return self.send_json(manager.business_continuity.record_period_allocation(bid,period,**data),201)
+                if self.path.startswith("/api/opportunities/") and self.path.endswith("/request-assessment-approval"):
+                    oid=self.path.split("/")[-2]
+                    approval=manager.request_assessment_approval(oid,data.get("assessment_id"))
+                    return self.send_json({"approval_id":approval,"status":"pending"},201)
+                if self.path.startswith("/api/opportunities/") and self.path.endswith("/approve-assessment"):
+                    oid=self.path.split("/")[-2]
+                    result=manager.approve_opportunity_assessment(
+                        oid,data.get("assessment_id"),data.get("approval_id"))
+                    return self.send_json(result)
+                if self.path.startswith("/api/opportunities/") and self.path.endswith("/request-build-approval"):
+                    oid=self.path.split("/")[-2]
+                    approval=manager.request_business_build_approval(
+                        oid,data.get("name"),data.get("scale_facts"),data.get("reinvestment_rate"))
+                    return self.send_json({"approval_id":approval,"status":"pending"},201)
+                if self.path.startswith("/api/opportunities/") and self.path.endswith("/build"):
+                    oid=self.path.split("/")[-2]
+                    return self.send_json(manager.build_approved_business(oid,data.get("approval_id")),201)
                 if self.path.startswith("/api/opportunities/") and self.path.endswith("/plan"):
                     oid=self.path.split("/")[-2]
                     return self.send_json(manager.opportunity_planner.plan(oid),201)
