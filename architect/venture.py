@@ -11,6 +11,127 @@ import sqlite3
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlparse
+
+REACHABLE_EVIDENCE_STATUSES = {
+    "reachable_metadata_only",
+    "reachable_unsupported_content_type",
+    "reachable_api_data",
+    "reachable_dataset",
+}
+
+BUILD_READINESS_REQUIREMENTS = {
+    "buyer_demand": {"types": {"observation"}, "minimum": 2},
+    "market_size_access": {"types": {"public_data", "observation"}, "minimum": 1},
+    "unit_economics": {"types": {"quote", "financial_record", "actual_transaction"}, "minimum": 1},
+    "competitive_position": {"types": {"public_data", "observation"}, "minimum": 1},
+    "delivery_feasibility": {"types": {"quote", "operational_test"}, "minimum": 1},
+    "legal_compliance": {"types": {"official_source", "compliance_review"}, "minimum": 1},
+    "risk_and_failure_modes": {
+        "types": {"counter_evidence", "public_data", "observation", "official_source"},
+        "minimum": 1,
+    },
+    "scale_fit": {"types": {"public_data", "observation", "estimate"}, "minimum": 1},
+    "transferability": {"types": {"documentation", "operational_test"}, "minimum": 1},
+    "capital_and_cash": {"types": {"financial_record", "quote", "actual_transaction"}, "minimum": 1},
+}
+
+
+def evaluate_build_readiness(readiness, evidence):
+    """Require source-backed evidence across every business and exit-readiness dimension."""
+    readiness = readiness if isinstance(readiness, dict) else {}
+    evidence_by_id = {str(item.get("id")): item for item in evidence}
+    dimensions = {}
+    blockers = []
+
+    for name, requirement in BUILD_READINESS_REQUIREMENTS.items():
+        entry = readiness.get(name)
+        if not isinstance(entry, dict):
+            blockers.append(name + ": assessment dimension is missing")
+            dimensions[name] = {"status": "missing", "verified_evidence_ids": []}
+            continue
+        rationale = str(entry.get("rationale") or "").strip()
+        evidence_ids = list(dict.fromkeys(
+            str(value) for value in entry.get("evidence_ids", [])
+            if str(value).strip()
+        ))
+        verified = []
+        invalid = []
+        for evidence_id in evidence_ids:
+            item = evidence_by_id.get(evidence_id)
+            if not item:
+                invalid.append(evidence_id + ": unknown evidence ID")
+                continue
+            if item.get("evidence_type") not in requirement["types"]:
+                invalid.append(
+                    evidence_id + ": evidence type " + str(item.get("evidence_type"))
+                    + " cannot verify " + name
+                )
+                continue
+            if item.get("latest_fetch_status") not in REACHABLE_EVIDENCE_STATUSES:
+                invalid.append(evidence_id + ": source is not verified reachable")
+                continue
+            verified.append(item)
+
+        dimension_blockers = []
+        if entry.get("status") != "verified":
+            dimension_blockers.append("dimension status must be verified")
+        if len(rationale) < 20:
+            dimension_blockers.append("a substantive evidence-based rationale is required")
+        if len(verified) < requirement["minimum"]:
+            dimension_blockers.append(
+                "requires at least " + str(requirement["minimum"])
+                + " qualifying reachable evidence record(s)"
+            )
+        if name == "buyer_demand":
+            buyer_sources = {item.get("source_url") for item in verified if item.get("source_url")}
+            if len(buyer_sources) < 2:
+                dimension_blockers.append("buyer demand requires two distinct direct-observation sources")
+        if name == "risk_and_failure_modes" and not any(
+            item.get("evidence_type") == "counter_evidence" for item in verified
+        ):
+            dimension_blockers.append("risk review must include at least one counter-evidence record")
+        blockers.extend(name + ": " + item for item in dimension_blockers)
+        blockers.extend(name + ": " + item for item in invalid)
+        dimensions[name] = {
+            "status": entry.get("status"),
+            "rationale": rationale,
+            "evidence_ids": evidence_ids,
+            "verified_evidence_ids": [item["id"] for item in verified],
+            "blockers": dimension_blockers + invalid,
+        }
+
+    reachable = [
+        item for item in evidence
+        if item.get("latest_fetch_status") in REACHABLE_EVIDENCE_STATUSES
+    ]
+    distinct_urls = {item.get("source_url") for item in reachable if item.get("source_url")}
+    distinct_domains = {
+        (urlparse(item.get("source_url") or "").hostname or "").lower()
+        for item in reachable
+        if item.get("source_url")
+    }
+    direct_observations = [
+        item for item in reachable if item.get("evidence_type") == "observation"
+    ]
+    if len(distinct_urls) < 3:
+        blockers.append("global evidence: at least three distinct reachable source URLs are required")
+    if len(distinct_domains) < 3:
+        blockers.append("global evidence: at least three distinct reachable source domains are required")
+    if len(direct_observations) < 2:
+        blockers.append("global evidence: at least two direct observations are required")
+
+    return {
+        "ready": not blockers,
+        "dimensions": dimensions,
+        "blocking_reasons": blockers,
+        "reachable_source_count": len(distinct_urls),
+        "reachable_source_domain_count": len(distinct_domains),
+        "direct_observation_count": len(direct_observations),
+        "required_dimensions": list(BUILD_READINESS_REQUIREMENTS),
+        "status": "ready_for_owner_review" if not blockers else "research_required",
+    }
+
 
 SCALE_TYPES = {
     "MICRO_LOCAL": "Micro / local",
