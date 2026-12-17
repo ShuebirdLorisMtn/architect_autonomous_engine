@@ -63,6 +63,7 @@ class MarketParticipantRepositoryTests(unittest.TestCase):
         self.assertEqual(regional["award_amount"], 1250000)
         self.assertEqual(regional["award_currency"], "USD")
         self.assertEqual(regional["place_state_code"], "12")
+        self.assertEqual(regional["naics_code_vintage"], "not_confirmed")
         second = self.repo.record_federal_award_recipients(
             self.opportunity["id"], awards, self.evidence_id
         )
