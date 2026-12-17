@@ -104,7 +104,14 @@ class WorkPackageTests(unittest.TestCase):
         self.assertEqual(revised["status"], "revision_required")
         with self.assertRaises(ValueError):
             self.repo.revise(package["id"], "strategy", "artifact://revision")
-        resubmitted = self.repo.revise(package["id"], "research", "artifact://revision-v2")
+        requeued = self.repo.revise(
+            package["id"], "research", "Add missing source provenance and address reviewer feedback"
+        )
+        self.assertEqual(requeued["status"], "queued")
+        self.assertEqual(requeued["evidence"], "")
+        self.assertIn("Missing source provenance", requeued["review_notes"])
+        self.repo.start(package["id"])
+        resubmitted = self.repo.submit_for_review(package["id"], "artifact://revision-v2")
         self.assertEqual(resubmitted["status"], "in_review")
         self.assertEqual(resubmitted["evidence"], "artifact://revision-v2")
 
