@@ -163,8 +163,31 @@ class VentureRepository:
               id TEXT PRIMARY KEY, signal_id TEXT NOT NULL, source_url TEXT NOT NULL,
               source_name TEXT NOT NULL, headline TEXT NOT NULL, published_at TEXT,
               fetched_at TEXT NOT NULL, fetch_status TEXT NOT NULL, result_json TEXT NOT NULL,
-              UNIQUE(signal_id, source_url),
               FOREIGN KEY(signal_id) REFERENCES market_signals(id));
+            CREATE TABLE IF NOT EXISTS signal_investigation_events(
+              id TEXT PRIMARY KEY, signal_id TEXT NOT NULL, event_type TEXT NOT NULL,
+              details_json TEXT NOT NULL, created_at TEXT NOT NULL,
+              FOREIGN KEY(signal_id) REFERENCES market_signals(id));
+            CREATE TRIGGER IF NOT EXISTS prevent_signal_source_update
+            BEFORE UPDATE ON signal_investigation_sources
+            BEGIN
+              SELECT RAISE(ABORT, 'Signal source records are immutable');
+            END;
+            CREATE TRIGGER IF NOT EXISTS prevent_signal_source_delete
+            BEFORE DELETE ON signal_investigation_sources
+            BEGIN
+              SELECT RAISE(ABORT, 'Signal source records are immutable');
+            END;
+            CREATE TRIGGER IF NOT EXISTS prevent_signal_investigation_event_update
+            BEFORE UPDATE ON signal_investigation_events
+            BEGIN
+              SELECT RAISE(ABORT, 'Signal investigation events are immutable');
+            END;
+            CREATE TRIGGER IF NOT EXISTS prevent_signal_investigation_event_delete
+            BEFORE DELETE ON signal_investigation_events
+            BEGIN
+              SELECT RAISE(ABORT, 'Signal investigation events are immutable');
+            END;
             CREATE TABLE IF NOT EXISTS discovery_runs(
               id TEXT PRIMARY KEY, started_at TEXT NOT NULL, completed_at TEXT NOT NULL,
               status TEXT NOT NULL, retrieved_count INTEGER NOT NULL, details_json TEXT NOT NULL);
