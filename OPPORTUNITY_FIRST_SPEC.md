@@ -228,3 +228,5 @@ The dashboard must not ask the owner to supply business ideas or seed fake candi
 Manual opportunity creation is disabled at the API boundary. A future research investigator must verify the signal through primary sources, competitor/substitute analysis, direct customer evidence where possible, reachable market sizing, operating feasibility, and traceable economics before creating an opportunity record. No synthetic records may appear in operational views.
 
 An opportunity with sourced evidence can receive an idempotent 12-specialist research plan. Each role owns one unique deliverable with acceptance criteria, explicit dependencies, and independent review. Downstream work waits for accepted dependencies. This plan is a research and diligence workflow, not a declaration that a business should be built.
+
+Sale and wind-down transitions require real approval records in the shared owner-approval queue. Request the relevant approval, review it in the owner queue, and only then submit the completion evidence. A sale cannot complete until an offer has been recorded. A non-empty approval string alone is never sufficient.
