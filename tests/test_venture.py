@@ -44,7 +44,7 @@ class VentureFoundationTests(unittest.TestCase):
                     "fetched_at": "2026-12-17T00:01:00Z",
                     "http_status": 200, "content_type": "text/html",
                     "content_sha256": "test-hash-" + key,
-                    "status": "reachable_metadata_only",
+                    "status": "reachable_dataset",
                 },
             )
             records[key] = evidence_id
@@ -91,6 +91,28 @@ class VentureFoundationTests(unittest.TestCase):
             },
         }
         return records, readiness
+
+    def test_metadata_only_source_reachability_cannot_satisfy_build_readiness(self):
+        from architect.venture import evaluate_build_readiness
+        evidence = [{
+            "id": "e1", "evidence_type": "observation",
+            "source_url": "https://buyer.example/interview",
+            "latest_fetch_status": "reachable_metadata_only",
+        }]
+        readiness = {
+            name: {"status": "verified", "evidence_ids": ["e1"],
+                   "rationale": "This is a deliberately unsupported test assertion."}
+            for name in (
+                "buyer_demand", "market_size_access", "unit_economics",
+                "competitive_position", "delivery_feasibility", "legal_compliance",
+                "risk_and_failure_modes", "scale_fit", "transferability", "capital_and_cash",
+            )
+        }
+        result = evaluate_build_readiness(readiness, evidence)
+        self.assertFalse(result["ready"])
+        self.assertTrue(any("source is not verified reachable" in item
+                            for item in result["blocking_reasons"]))
+        self.assertEqual(result["reachable_source_count"], 0)
 
     def test_new_database_starts_without_fake_opportunities_or_businesses(self):
         self.assertEqual(self.repo.opportunities(), [])
@@ -167,7 +189,7 @@ class VentureFoundationTests(unittest.TestCase):
                     "requested_url": url, "final_url": url,
                     "domain": "publisher.example", "fetched_at": "2026-12-17T00:00:00Z",
                     "http_status": 200, "content_type": "text/html",
-                    "content_sha256": "abc123", "status": "reachable_metadata_only",
+                    "content_sha256": "abc123", "status": "reachable_dataset",
                     "page_title": "Industry report", "page_description": "Publisher summary",
                     "canonical_url": url, "excerpt": "Short source excerpt.",
                     "error": None,
@@ -276,7 +298,7 @@ class VentureFoundationTests(unittest.TestCase):
             "published_at": "2026-12-17T00:00:00Z",
         }
         fetch = {
-            "status": "reachable_metadata_only", "domain": "publisher.example",
+            "status": "reachable_dataset", "domain": "publisher.example",
             "fetched_at": "2026-12-17T00:01:00Z", "page_title": "Related report",
         }
         source_id = self.repo.record_signal_investigation_source(
