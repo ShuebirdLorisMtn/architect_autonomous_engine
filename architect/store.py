@@ -42,6 +42,23 @@ class Store:
             CREATE TABLE IF NOT EXISTS memories(id TEXT PRIMARY KEY,project_id TEXT,scope TEXT NOT NULL,category TEXT NOT NULL,content TEXT NOT NULL,evidence TEXT NOT NULL,confidence REAL NOT NULL,created_at TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT,project_id TEXT,event TEXT NOT NULL,details TEXT NOT NULL,created_at TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS integrations(id TEXT PRIMARY KEY,name TEXT NOT NULL,kind TEXT NOT NULL,status TEXT NOT NULL,config_json TEXT NOT NULL,updated_at TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS action_approval_consumptions(
+                approval_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, action_name TEXT NOT NULL,
+                payload_hash TEXT NOT NULL, consumed_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS action_audit(
+                id TEXT PRIMARY KEY, project_id TEXT NOT NULL, approval_id TEXT NOT NULL,
+                action_name TEXT NOT NULL, payload_hash TEXT NOT NULL,
+                outcome TEXT NOT NULL, result_hash TEXT, created_at TEXT NOT NULL
+            );
+            CREATE TRIGGER IF NOT EXISTS prevent_action_audit_update
+            BEFORE UPDATE ON action_audit BEGIN
+                SELECT RAISE(ABORT, 'Action audit records are immutable');
+            END;
+            CREATE TRIGGER IF NOT EXISTS prevent_action_audit_delete
+            BEFORE DELETE ON action_audit BEGIN
+                SELECT RAISE(ABORT, 'Action audit records are immutable');
+            END;
             CREATE TABLE IF NOT EXISTS schedules(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,name TEXT NOT NULL,interval_minutes INTEGER NOT NULL,enabled INTEGER NOT NULL,next_run TEXT,created_at TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS scheduler_leases(name TEXT PRIMARY KEY,owner TEXT NOT NULL,lease_until TEXT NOT NULL,heartbeat_at TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id);
@@ -240,6 +257,34 @@ class Store:
                 (name, owner),
             )
             return cur.rowcount == 1
+
+    def consume_action_approval(self, project_id, approval_id, action_name, payload_hash):
+        with self.db() as c:
+            approval = c.execute(
+                "SELECT status,action FROM approvals WHERE id=? AND project_id=?",
+                (approval_id, project_id),
+            ).fetchone()
+            if not approval or approval["status"] != "approved" or approval["action"] != action_name:
+                return False
+            try:
+                c.execute(
+                    "INSERT INTO action_approval_consumptions VALUES(?,?,?,?,?)",
+                    (approval_id, project_id, action_name, payload_hash, utcnow()),
+                )
+            except sqlite3.IntegrityError:
+                return False
+            return True
+
+    def record_action_audit(self, project_id, approval_id, action_name,
+                            payload_hash, outcome, result_hash=None):
+        audit_id = str(uuid.uuid4())
+        with self.db() as c:
+            c.execute(
+                "INSERT INTO action_audit VALUES(?,?,?,?,?,?,?,?)",
+                (audit_id, project_id, approval_id, action_name, payload_hash,
+                 outcome, result_hash, utcnow()),
+            )
+        return audit_id
 
     def add_integration(self,name,kind,status="not_configured",config=None):
         _reject_secret_config(config or {})
