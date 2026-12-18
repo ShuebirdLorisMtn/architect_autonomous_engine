@@ -39,6 +39,42 @@ class ArchitectPlatformTests(unittest.TestCase):
         self.tmp.cleanup()
         object.__setattr__(SETTINGS, "owner_token", self.original_owner_token)
 
+    def test_learning_records_are_evidence_linked_append_only_and_workspace_scoped(self):
+        one = self.store.create_project("Learning One", "first workspace")
+        two = self.store.create_project("Learning Two", "second workspace")
+        agency_id = self.store.record_learning(
+            "agency", "success", "A repeated onboarding problem",
+            "Tested a shorter setup flow", "More users completed setup",
+            "Shorter setup reduced friction in this observed test",
+            "test-run:agency-001", evidence_class="verified_fact",
+        )
+        project_id = self.store.record_learning(
+            "project", "failure", "A project-specific offer test",
+            "Tested a premium bundle", "No buyer accepted the quoted price",
+            "Do not assume willingness to pay without direct buyer evidence",
+            "experiment:project-001", evidence_class="hypothesis",
+            project_id=one["id"],
+        )
+        one_lessons = self.store.learning_records(one["id"])
+        two_lessons = self.store.learning_records(two["id"])
+        self.assertEqual({item["id"] for item in one_lessons}, {agency_id, project_id})
+        self.assertEqual({item["id"] for item in two_lessons}, {agency_id})
+        with self.store.db() as db:
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.execute("UPDATE learning_records SET lesson='tampered' WHERE id=?", (agency_id,))
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.execute("DELETE FROM learning_records WHERE id=?", (agency_id,))
+        with self.assertRaises(ValueError):
+            self.store.record_learning(
+                "project", "success", "Trigger", "Action", "Result", "Lesson",
+                "evidence:missing-project", project_id="not-a-real-project",
+            )
+        with self.assertRaises(ValueError):
+            self.store.record_learning(
+                "agency", "success", "Trigger", "Action", "Result", "Lesson",
+                "evidence:missing-class", evidence_class="certain",
+            )
+
     def test_integration_config_rejects_nested_credentials_before_persistence(self):
         for config in (
             {"api_key": "must-not-be-stored"},
