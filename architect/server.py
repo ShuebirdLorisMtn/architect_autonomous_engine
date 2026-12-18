@@ -51,6 +51,7 @@ def make_handler(manager):
                 self.send_header("Content-Length",str(len(data))); self.end_headers(); self.wfile.write(data); return
             if path.startswith("/api/") and not self.require_owner(): return
             if path=="/api/status": return self.send_json(manager.dashboard())
+            if path=="/api/controls": return self.send_json(manager.store.agency_controls())
             if path=="/api/opportunities": return self.send_json(manager.venture.opportunities())
             if path.startswith("/api/opportunities/") and path.endswith("/market-participants"):
                 oid=path.split("/")[-2]
@@ -286,6 +287,10 @@ def make_handler(manager):
                     level=str(data.get("level",""))
                     manager.store.set_trust(pid,level)
                     return self.send_json({"status":"updated","level":level})
+                if self.path=="/api/controls/emergency-stop":
+                    enabled=data.get("enabled")
+                    controls=manager.store.set_emergency_stop(enabled, actor="owner")
+                    return self.send_json({"status":"updated","controls":controls})
                 if self.path=="/api/learning":
                     rid=manager.store.record_learning(
                         scope=str(data.get("scope","agency")),
