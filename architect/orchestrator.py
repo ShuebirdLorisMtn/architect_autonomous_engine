@@ -28,9 +28,15 @@ class ChiefArchitect:
     def __init__(self, model, store):
         self.model,self.store=model,store
 
-    def charter(self, idea, agency_memory):
+    def charter(self, idea, agency_memory, project_id=None):
         context="\n".join(x["content"] for x in agency_memory[:8])
-        prompt=f"Owner's business brief: {idea}\nAgency lessons: {context}\nCreate a concise project charter: goal, customer, constraints, assumptions, workstreams, dependencies, risks, definition of done, and first validation milestone. Do not invent evidence."
+        learning = self.store.learning_records(project_id=project_id, include_agency=True, limit=30)
+        lessons = "\n".join(
+            f"- [{item['scope']} / {item['evidence_class']} / {item['event_type']}] "
+            f"{item['lesson']} (evidence: {item['evidence_ref']})"
+            for item in learning
+        )
+        prompt=f"Owner's business brief: {idea}\nAgency memories: {context}\nEvidence-linked lessons from prior work: {lessons}\nTreat hypotheses and estimates as unproven; prefer verified lessons, preserve project isolation, and do not transfer project-private details into agency-wide knowledge. Create a concise project charter: goal, customer, constraints, assumptions, workstreams, dependencies, risks, definition of done, and first validation milestone. Do not invent evidence."
         answer=self.model.complete("You are the Chief Architect. Coordinate specialist expertise, identify dependencies, challenge unsupported assumptions, and keep the owner in control.",prompt)
         if not answer:
             answer=f"""PROJECT CHARTER — OFFLINE TEMPLATE
@@ -940,7 +946,7 @@ class AgencyManager:
         project=self.store.project(pid)
         if not project: raise ValueError("Project not found")
         memories=self.store.memories(pid)
-        charter=self.chief.charter(project["idea"],memories)
+        charter=self.chief.charter(project["idea"],memories,pid)
         self.store.add_task(pid,"Chief Architect","Project charter and delegation",charter)
         context=charter
         results=[]
