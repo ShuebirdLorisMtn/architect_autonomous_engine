@@ -42,8 +42,11 @@ class ActionGateway:
             payload, sort_keys=True, separators=(",", ":"), default=str
         )
         payload_hash = hashlib.sha256(serialized_payload.encode()).hexdigest()
+        cost_amount = payload.get("approved_cost_amount") if isinstance(payload, dict) else None
+        cost_currency = payload.get("approved_cost_currency") if isinstance(payload, dict) else None
         if not self.store.consume_action_approval(
-            project_id, approval_id, action_name, payload_hash
+            project_id, approval_id, action_name, payload_hash,
+            cost_amount=cost_amount, cost_currency=cost_currency,
         ):
             raise ApprovalRequired(
                 "A matching, approved, unused owner approval is required"
