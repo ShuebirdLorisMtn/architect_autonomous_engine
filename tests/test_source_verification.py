@@ -134,5 +134,69 @@ class SourceVerificationTests(unittest.TestCase):
         self.assertIn("response size", result["error"])
 
 
+    def test_metadata_service_and_ipv6_private_addresses_are_rejected(self):
+        calls = []
+        verifier = SourceVerifier(
+            connection_factory=lambda *args, **kwargs: calls.append(args),
+            resolver=lambda host: "93.184.216.34",
+        )
+        for url in (
+            "https://169.254.169.254/latest/meta-data/",
+            "https://[fd00::1]/internal",
+            "https://[::1]/",
+            "https://192.168.1.1/",
+            "https://172.16.0.1/",
+        ):
+            with self.subTest(url=url):
+                result = verifier.verify_url(url)
+                self.assertEqual(result["status"], "unreachable_or_rejected")
+        self.assertEqual(calls, [])
+
+    def test_credentials_and_nonstandard_https_ports_are_rejected(self):
+        calls = []
+        verifier = SourceVerifier(
+            connection_factory=lambda *args, **kwargs: calls.append(args),
+            resolver=lambda host: "93.184.216.34",
+        )
+        for url in (
+            "https://user:password@source.example/private",
+            "https://source.example:8443/private",
+        ):
+            with self.subTest(url=url):
+                result = verifier.verify_url(url)
+                self.assertEqual(result["status"], "unreachable_or_rejected")
+        self.assertEqual(calls, [])
+
+    def test_redirect_to_non_https_is_rejected_before_second_connection(self):
+        first = FakeConnection(FakeResponse(
+            status=302,
+            headers={"Location": "http://source.example/insecure", "Content-Length": "0"},
+        ))
+        calls = []
+        verifier = SourceVerifier(
+            connection_factory=lambda *args, **kwargs: calls.append(args) or first,
+            resolver=lambda host: "93.184.216.34",
+        )
+        result = verifier.verify_url("https://source.example/redirect")
+        self.assertEqual(result["status"], "unreachable_or_rejected")
+        self.assertEqual(len(calls), 1)
+        self.assertIn("HTTPS", result["error"])
+
+    def test_dns_resolver_rejects_hostname_with_mixed_public_and_private_answers(self):
+        import socket
+        original = socket.getaddrinfo
+        def mixed_answers(host, port, type=None):
+            return [
+                (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443)),
+                (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.9", 443)),
+            ]
+        socket.getaddrinfo = mixed_answers
+        try:
+            with self.assertRaisesRegex(ValueError, "non-public"):
+                SourceVerifier._resolve_public_ip("mixed.example")
+        finally:
+            socket.getaddrinfo = original
+
+
 if __name__ == "__main__":
     unittest.main()
