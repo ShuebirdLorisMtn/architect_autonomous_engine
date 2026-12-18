@@ -13,9 +13,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from .domains import registrable_domain
 
+# A successful page fetch proves only reachability. It does not verify the
+# assertions attached to an evidence record and must never satisfy a build gate.
+# Only structured source data with a retained provenance record can qualify here.
 REACHABLE_EVIDENCE_STATUSES = {
-    "reachable_metadata_only",
-    "reachable_unsupported_content_type",
     "reachable_api_data",
     "reachable_dataset",
 }
