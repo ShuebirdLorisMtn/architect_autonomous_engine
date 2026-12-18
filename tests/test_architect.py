@@ -98,7 +98,7 @@ class ArchitectPlatformTests(unittest.TestCase):
         self.assertEqual([x["name"] for x in self.store.schedules(one_id)], ["Private schedule"])
         self.assertEqual(self.store.schedules(two_id), [])
         self.assertEqual([x["event"] for x in self.store.events(one_id)], ["private.event", "project.created"])
-        self.assertEqual(self.store.events(two_id), [])
+        self.assertEqual([x["event"] for x in self.store.events(two_id)], ["project.created"])
 
     def test_agency_memory_is_shared_but_project_memory_is_not(self):
         one=self.store.create_project("One","idea one")
