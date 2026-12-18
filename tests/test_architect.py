@@ -1014,9 +1014,10 @@ class ArchitectPlatformTests(unittest.TestCase):
             def execute(self,payload): return {"accepted":payload["value"]}
         gateway.register("publish",Adapter())
         aid=self.store.request_approval(p["id"],"publish","owner reviewed")
+        self.store.decide_approval(aid,"approved")
         with self.assertRaises(ApprovalRequired):
             gateway.execute(p["id"],"publish",aid,{"value":"draft"})
-        self.store.decide_approval(aid,"approved")
+        self.store.set_trust(p["id"], "TRUSTED")
         self.assertEqual(gateway.execute(p["id"],"publish",aid,{"value":"draft"}),{"accepted":"draft"})
         with self.assertRaises(ApprovalRequired):
             gateway.execute(p["id"],"publish",aid,{"value":"draft"})
