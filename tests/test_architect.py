@@ -12,6 +12,7 @@ from architect.integrations import IntegrationRegistry
 from architect.orchestrator import AgencyManager
 from architect.store import Store
 from architect.server import ArchitectHTTPServer, make_handler
+from architect.config import SETTINGS
 
 class OfflineModel:
     connected = False
@@ -27,6 +28,8 @@ class LocalModel:
 
 class ArchitectPlatformTests(unittest.TestCase):
     def setUp(self):
+        self.original_owner_token = SETTINGS.owner_token
+        object.__setattr__(SETTINGS, "owner_token", "test-owner-token-with-at-least-32-characters")
         self.tmp=tempfile.TemporaryDirectory()
         self.root=Path(self.tmp.name)
         self.store=Store(self.root/"test.db")
@@ -34,6 +37,7 @@ class ArchitectPlatformTests(unittest.TestCase):
 
     def tearDown(self):
         self.tmp.cleanup()
+        object.__setattr__(SETTINGS, "owner_token", self.original_owner_token)
 
     def test_project_workspaces_are_isolated(self):
         one=self.store.create_project("One","idea one")
