@@ -323,8 +323,8 @@ def main():
         return
     if not is_loopback(args.host) and not SETTINGS.allow_remote:
         parser.error("Remote binding is disabled. Set ARCHITECT_ALLOW_REMOTE=true only behind an authenticated HTTPS reverse proxy.")
-    if not is_loopback(args.host) and not SETTINGS.owner_token:
-        parser.error("Remote binding requires ARCHITECT_OWNER_TOKEN.")
+    if not SETTINGS.owner_token or len(SETTINGS.owner_token) < 32:
+        parser.error("Serving requires ARCHITECT_OWNER_TOKEN with at least 32 characters. Generate a unique random token and keep it private.")
     scheduler=Scheduler(manager)
     scheduler.start()
     server=ArchitectHTTPServer((args.host,args.port),make_handler(manager))
