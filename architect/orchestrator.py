@@ -572,6 +572,34 @@ class AgencyManager:
         reviewed_package = self.work_packages.review(
             package_id, reviewer_key, accepted, notes
         )
+        learning_project_id = package.get("project_id")
+        if (
+            learning_project_id
+            and not str(learning_project_id).startswith("opportunity:")
+            and self.store.project(learning_project_id)
+        ):
+            self.store.record_learning(
+                scope="project",
+                project_id=learning_project_id,
+                event_type="success" if accepted else "failure",
+                trigger="Independent review of " + str(package.get("title") or package.get("deliverable") or "work package"),
+                action_taken=(
+                    "Lead agent " + str(package.get("lead_agent"))
+                    + " submitted work; independent reviewer " + str(reviewer_key)
+                    + " assessed every acceptance criterion."
+                ),
+                observed_result=(
+                    "Artifact review status: " + str(reviewed_package["status"])
+                    + ". " + notes
+                    + " External source verification was not performed."
+                ),
+                lesson=(
+                    "Internal artifact quality outcome only; do not treat this review as proof "
+                    "of customer demand, supplier validity, or real-world business performance."
+                ),
+                evidence_ref="work_package:" + str(package_id),
+                evidence_class="hypothesis",
+            )
         return {
             "status": reviewed_package["status"],
             "reviewer": reviewer_key,
