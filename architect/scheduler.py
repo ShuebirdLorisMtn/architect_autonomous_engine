@@ -34,9 +34,11 @@ class Scheduler:
             self.thread.join(timeout=2)
 
     def run_once(self):
-        recovered = self.manager.work_packages.recover_interrupted()
-        if recovered:
-            LOG.warning("Recovered %s interrupted work packages", len(recovered))
+        work_packages = getattr(self.manager, "work_packages", None)
+        if work_packages is not None:
+            recovered = work_packages.recover_interrupted()
+            if recovered:
+                LOG.warning("Recovered %s interrupted work packages", len(recovered))
         interval = max(5, SETTINGS.discovery_interval_minutes)
         if self.manager.venture.discovery_due(interval):
             try:
