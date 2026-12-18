@@ -47,7 +47,7 @@ class ArchitectPlatformTests(unittest.TestCase):
             "agency", "success", "A repeated onboarding problem",
             "Tested a shorter setup flow", "More users completed setup",
             "Shorter setup reduced friction in this observed test",
-            "test-run:agency-001", evidence_class="verified_fact",
+            "test-run:agency-001", evidence_class="hypothesis",
         )
         project_id = self.store.record_learning(
             "project", "failure", "A project-specific offer test",
@@ -74,6 +74,11 @@ class ArchitectPlatformTests(unittest.TestCase):
             self.store.record_learning(
                 "agency", "success", "Trigger", "Action", "Result", "Lesson",
                 "evidence:missing-class", evidence_class="certain",
+            )
+        with self.assertRaisesRegex(ValueError, "immutable owner-verified claim"):
+            self.store.record_learning(
+                "agency", "success", "Trigger", "Action", "Result", "Lesson",
+                "not-a-verified-source", evidence_class="verified_fact",
             )
 
     def test_emergency_stop_defaults_on_and_persistently_blocks_external_actions(self):
