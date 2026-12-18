@@ -1,5 +1,8 @@
 """Safe public HTTPS source reachability checks; never claim a source's assertions are true."""
+import csv
 import hashlib
+import io
+import json
 import http.client
 import ipaddress
 import socket
