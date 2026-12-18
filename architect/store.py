@@ -3,7 +3,7 @@ import re
 import sqlite3
 import uuid
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from .config import SETTINGS
 
@@ -38,7 +38,7 @@ class Store:
             CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,name TEXT NOT NULL,idea TEXT NOT NULL,status TEXT NOT NULL,trust_level TEXT NOT NULL DEFAULT 'TRAINING',created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,agent TEXT NOT NULL,title TEXT NOT NULL,details TEXT NOT NULL,status TEXT NOT NULL,created_at TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS artifacts(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,kind TEXT NOT NULL,title TEXT NOT NULL,path TEXT NOT NULL,created_at TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS approvals(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,action TEXT NOT NULL,details TEXT NOT NULL,status TEXT NOT NULL,created_at TEXT NOT NULL,decided_at TEXT);
+            CREATE TABLE IF NOT EXISTS approvals(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,action TEXT NOT NULL,details TEXT NOT NULL,status TEXT NOT NULL,created_at TEXT NOT NULL,decided_at TEXT,expires_at TEXT);
             CREATE TABLE IF NOT EXISTS memories(id TEXT PRIMARY KEY,project_id TEXT,scope TEXT NOT NULL,category TEXT NOT NULL,content TEXT NOT NULL,evidence TEXT NOT NULL,confidence REAL NOT NULL,created_at TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT,project_id TEXT,event TEXT NOT NULL,details TEXT NOT NULL,created_at TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS integrations(id TEXT PRIMARY KEY,name TEXT NOT NULL,kind TEXT NOT NULL,status TEXT NOT NULL,config_json TEXT NOT NULL,updated_at TEXT NOT NULL);
@@ -64,6 +64,16 @@ class Store:
             CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id);
             CREATE INDEX IF NOT EXISTS idx_memories_scope ON memories(project_id,scope,category);
             """)
+            approval_columns = {
+                row["name"] for row in c.execute("PRAGMA table_info(approvals)")
+            }
+            if "expires_at" not in approval_columns:
+                c.execute("ALTER TABLE approvals ADD COLUMN expires_at TEXT")
+                c.execute(
+                    "UPDATE approvals SET expires_at=? WHERE expires_at IS NULL",
+                    ((datetime.now(timezone.utc) + timedelta(hours=24)).isoformat(),),
+                )
+            c.execute("CREATE INDEX IF NOT EXISTS idx_approvals_expiry ON approvals(status,expires_at)")
     @contextmanager
     def db(self):
         connection = sqlite3.connect(self.path, timeout=30)
@@ -123,11 +133,22 @@ class Store:
         with self.db() as c:
             return [dict(x) for x in c.execute("SELECT * FROM artifacts WHERE project_id=? ORDER BY created_at DESC",(pid,))]
 
-    def request_approval(self, pid, action, details):
+    def request_approval(self, pid, action, details, expires_in_hours=24):
+        """Create a single-use approval that expires after a bounded lifetime."""
+        try:
+            lifetime = float(expires_in_hours)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Approval lifetime must be between 1 and 168 hours") from exc
+        if not 1 <= lifetime <= 168:
+            raise ValueError("Approval lifetime must be between 1 and 168 hours")
         aid = str(uuid.uuid4())
+        created_at = datetime.now(timezone.utc)
+        expires_at = (created_at + timedelta(hours=lifetime)).isoformat()
         with self.db() as c:
-            c.execute("INSERT INTO approvals VALUES(?,?,?,?,?,?,?)",
-                      (aid,pid,action,details,"pending",utcnow(),None))
+            c.execute(
+                "INSERT INTO approvals(id,project_id,action,details,status,created_at,decided_at,expires_at) VALUES(?,?,?,?,?,?,?,?)",
+                (aid,pid,action,details,"pending",created_at.isoformat(),None,expires_at),
+            )
         self.event(pid,"approval.requested",action)
         return aid
 
@@ -261,10 +282,16 @@ class Store:
     def consume_action_approval(self, project_id, approval_id, action_name, payload_hash):
         with self.db() as c:
             approval = c.execute(
-                "SELECT status,action FROM approvals WHERE id=? AND project_id=?",
+                "SELECT status,action,expires_at FROM approvals WHERE id=? AND project_id=?",
                 (approval_id, project_id),
             ).fetchone()
-            if not approval or approval["status"] != "approved" or approval["action"] != action_name:
+            if (
+                not approval
+                or approval["status"] != "approved"
+                or approval["action"] != action_name
+                or not approval["expires_at"]
+                or approval["expires_at"] <= utcnow()
+            ):
                 return False
             try:
                 c.execute(
