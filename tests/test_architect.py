@@ -1136,6 +1136,10 @@ class ArchitectPlatformTests(unittest.TestCase):
         with self.assertRaises(ApprovalRequired):
             gateway.execute(project["id"], "purchase", approval_id, payload)
         self.store.configure_action_budget(project["id"], 50, 45, "USD")
+        with self.assertRaises(ValueError):
+            self.store.configure_action_budget(project["id"], float("nan"), 1, "USD")
+        with self.assertRaises(ValueError):
+            self.store.configure_action_budget(project["id"], 10, float("inf"), "USD")
         altered = {**payload, "approved_cost_amount": 39}
         with self.assertRaises(ApprovalRequired):
             gateway.execute(project["id"], "purchase", approval_id, altered)
