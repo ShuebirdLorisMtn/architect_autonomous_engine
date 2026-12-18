@@ -166,10 +166,18 @@ class Store:
 
     def approvals(self, pid=None):
         with self.db() as c:
+            query = """
+                SELECT a.*, e.expires_at
+                FROM approvals a
+                LEFT JOIN approval_expirations e ON e.approval_id=a.id
+            """
             if pid:
-                rows = c.execute("SELECT * FROM approvals WHERE project_id=? ORDER BY created_at DESC",(pid,))
+                rows = c.execute(
+                    query + " WHERE a.project_id=? ORDER BY a.created_at DESC",
+                    (pid,),
+                )
             else:
-                rows = c.execute("SELECT * FROM approvals ORDER BY created_at DESC")
+                rows = c.execute(query + " ORDER BY a.created_at DESC")
             return [dict(x) for x in rows]
 
     def remember(self, project_id, scope, category, content, evidence="", confidence=0.5):
