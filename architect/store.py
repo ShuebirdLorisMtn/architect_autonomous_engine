@@ -1,4 +1,5 @@
 import json
+import re
 import sqlite3
 import uuid
 from contextlib import contextmanager
@@ -6,7 +7,23 @@ from datetime import datetime, timezone
 from pathlib import Path
 from .config import SETTINGS
 
-def utcnow():
+\n\ndef _reject_secret_config(value, path="integration.config"):
+    """Prevent credentials from being persisted in the plaintext integration table."""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            normalized = re.sub(r"[^a-z0-9]", "", str(key).lower())
+            if any(marker in normalized for marker in (
+                "apikey", "secret", "password", "passwd", "token",
+                "credential", "privatekey", "authorization", "accesskey",
+            )):
+                raise ValueError(
+                    f"{path}.{key} looks like credential material; configure secrets via environment"
+                )
+            _reject_secret_config(item, f"{path}.{key}")
+    elif isinstance(value, (list, tuple)):
+        for index, item in enumerate(value):
+            _reject_secret_config(item, f"{path}[{index}]")
+\ndef utcnow():
     return datetime.now(timezone.utc).isoformat()
 
 class Store:
@@ -179,6 +196,7 @@ class Store:
             return [dict(x) for x in rows]
 
     def add_integration(self,name,kind,status="not_configured",config=None):
+        _reject_secret_config(config or {})
         iid=str(uuid.uuid4())
         with self.db() as c:
             c.execute("INSERT INTO integrations VALUES(?,?,?,?,?,?)",
