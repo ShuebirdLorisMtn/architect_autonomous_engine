@@ -119,6 +119,12 @@ def make_handler(manager):
             if path=="/api/integrations":
                 return self.send_json([x.__dict__ for x in IntegrationRegistry().statuses()])
             if path=="/api/memories": return self.send_json(manager.store.memories())
+            if path=="/api/learning": return self.send_json(manager.store.learning_records())
+            if path.startswith("/api/project/") and path.endswith("/learning"):
+                pid=path.split("/")[-2]
+                if not manager.store.project(pid):
+                    return self.send_json({"error":"Project not found"},404)
+                return self.send_json(manager.store.learning_records(pid, include_agency=True))
             if path.startswith("/api/project/"):
                 pid=path.rsplit("/",1)[-1]
                 item=manager.detail(pid)
@@ -280,6 +286,16 @@ def make_handler(manager):
                     level=str(data.get("level",""))
                     manager.store.set_trust(pid,level)
                     return self.send_json({"status":"updated","level":level})
+                if self.path=="/api/learning":
+                    rid=manager.store.record_learning(
+                        scope=str(data.get("scope","agency")),
+                        event_type=str(data.get("event_type","experiment")),
+                        trigger=data.get("trigger"), action_taken=data.get("action_taken"),
+                        observed_result=data.get("observed_result"), lesson=data.get("lesson"),
+                        evidence_ref=data.get("evidence_ref"),
+                        evidence_class=str(data.get("evidence_class","hypothesis")),
+                        project_id=data.get("project_id"))
+                    return self.send_json({"id":rid,"status":"learning_recorded"},201)
                 if self.path=="/api/memories":
                     mid=manager.store.remember(data.get("project_id"),str(data.get("scope","agency")),
                         str(data.get("category","lesson")),str(data.get("content","")),
