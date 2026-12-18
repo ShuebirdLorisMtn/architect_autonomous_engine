@@ -670,22 +670,31 @@ class ArchitectPlatformTests(unittest.TestCase):
             "api-business", approval["approval_id"], "launch://verified"
         )
 
+        from architect.config import SETTINGS
+        original_token = SETTINGS.owner_token
+        object.__setattr__(SETTINGS, "owner_token", "test-owner-token-with-at-least-32-characters")
         server = ArchitectHTTPServer(("127.0.0.1", 0), make_handler(self.manager))
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         base = "http://127.0.0.1:" + str(server.server_address[1])
 
-        def request(path, payload=None):
+        def request(path, payload=None, token="test-owner-token-with-at-least-32-characters"):
             body = None if payload is None else json.dumps(payload).encode()
+            headers = {"Authorization": "Bearer " + token} if token else {}
+            if body is not None:
+                headers["Content-Type"] = "application/json"
             req = urllib.request.Request(
-                base + path, data=body,
-                headers={"Content-Type": "application/json"} if body is not None else {},
+                base + path, data=body, headers=headers,
                 method="POST" if body is not None else "GET",
             )
             with urllib.request.urlopen(req, timeout=5) as response:
                 return json.loads(response.read())
 
         try:
+            for bad_token in ("", "incorrect-owner-token"):
+                with self.assertRaises(urllib.error.HTTPError) as rejected:
+                    request("/api/status", token=bad_token)
+                self.assertEqual(rejected.exception.code, 401)
             listing = request(
                 "/api/business-continuity/api-business/request-listing-approval",
                 {"details": "Owner reviewed public sale listing and disclosures"},
@@ -714,6 +723,7 @@ class ArchitectPlatformTests(unittest.TestCase):
             server.shutdown()
             server.server_close()
             thread.join(timeout=5)
+            object.__setattr__(SETTINGS, "owner_token", original_token)
 
     def test_assigned_reviewer_checks_every_criterion_and_cannot_verify_sources(self):
         class ReviewModel:
