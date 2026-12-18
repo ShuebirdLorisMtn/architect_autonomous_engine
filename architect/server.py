@@ -52,6 +52,12 @@ def make_handler(manager):
             if path.startswith("/api/") and not self.require_owner(): return
             if path=="/api/status": return self.send_json(manager.dashboard())
             if path=="/api/controls": return self.send_json(manager.store.agency_controls())
+            if path=="/api/action-audit":
+                project_id=parse_qs(urlparse(self.path).query).get("project_id",[None])[0]
+                return self.send_json(manager.store.action_audit_records(project_id))
+            if path=="/api/action-idempotency":
+                project_id=parse_qs(urlparse(self.path).query).get("project_id",[None])[0]
+                return self.send_json(manager.store.action_idempotency_records(project_id))
             if path.startswith("/api/project/") and path.endswith("/budget"):
                 pid=path.split("/")[-2]
                 if not manager.store.project(pid):
