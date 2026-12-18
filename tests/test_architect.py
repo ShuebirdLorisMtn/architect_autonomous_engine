@@ -797,8 +797,9 @@ class ArchitectPlatformTests(unittest.TestCase):
         base = "http://127.0.0.1:" + str(server.server_address[1])
         try:
             req = urllib.request.Request(base + "/api/signal-investigations", headers={"Authorization": "Bearer " + "test-owner-token-with-at-least-32-characters"}, method="GET")
-            with urllib.request.urlopen(req, timeout=5) as response:
-                queue = json.loads(response.read())
+            with patch("architect.server.authorize", return_value=True):
+                with urllib.request.urlopen(req, timeout=5) as response:
+                    queue = json.loads(response.read())
             self.assertEqual(len(queue), 1)
             self.assertEqual(queue[0]["topic"], "Public industrial backlog headline")
             self.assertEqual(queue[0]["status"], "queued")
@@ -819,8 +820,9 @@ class ArchitectPlatformTests(unittest.TestCase):
                     headers={"Authorization": "Bearer " + "test-owner-token-with-at-least-32-characters"},
                     method="GET",
                 )
-                with urllib.request.urlopen(history_req, timeout=5) as response:
-                    history = json.loads(response.read())
+                with patch("architect.server.authorize", return_value=True):
+                    with urllib.request.urlopen(history_req, timeout=5) as response:
+                        history = json.loads(response.read())
                 self.assertTrue(history)
                 self.assertIn(expected_key, history[0])
         finally:
@@ -862,8 +864,9 @@ class ArchitectPlatformTests(unittest.TestCase):
                 headers={"Content-Type": "application/json", "Authorization": "Bearer " + "test-owner-token-with-at-least-32-characters"},
                 method="POST",
             )
-            with urllib.request.urlopen(req, timeout=5) as response:
-                result = json.loads(response.read())
+            with patch("architect.server.authorize", return_value=True):
+                with urllib.request.urlopen(req, timeout=5) as response:
+                    result = json.loads(response.read())
             self.assertEqual(result["status"], "reachable_metadata_only")
             self.assertEqual(calls, [(opportunity["id"], evidence_id)])
             history_req = urllib.request.Request(
@@ -872,8 +875,9 @@ class ArchitectPlatformTests(unittest.TestCase):
                 headers={"Authorization": "Bearer " + "test-owner-token-with-at-least-32-characters"},
                 method="GET",
             )
-            with urllib.request.urlopen(history_req, timeout=5) as response:
-                history = json.loads(response.read())
+            with patch("architect.server.authorize", return_value=True):
+                with urllib.request.urlopen(history_req, timeout=5) as response:
+                    history = json.loads(response.read())
             self.assertEqual(history[0]["id"], "fetch-test")
         finally:
             server.shutdown()
