@@ -792,7 +792,7 @@ class ArchitectPlatformTests(unittest.TestCase):
         thread.start()
         base = "http://127.0.0.1:" + str(server.server_address[1])
         try:
-            req = urllib.request.Request(base + "/api/signal-investigations", method="GET")
+            req = urllib.request.Request(base + "/api/signal-investigations", headers={"Authorization": "Bearer " + "test-owner-token-with-at-least-32-characters"}, method="GET")
             with urllib.request.urlopen(req, timeout=5) as response:
                 queue = json.loads(response.read())
             self.assertEqual(len(queue), 1)
@@ -812,6 +812,7 @@ class ArchitectPlatformTests(unittest.TestCase):
             for suffix, expected_key in (("/sources", "source_url"), ("/events", "event_type")):
                 history_req = urllib.request.Request(
                     base + "/api/signal-investigations/" + claimed["signal_id"] + suffix,
+                    headers={"Authorization": "Bearer " + "test-owner-token-with-at-least-32-characters"},
                     method="GET",
                 )
                 with urllib.request.urlopen(history_req, timeout=5) as response:
@@ -854,7 +855,7 @@ class ArchitectPlatformTests(unittest.TestCase):
                 base + "/api/opportunities/" + opportunity["id"] +
                 "/evidence/" + evidence_id + "/verify",
                 data=b"{}",
-                headers={"Content-Type": "application/json"},
+                headers={"Content-Type": "application/json", "Authorization": "Bearer " + "test-owner-token-with-at-least-32-characters"},
                 method="POST",
             )
             with urllib.request.urlopen(req, timeout=5) as response:
@@ -864,6 +865,7 @@ class ArchitectPlatformTests(unittest.TestCase):
             history_req = urllib.request.Request(
                 base + "/api/opportunities/" + opportunity["id"] +
                 "/evidence/" + evidence_id + "/fetches",
+                headers={"Authorization": "Bearer " + "test-owner-token-with-at-least-32-characters"},
                 method="GET",
             )
             with urllib.request.urlopen(history_req, timeout=5) as response:
