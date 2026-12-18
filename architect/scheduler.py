@@ -1,5 +1,6 @@
 import logging
 import threading
+import uuid
 
 from .config import SETTINGS
 
@@ -14,6 +15,9 @@ class Scheduler:
         self.poll_seconds = poll_seconds
         self.stop_event = threading.Event()
         self.thread = None
+        self.lease_owner = str(uuid.uuid4())
+        self.lease_name = "agency-scheduler"
+        self.lease_seconds = 120
 
     def start(self):
         if self.thread and self.thread.is_alive():
@@ -85,11 +89,48 @@ class Scheduler:
             finally:
                 self.manager.store.mark_schedule_run(item["id"])
 
+    def _heartbeat(self, stop_heartbeat):
+        while not stop_heartbeat.wait(30):
+            try:
+                if not self.manager.store.heartbeat_scheduler_lease(
+                    self.lease_name, self.lease_owner, self.lease_seconds
+                ):
+                    LOG.error("Scheduler lease was lost; stopping this worker")
+                    return
+            except Exception:
+                LOG.exception("Scheduler lease heartbeat failed")
+                return
+
     def _loop(self):
         while not self.stop_event.is_set():
+            lease_acquired = False
+            heartbeat_stop = threading.Event()
+            heartbeat_thread = None
             try:
-                self.run_once()
+                lease_acquired = self.manager.store.acquire_scheduler_lease(
+                    self.lease_name, self.lease_owner, self.lease_seconds
+                )
+                if lease_acquired:
+                    heartbeat_thread = threading.Thread(
+                        target=self._heartbeat, args=(heartbeat_stop,),
+                        name="architect-scheduler-heartbeat", daemon=True,
+                    )
+                    heartbeat_thread.start()
+                    self.run_once()
+                else:
+                    LOG.debug("Another scheduler worker holds the persisted lease")
             except Exception:
                 LOG.exception("Scheduler polling failed")
+            finally:
+                heartbeat_stop.set()
+                if heartbeat_thread:
+                    heartbeat_thread.join(timeout=2)
+                if lease_acquired:
+                    try:
+                        self.manager.store.release_scheduler_lease(
+                            self.lease_name, self.lease_owner
+                        )
+                    except Exception:
+                        LOG.exception("Could not release scheduler lease")
             if self.stop_event.wait(self.poll_seconds):
                 break
