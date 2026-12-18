@@ -16,6 +16,11 @@ class VentureFoundationTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_venture_connection_enables_wal_and_foreign_keys(self):
+        with self.repo.db() as db:
+            self.assertEqual(db.execute('PRAGMA journal_mode').fetchone()[0].lower(), 'wal')
+            self.assertEqual(db.execute('PRAGMA foreign_keys').fetchone()[0], 1)
+
     def add_build_readiness_evidence(self, opportunity_id):
         records = {}
         definitions = [
