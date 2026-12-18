@@ -1060,7 +1060,8 @@ class ArchitectPlatformTests(unittest.TestCase):
             self.assertEqual(rows[0]["actor"], "owner_approved_gateway")
             self.assertEqual(rows[0]["trust_level"], "TRUSTED")
             self.assertIn("result_keys", rows[0]["result_summary"])
-            self.assertIsNone(rows[0]["cost_amount"])
+            self.assertEqual(rows[0]["cost_amount"], 0)
+            self.assertEqual(rows[0]["cost_currency"], "USD")
             with self.assertRaises(Exception):
                 db.execute("UPDATE action_audit SET outcome='tampered'")
 
