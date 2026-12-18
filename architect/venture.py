@@ -926,8 +926,27 @@ class VentureRepository:
 
     def opportunities(self):
         with self.db() as c:
-            ids = [r["id"] for r in c.execute("SELECT id FROM opportunities ORDER BY created_at DESC")]
-        return [self.get_opportunity(oid) for oid in ids]
+            ids = [r["id"] for r in c.execute("SELECT id FROM opportunities")]
+        items = [self.get_opportunity(oid) for oid in ids]
+        for item in items:
+            latest = item.get("assessments", [{}])[0] if item.get("assessments") else {}
+            fit = latest.get("bootstrap_fit") or {
+                "status": "not_assessed", "score": None, "missing_inputs": ["verified capital profile"]
+            }
+            item["bootstrap_fit"] = fit
+            item["portfolio_priority"] = (
+                "bootstrap_candidate" if fit.get("status") == "rankable"
+                and fit.get("score") is not None else "needs_verified_capital_evidence"
+            )
+        items.sort(
+            key=lambda item: (
+                item["bootstrap_fit"].get("score") is not None,
+                item["bootstrap_fit"].get("score") if item["bootstrap_fit"].get("score") is not None else -1,
+                item.get("updated_at") or item.get("created_at") or "",
+            ),
+            reverse=True,
+        )
+        return items
 
     def approve_assessment(self, assessment_id, owner_reviewed=False):
         """Advance only after multi-source evidence and an explicit review action."""
