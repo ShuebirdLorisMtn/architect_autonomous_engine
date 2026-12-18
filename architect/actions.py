@@ -44,6 +44,8 @@ class ActionGateway:
         payload_hash = hashlib.sha256(serialized_payload.encode()).hexdigest()
         cost_amount = payload.get("approved_cost_amount") if isinstance(payload, dict) else None
         cost_currency = payload.get("approved_cost_currency") if isinstance(payload, dict) else None
+        approved_cost = cost_amount
+        approved_currency = cost_currency
         if not self.store.consume_action_approval(
             project_id, approval_id, action_name, payload_hash,
             cost_amount=cost_amount, cost_currency=cost_currency,
@@ -58,6 +60,7 @@ class ActionGateway:
             self.store.record_action_audit(
                 project_id, approval_id, action_name, payload_hash, "failed",
                 actor="owner_approved_gateway", trust_level=trust.name,
+                cost_amount=approved_cost, cost_currency=approved_currency,
             )
             self.store.event(project_id, "external_action.failed", action_name)
             raise
@@ -73,6 +76,7 @@ class ActionGateway:
             project_id, approval_id, action_name, payload_hash,
             "completed", result_hash, actor="owner_approved_gateway",
             trust_level=trust.name, result_summary=result_summary,
+            cost_amount=approved_cost, cost_currency=approved_currency,
         )
         self.store.event(project_id, "external_action.completed", action_name)
         return result
