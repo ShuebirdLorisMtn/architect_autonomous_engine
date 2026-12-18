@@ -228,7 +228,7 @@ class SourceVerifier:
                     return result
                 if content_type in ("text/csv", "application/csv", "text/tab-separated-values"):
                     try:
-                        delimiter = "\\t" if content_type == "text/tab-separated-values" else ","
+                        delimiter = "\t" if content_type == "text/tab-separated-values" else ","
                         decoded = body.decode("utf-8-sig")
                         reader = csv.DictReader(io.StringIO(decoded), delimiter=delimiter)
                         fields = list(reader.fieldnames or [])
@@ -241,7 +241,7 @@ class SourceVerifier:
                         return result
                     result.update({
                         "status": "reachable_dataset",
-                        "dataset_format": "tsv" if delimiter == "\\t" else "csv",
+                        "dataset_format": "tsv" if delimiter == "\t" else "csv",
                         "record_count": len(rows),
                         "field_names": fields[:100],
                         "excerpt": json.dumps(rows[:2], ensure_ascii=False, sort_keys=True)[:1200],
