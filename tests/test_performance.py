@@ -14,6 +14,11 @@ class AgentPerformanceTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    def test_performance_connection_enables_wal_and_foreign_keys(self):
+        with self.repo.db() as db:
+            self.assertEqual(db.execute('PRAGMA journal_mode').fetchone()[0].lower(), 'wal')
+            self.assertEqual(db.execute('PRAGMA foreign_keys').fetchone()[0], 1)
+
     def scores(self, outcome=4.5):
         return {
             "accuracy": 4.5, "work_quality": 4.5, "initiative": 4.0,
