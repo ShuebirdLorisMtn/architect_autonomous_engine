@@ -23,12 +23,17 @@ class VentureFoundationTests(unittest.TestCase):
             "gross_margin_pct": 85, "organic_acquisition": True,
             "recurring_revenue": True,
         }
+        verified = {"capital-source-1"}
+        capital_evidence = {key: ["capital-source-1"] for key in (
+            "startup_capital", "monthly_burn", "time_to_first_revenue_days",
+            "gross_margin_pct", "organic_acquisition", "recurring_revenue", "business_model",
+        )}
         saas = score_bootstrap_fit({
             **shared, "startup_capital": 50, "business_model": "micro_saas",
-        })
+        }, capital_evidence, verified)
         physical = score_bootstrap_fit({
             **shared, "startup_capital": 12000, "business_model": "physical_product",
-        })
+        }, capital_evidence, verified)
         self.assertGreater(saas["score"], physical["score"])
         self.assertEqual(saas["capital_strategy"], "bootstrap_first")
         self.assertTrue(physical["eligible"])
@@ -39,13 +44,21 @@ class VentureFoundationTests(unittest.TestCase):
         self.assertEqual(result["status"], "insufficient_data")
         self.assertIsNone(result["score"])
         self.assertIn("startup_capital", result["missing_inputs"])
+        complete = {
+            "startup_capital": -1, "monthly_burn": 10,
+            "time_to_first_revenue_days": 10, "gross_margin_pct": 90,
+            "organic_acquisition": True, "recurring_revenue": True,
+            "business_model": "saas",
+        }
+        evidence = {key: ["verified"] for key in complete}
         with self.assertRaises(ValueError):
-            score_bootstrap_fit({
-                "startup_capital": -1, "monthly_burn": 10,
-                "time_to_first_revenue_days": 10, "gross_margin_pct": 90,
-                "organic_acquisition": True, "recurring_revenue": True,
-                "business_model": "saas",
-            })
+            score_bootstrap_fit(complete, evidence, {"verified"})
+        no_proof = score_bootstrap_fit({
+            **{key: (0 if key in ("startup_capital", "monthly_burn", "time_to_first_revenue_days", "gross_margin_pct") else value)
+               for key, value in complete.items()},
+        }, evidence, set())
+        self.assertEqual(no_proof["status"], "insufficient_data")
+        self.assertIsNone(no_proof["score"])
 
     def test_venture_connection_enables_wal_and_foreign_keys(self):
         with self.repo.db() as db:
