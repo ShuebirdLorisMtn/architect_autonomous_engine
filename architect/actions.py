@@ -1,6 +1,8 @@
 import hashlib
 import json
 
+from .autonomy import TrustLevel
+
 
 class ApprovalRequired(PermissionError):
     pass
@@ -22,6 +24,17 @@ class ActionGateway:
         adapter = self.adapters.get(action_name)
         if adapter is None:
             raise RuntimeError("No verified integration adapter is registered for this action")
+        project = self.store.project(project_id)
+        if not project:
+            raise ValueError("Project not found")
+        try:
+            trust = TrustLevel[project["trust_level"]]
+        except (KeyError, TypeError):
+            raise ApprovalRequired("Unknown trust level; external action is blocked")
+        if trust != TrustLevel.TRUSTED:
+            raise ApprovalRequired(
+                "External actions are disabled in Training and Proven; Trusted status and a matching owner approval are required"
+            )
         serialized_payload = json.dumps(
             payload, sort_keys=True, separators=(",", ":"), default=str
         )
