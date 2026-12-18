@@ -1011,7 +1011,7 @@ class ArchitectPlatformTests(unittest.TestCase):
         self.store.decide_approval(approval_id, "approved")
         with self.store.db() as db:
             db.execute(
-                "UPDATE approvals SET expires_at=? WHERE id=?",
+                "UPDATE approval_expirations SET expires_at=? WHERE approval_id=?",
                 ("2000-01-01T00:00:00+00:00", approval_id),
             )
         self.assertFalse(self.store.consume_action_approval(
