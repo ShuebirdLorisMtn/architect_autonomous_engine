@@ -38,7 +38,7 @@ BUILD_READINESS_REQUIREMENTS = {
 }
 
 
-def score_bootstrap_fit(profile):
+def score_bootstrap_fit(profile, capital_evidence=None, verified_evidence_ids=None):
     """Rank capital efficiency from supplied facts only; unknown inputs never become zero-cost guesses."""
     if not isinstance(profile, dict):
         profile = {}
@@ -48,11 +48,20 @@ def score_bootstrap_fit(profile):
         "business_model",
     )
     missing = [key for key in required if key not in profile or profile[key] is None]
-    if missing:
+    verified_ids = {str(item) for item in (verified_evidence_ids or [])}
+    capital_evidence = capital_evidence if isinstance(capital_evidence, dict) else {}
+    evidence_missing = []
+    for key in required:
+        refs = capital_evidence.get(key, [])
+        if isinstance(refs, str):
+            refs = [refs]
+        if not isinstance(refs, (list, tuple)) or not refs or not any(str(ref) in verified_ids for ref in refs):
+            evidence_missing.append(key + " (owner-verified evidence required)")
+    if missing or evidence_missing:
         return {
             "status": "insufficient_data", "score": None,
-            "missing_inputs": missing, "eligible": True,
-            "note": "No ranking is issued until the missing cost, timing, margin and model facts are supplied.",
+            "missing_inputs": missing + evidence_missing, "eligible": True,
+            "note": "No ranking is issued without owner-verified source records for every capital and operating input.",
         }
     numeric = ("startup_capital", "monthly_burn", "time_to_first_revenue_days", "gross_margin_pct")
     for key in numeric:
@@ -856,7 +865,12 @@ class VentureRepository:
                 "findings": findings,
                 "build_readiness": readiness,
                 "bootstrap_fit": (
-                    score_bootstrap_fit(findings.get("capital_profile"))
+                    score_bootstrap_fit(
+                        findings.get("capital_profile"),
+                        findings.get("capital_evidence"),
+                        [item["id"] for item in evidence
+                         if item.get("claim_verification_status") == "verified_fact"],
+                    )
                     if findings.get("capital_profile") is not None
                     else {"status": "not_assessed", "score": None, "missing_inputs": ["capital_profile"]}
                 ),
