@@ -57,6 +57,25 @@ class ArchitectPlatformTests(unittest.TestCase):
             self.assertEqual(db.execute('PRAGMA journal_mode').fetchone()[0].lower(), 'wal')
             self.assertEqual(db.execute('PRAGMA foreign_keys').fetchone()[0], 1)
 
+    def test_persisted_scheduler_lease_excludes_other_workers_and_recovers_after_expiry(self):
+        self.assertTrue(self.store.acquire_scheduler_lease("agency-scheduler", "worker-a", 30))
+        self.assertFalse(self.store.acquire_scheduler_lease("agency-scheduler", "worker-b", 30))
+        self.assertFalse(self.store.heartbeat_scheduler_lease("agency-scheduler", "worker-b", 30))
+        self.assertTrue(self.store.heartbeat_scheduler_lease("agency-scheduler", "worker-a", 30))
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE scheduler_leases SET lease_until=? WHERE name=?",
+                ("2000-01-01T00:00:00+00:00", "agency-scheduler"),
+            )
+        self.assertTrue(self.store.acquire_scheduler_lease("agency-scheduler", "worker-b", 30))
+        self.assertFalse(self.store.release_scheduler_lease("agency-scheduler", "worker-a"))
+        self.assertTrue(self.store.release_scheduler_lease("agency-scheduler", "worker-b"))
+        self.assertFalse(self.store.heartbeat_scheduler_lease("agency-scheduler", "worker-b", 30))
+
+    def test_scheduler_lease_rejects_invalid_duration(self):
+        with self.assertRaises(ValueError):
+            self.store.acquire_scheduler_lease("agency-scheduler", "worker-a", 4)
+
     def test_project_workspaces_are_isolated(self):
         one=self.store.create_project("One","idea one")
         two=self.store.create_project("Two","idea two")
