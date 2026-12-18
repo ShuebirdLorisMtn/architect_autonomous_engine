@@ -1081,7 +1081,7 @@ class ArchitectPlatformTests(unittest.TestCase):
         gateway.register("publish",Adapter())
         publish_payload = {
             "value": "draft", "approved_cost_amount": 0,
-            "approved_cost_currency": "USD",
+            "approved_cost_currency": "USD", "idempotency_key": "publish-draft-001",
         }
         aid=self.store.request_action_approval(
             p["id"], "publish", publish_payload, "Publish the reviewed draft at zero cost"
@@ -1126,6 +1126,7 @@ class ArchitectPlatformTests(unittest.TestCase):
             "item": "domain renewal",
             "approved_cost_amount": 40,
             "approved_cost_currency": "USD",
+            "idempotency_key": "purchase-domain-renewal-001",
         }
         approval_id = self.store.request_action_approval(
             project["id"], "purchase", payload, "Renew the reviewed domain for $40"
@@ -1150,6 +1151,7 @@ class ArchitectPlatformTests(unittest.TestCase):
         second_payload = {
             "item": "email service", "approved_cost_amount": 20,
             "approved_cost_currency": "USD",
+            "idempotency_key": "purchase-email-service-001",
         }
         second_approval = self.store.request_action_approval(
             project["id"], "purchase", second_payload, "Buy email service for $20"
@@ -1165,6 +1167,32 @@ class ArchitectPlatformTests(unittest.TestCase):
         self.assertEqual(len(reservations), 1)
         self.assertEqual(reservations[0]["amount"], 40)
         self.assertEqual(reservations[0]["currency"], "USD")
+        duplicate_payload = {
+            "item": "alternate vendor for same domain renewal",
+            "approved_cost_amount": 1,
+            "approved_cost_currency": "USD",
+            "idempotency_key": "purchase-domain-renewal-001",
+        }
+        duplicate_approval = self.store.request_action_approval(
+            project["id"], "purchase", duplicate_payload,
+            "Attempt the same domain renewal again for $1"
+        )
+        self.store.decide_approval(duplicate_approval, "approved")
+        with self.assertRaises(ApprovalRequired):
+            gateway.execute(project["id"], "purchase", duplicate_approval, duplicate_payload)
+        with self.store.db() as db:
+            keys = db.execute(
+                "SELECT idempotency_key,payload_hash FROM action_idempotency WHERE project_id=?",
+                (project["id"],),
+            ).fetchall()
+        self.assertEqual(len(keys), 1)
+        self.assertEqual(keys[0]["idempotency_key"], "purchase-domain-renewal-001")
+        with self.store.db() as db:
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.execute(
+                    "DELETE FROM action_idempotency WHERE project_id=?",
+                    (project["id"],),
+                )
         with self.store.db() as db:
             audit = db.execute(
                 "SELECT cost_amount,cost_currency FROM action_audit WHERE approval_id=?",
