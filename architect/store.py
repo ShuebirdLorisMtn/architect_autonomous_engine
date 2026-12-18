@@ -61,6 +61,14 @@ class Store:
             END;
             CREATE TABLE IF NOT EXISTS schedules(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,name TEXT NOT NULL,interval_minutes INTEGER NOT NULL,enabled INTEGER NOT NULL,next_run TEXT,created_at TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS scheduler_leases(name TEXT PRIMARY KEY,owner TEXT NOT NULL,lease_until TEXT NOT NULL,heartbeat_at TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS agency_controls(
+                id INTEGER PRIMARY KEY CHECK(id=1),
+                emergency_stop INTEGER NOT NULL DEFAULT 1 CHECK(emergency_stop IN (0,1)),
+                updated_at TEXT NOT NULL,
+                updated_by TEXT NOT NULL
+            );
+            INSERT OR IGNORE INTO agency_controls(id,emergency_stop,updated_at,updated_by)
+            VALUES(1,1,'bootstrap','system_default');
             CREATE TABLE IF NOT EXISTS learning_records(
                 id TEXT PRIMARY KEY,
                 scope TEXT NOT NULL CHECK(scope IN ('agency','project')),
@@ -214,6 +222,22 @@ class Store:
                 rows = c.execute(query + " ORDER BY a.created_at DESC")
             return [dict(x) for x in rows]
 
+
+
+    def agency_controls(self):
+        with self.db() as c:
+            row = c.execute("SELECT * FROM agency_controls WHERE id=1").fetchone()
+            return dict(row)
+
+    def set_emergency_stop(self, enabled, actor="owner"):
+        if not isinstance(enabled, bool):
+            raise ValueError("Emergency stop state must be a boolean")
+        with self.db() as c:
+            c.execute(
+                "UPDATE agency_controls SET emergency_stop=?,updated_at=?,updated_by=? WHERE id=1",
+                (1 if enabled else 0, utcnow(), str(actor)[:120]),
+            )
+        return self.agency_controls()
 
     def record_learning(self, scope, event_type, trigger, action_taken,
                         observed_result, lesson, evidence_ref,
