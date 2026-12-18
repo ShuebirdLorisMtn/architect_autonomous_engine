@@ -1101,6 +1101,13 @@ class ArchitectPlatformTests(unittest.TestCase):
         self.assertEqual(len(reservations), 1)
         self.assertEqual(reservations[0]["amount"], 40)
         self.assertEqual(reservations[0]["currency"], "USD")
+        with self.store.db() as db:
+            audit = db.execute(
+                "SELECT cost_amount,cost_currency FROM action_audit WHERE approval_id=?",
+                (approval_id,),
+            ).fetchone()
+        self.assertEqual(audit["cost_amount"], 40)
+        self.assertEqual(audit["cost_currency"], "USD")
 
     def test_action_approval_expires_and_has_bounded_lifetime(self):
         project = self.store.create_project("Expiry", "approval expiry test")
