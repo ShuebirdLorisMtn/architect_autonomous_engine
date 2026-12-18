@@ -52,6 +52,11 @@ class ArchitectPlatformTests(unittest.TestCase):
         with self.store.db() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM integrations").fetchone()[0], 0)
 
+    def test_store_connection_enables_wal_and_foreign_keys(self):
+        with self.store.db() as db:
+            self.assertEqual(db.execute('PRAGMA journal_mode').fetchone()[0].lower(), 'wal')
+            self.assertEqual(db.execute('PRAGMA foreign_keys').fetchone()[0], 1)
+
     def test_project_workspaces_are_isolated(self):
         one=self.store.create_project("One","idea one")
         two=self.store.create_project("Two","idea two")
