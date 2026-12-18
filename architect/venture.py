@@ -396,6 +396,25 @@ class VentureRepository:
             BEGIN
               SELECT RAISE(ABORT, 'Source fetch records are immutable');
             END;
+            CREATE TABLE IF NOT EXISTS evidence_claim_verifications(
+              id TEXT PRIMARY KEY, opportunity_id TEXT NOT NULL, evidence_id TEXT NOT NULL,
+              source_fetch_id TEXT NOT NULL, verifier TEXT NOT NULL,
+              verification_note TEXT NOT NULL, content_sha256 TEXT NOT NULL,
+              verified_at TEXT NOT NULL,
+              FOREIGN KEY(opportunity_id) REFERENCES opportunities(id),
+              FOREIGN KEY(evidence_id) REFERENCES opportunity_evidence(id),
+              FOREIGN KEY(source_fetch_id) REFERENCES source_fetches(id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_claim_verifications_evidence
+              ON evidence_claim_verifications(evidence_id,verified_at);
+            CREATE TRIGGER IF NOT EXISTS prevent_claim_verification_update
+            BEFORE UPDATE ON evidence_claim_verifications BEGIN
+              SELECT RAISE(ABORT, 'Claim verification records are immutable');
+            END;
+            CREATE TRIGGER IF NOT EXISTS prevent_claim_verification_delete
+            BEFORE DELETE ON evidence_claim_verifications BEGIN
+              SELECT RAISE(ABORT, 'Claim verification records are immutable');
+            END;
             CREATE TABLE IF NOT EXISTS venture_assessments(
               id TEXT PRIMARY KEY, opportunity_id TEXT NOT NULL, assessment_json TEXT NOT NULL,
               created_at TEXT NOT NULL,
@@ -725,6 +744,44 @@ class VentureRepository:
             ),
         }
 
+    def verify_evidence_claim(self, opportunity_id, evidence_id, verification_note,
+                              verifier="owner"):
+        """Owner-attest a claim only against the latest extracted structured source record."""
+        note = _text(verification_note, "verification_note")
+        if len(note) < 20:
+            raise ValueError("Verification note must explain how the source supports the claim")
+        verifier = _text(verifier, "verifier")
+        with self.db() as c:
+            evidence = c.execute(
+                "SELECT id FROM opportunity_evidence WHERE id=? AND opportunity_id=?",
+                (evidence_id, opportunity_id),
+            ).fetchone()
+            if not evidence:
+                raise ValueError("Evidence record not found for this opportunity")
+            fetch = c.execute(
+                "SELECT id,status,result_json FROM source_fetches WHERE opportunity_id=? AND evidence_id=? "
+                "ORDER BY fetched_at DESC,id DESC LIMIT 1",
+                (opportunity_id, evidence_id),
+            ).fetchone()
+            if not fetch or fetch["status"] not in REACHABLE_EVIDENCE_STATUSES:
+                raise ValueError("Claim verification requires a latest reachable structured dataset; page metadata is insufficient")
+            result = json.loads(fetch["result_json"])
+            digest = result.get("content_sha256")
+            if not digest or not result.get("record_count") or not result.get("field_names"):
+                raise ValueError("Structured source provenance is incomplete")
+            verification_id = str(uuid.uuid4())
+            c.execute(
+                "INSERT INTO evidence_claim_verifications VALUES(?,?,?,?,?,?,?,?)",
+                (verification_id, opportunity_id, evidence_id, fetch["id"],
+                 verifier, note, digest, _now()),
+            )
+        return {
+            "id": verification_id, "opportunity_id": opportunity_id,
+            "evidence_id": evidence_id, "source_fetch_id": fetch["id"],
+            "verifier": verifier, "verification_note": note,
+            "content_sha256": digest, "evidence_class": "verified_fact",
+        }
+
     def source_fetches(self, opportunity_id, evidence_id=None):
         with self.db() as c:
             if evidence_id:
@@ -758,11 +815,23 @@ class VentureRepository:
         ).fetchall()
         for row in rows:
             fetch = db.execute(
-                "SELECT status FROM source_fetches WHERE evidence_id=? ORDER BY fetched_at DESC,id DESC LIMIT 1",
+                "SELECT id,status FROM source_fetches WHERE evidence_id=? ORDER BY fetched_at DESC,id DESC LIMIT 1",
+                (row["id"],),
+            ).fetchone()
+            verification = db.execute(
+                "SELECT * FROM evidence_claim_verifications WHERE evidence_id=? "
+                "ORDER BY verified_at DESC,id DESC LIMIT 1",
                 (row["id"],),
             ).fetchone()
             item = dict(row)
             item["latest_fetch_status"] = fetch["status"] if fetch else None
+            valid_verification = bool(
+                fetch and verification and verification["source_fetch_id"] == fetch["id"]
+            )
+            item["claim_verification_status"] = (
+                "verified_fact" if valid_verification else "unknown"
+            )
+            item["claim_verification"] = dict(verification) if valid_verification else None
             records.append(item)
         return records
 
