@@ -254,8 +254,9 @@ class ArchitectPlatformTests(unittest.TestCase):
                     "domain": url.split("/")[2], "fetched_at": "2026-12-17T00:00:00Z",
                     "http_status": 200, "content_type": "text/html",
                     "content_sha256": "source-hash", "status": "reachable_dataset",
+                    "record_count": 2, "field_names": ["record", "claim"],
                     "page_title": "Public source report", "page_description": "Source summary",
-                    "canonical_url": url, "excerpt": "Short source excerpt.", "error": None,
+                    "canonical_url": url, "excerpt": "Structured source records supporting the supplied evidence claim.", "error": None,
                 }
 
         preliminary = self.manager.venture.assess(
@@ -266,6 +267,10 @@ class ArchitectPlatformTests(unittest.TestCase):
         for evidence_id in evidence_ids.values():
             self.manager.venture.verify_evidence_source(
                 opportunity["id"], evidence_id, StubVerifier()
+            )
+            self.manager.venture.verify_evidence_claim(
+                opportunity["id"], evidence_id,
+                "Owner reviewed the structured source records and confirmed they support this specific evidence claim."
             )
         assessment = self.manager.venture.assess(
             opportunity["id"], {"readiness": readiness}
