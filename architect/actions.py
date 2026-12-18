@@ -27,6 +27,9 @@ class ActionGateway:
         project = self.store.project(project_id)
         if not project:
             raise ValueError("Project not found")
+        controls = self.store.agency_controls()
+        if controls.get("emergency_stop", 1):
+            raise ApprovalRequired("Agency emergency stop is active; all external actions are blocked")
         try:
             trust = TrustLevel[project["trust_level"]]
         except (KeyError, TypeError):
