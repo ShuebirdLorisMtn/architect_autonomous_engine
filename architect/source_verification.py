@@ -138,7 +138,7 @@ class SourceVerifier:
                 headers={
                     "Host": host,
                     "User-Agent": "TheArchitect-SourceVerifier/1.0",
-                    "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1",
+                    "Accept": "text/html,application/xhtml+xml,application/json,text/csv;q=0.9,*/*;q=0.1",
                     "Accept-Encoding": "identity",
                     "Connection": "close",
                 },
@@ -195,6 +195,55 @@ class SourceVerifier:
                 }
                 if status != 200:
                     result["error"] = "Source returned HTTP " + str(status)
+                    return result
+                if content_type in ("application/json", "application/ld+json", "text/json"):
+                    try:
+                        parsed = json.loads(body.decode("utf-8"))
+                    except (UnicodeDecodeError, ValueError):
+                        result["status"] = "reachable_unsupported_content_type"
+                        result["error"] = "JSON response could not be parsed as a structured dataset"
+                        return result
+                    rows = parsed if isinstance(parsed, list) else None
+                    if rows is None and isinstance(parsed, dict):
+                        rows = next(
+                            (value for value in parsed.values() if isinstance(value, list)),
+                            None,
+                        )
+                    if not isinstance(rows, list) or not rows:
+                        result["status"] = "reachable_unsupported_content_type"
+                        result["error"] = "JSON response did not contain a non-empty record collection"
+                        return result
+                    sample = rows[0]
+                    result.update({
+                        "status": "reachable_dataset",
+                        "dataset_format": "json",
+                        "record_count": len(rows),
+                        "field_names": sorted(str(key) for key in sample) if isinstance(sample, dict) else [],
+                        "excerpt": json.dumps(rows[:2], ensure_ascii=False, sort_keys=True, default=str)[:1200],
+                        "error": None,
+                    })
+                    return result
+                if content_type in ("text/csv", "application/csv", "text/tab-separated-values"):
+                    try:
+                        delimiter = "\\t" if content_type == "text/tab-separated-values" else ","
+                        decoded = body.decode("utf-8-sig")
+                        reader = csv.DictReader(io.StringIO(decoded), delimiter=delimiter)
+                        fields = list(reader.fieldnames or [])
+                        rows = list(reader)
+                    except (UnicodeDecodeError, csv.Error):
+                        rows, fields = [], []
+                    if not fields or not rows:
+                        result["status"] = "reachable_unsupported_content_type"
+                        result["error"] = "Tabular response did not contain headers and at least one data row"
+                        return result
+                    result.update({
+                        "status": "reachable_dataset",
+                        "dataset_format": "tsv" if delimiter == "\\t" else "csv",
+                        "record_count": len(rows),
+                        "field_names": fields[:100],
+                        "excerpt": json.dumps(rows[:2], ensure_ascii=False, sort_keys=True)[:1200],
+                        "error": None,
+                    })
                     return result
                 if content_type not in ("text/html", "application/xhtml+xml"):
                     result["status"] = "reachable_unsupported_content_type"
