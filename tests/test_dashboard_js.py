@@ -52,6 +52,10 @@ class DashboardJavaScriptTests(unittest.TestCase):
         self.assertIn("naics_code_vintage", html)
         self.assertIn("/verify", html)
         self.assertIn("/fetches", html)
+        self.assertIn("/api/action-audit", html)
+        self.assertIn("/api/action-idempotency", html)
+        self.assertIn("Bootstrap priority:", html)
+        self.assertIn("Every external action requires", html)
 
     def test_inline_dashboard_script_parses(self):
         root = Path(__file__).resolve().parents[1]
