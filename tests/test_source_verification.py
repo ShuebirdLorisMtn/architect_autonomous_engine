@@ -58,6 +58,57 @@ class SourceVerificationTests(unittest.TestCase):
         self.assertEqual(connection.request_args[1], "/report?q=1")
         self.assertTrue(connection.closed)
 
+    def test_json_array_is_extracted_as_structured_dataset_with_hash_and_provenance(self):
+        body = b'[{"region":"AL","customers":12},{"region":"GA","customers":18}]'
+        connection = FakeConnection(FakeResponse(
+            headers={"Content-Type": "application/json; charset=utf-8"},
+            body=body,
+        ))
+        verifier = SourceVerifier(
+            connection_factory=lambda host, ip, timeout: connection,
+            resolver=lambda host: "93.184.216.34",
+        )
+        result = verifier.verify_url("https://data.example/customers.json")
+        self.assertEqual(result["status"], "reachable_dataset")
+        self.assertEqual(result["dataset_format"], "json")
+        self.assertEqual(result["record_count"], 2)
+        self.assertEqual(result["field_names"], ["customers", "region"])
+        self.assertEqual(result["content_sha256"], hashlib.sha256(body).hexdigest())
+        self.assertIn('"region": "AL"', result["excerpt"])
+
+    def test_csv_and_tsv_are_extracted_as_structured_datasets(self):
+        for content_type, body, expected_format in (
+            ("text/csv", b"region,customers\\nAL,12\\nGA,18\\n", "csv"),
+            ("text/tab-separated-values", b"region\\tcustomers\\nAL\\t12\\n", "tsv"),
+        ):
+            with self.subTest(content_type=content_type):
+                connection = FakeConnection(FakeResponse(
+                    headers={"Content-Type": content_type},
+                    body=body,
+                ))
+                verifier = SourceVerifier(
+                    connection_factory=lambda host, ip, timeout: connection,
+                    resolver=lambda host: "93.184.216.34",
+                )
+                result = verifier.verify_url("https://data.example/records")
+                self.assertEqual(result["status"], "reachable_dataset")
+                self.assertEqual(result["dataset_format"], expected_format)
+                self.assertGreater(result["record_count"], 0)
+                self.assertIn("customers", result["field_names"])
+
+    def test_json_without_a_record_collection_is_not_a_dataset(self):
+        connection = FakeConnection(FakeResponse(
+            headers={"Content-Type": "application/json"},
+            body=b'{"message":"ok"}',
+        ))
+        verifier = SourceVerifier(
+            connection_factory=lambda host, ip, timeout: connection,
+            resolver=lambda host: "93.184.216.34",
+        )
+        result = verifier.verify_url("https://data.example/status.json")
+        self.assertEqual(result["status"], "reachable_unsupported_content_type")
+        self.assertEqual(result["record_count"] if "record_count" in result else None, None)
+
     def test_non_https_and_private_addresses_are_rejected_before_connect(self):
         calls = []
         verifier = SourceVerifier(
