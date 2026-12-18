@@ -128,7 +128,13 @@ class AgencyManager:
             "Federal award-recipient leads are unclassified; do not assume they are suppliers, competitors, "
             "customers, or partners without separate source-backed role evidence. "
             "Mark a dimension verified only when the required evidence type and source status actually exist; "
-            "otherwise use partial, unknown, or adverse. Buyer demand requires two observation records from "
+            "otherwise use partial, unknown, or adverse. Provide capital_profile only when the supplied evidence "
+            "supports startup_capital, monthly_burn, time_to_first_revenue_days, gross_margin_pct, "
+            "organic_acquisition, recurring_revenue, and business_model; use null for unsupported values and "
+            "never infer a zero cost. Prioritize bootstrap feasibility, fast first revenue, low burn, high margin, "
+            "organic distribution and recurring revenue. SaaS, micro-SaaS, automation and software-enabled services "
+            "receive a modest sequencing preference, but physical and hybrid models remain eligible. "
+            "Buyer demand requires two observation records from "
             "distinct source URLs. Risk and failure-mode review must cite at least one counter_evidence record. "
             "The ten dimensions are buyer_demand, market_size_access, unit_economics, competitive_position, "
             "delivery_feasibility, legal_compliance, risk_and_failure_modes, scale_fit, transferability, "
@@ -143,7 +149,10 @@ class AgencyManager:
                     "risk_and_failure_modes", "scale_fit", "transferability", "capital_and_cash",
                 )
             )
-            + "}}\n\nOPPORTUNITY:\n"
+            + "},\"capital_profile\":{\"startup_capital\":null,\"monthly_burn\":null,"
+            + "\"time_to_first_revenue_days\":null,\"gross_margin_pct\":null,"
+            + "\"organic_acquisition\":null,\"recurring_revenue\":null,\"business_model\":null}"
+            + "}\n\nOPPORTUNITY:\n"
             + json.dumps({
                 "title": opportunity["title"],
                 "problem": opportunity["problem"],
@@ -190,6 +199,7 @@ class AgencyManager:
             "executive_summary": str(parsed.get("executive_summary") or ""),
             "material_risks": parsed.get("material_risks") if isinstance(parsed.get("material_risks"), list) else [],
             "readiness": parsed["readiness"],
+            "capital_profile": parsed.get("capital_profile") if isinstance(parsed.get("capital_profile"), dict) else None,
             "assessment_method": "local_model_evidence_mapping",
             "accepted_work_package_ids": [item["work_package_id"] for item in accepted_products],
         }
