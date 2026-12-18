@@ -75,6 +75,43 @@ class WorkPackageTests(unittest.TestCase):
         self.repo.review(parent["id"], "strategy", True, "Criteria satisfied")
         self.assertEqual(self.repo.start(child["id"])["status"], "in_progress")
 
+    def test_interrupted_and_failed_work_retries_only_within_attempt_budget(self):
+        package = self.make(max_attempts=2)
+        self.repo.start(package["id"])
+        with self.repo._db() as db:
+            db.execute(
+                "UPDATE work_packages SET heartbeat_at=?,started_at=? WHERE id=?",
+                ("2000-01-01T00:00:00+00:00", "2000-01-01T00:00:00+00:00", package["id"]),
+            )
+        recovered = self.repo.recover_interrupted(stale_after_seconds=30)
+        self.assertEqual(recovered, [package["id"]])
+        self.assertEqual(self.repo.get(package["id"])["status"], "queued")
+        self.assertEqual(self.repo.start(package["id"])["attempt_count"], 2)
+        self.repo.fail(package["id"], "research", "Worker stopped")
+        self.assertEqual(self.repo.recover_interrupted(), [])
+        with self.assertRaisesRegex(ValueError, "Maximum work-package attempts exhausted"):
+            self.repo.retry(package["id"])
+
+    def test_heartbeat_keeps_active_work_from_being_reclaimed(self):
+        package = self.make()
+        self.repo.start(package["id"])
+        self.assertTrue(self.repo.heartbeat(package["id"], "research"))
+        self.assertEqual(self.repo.recover_interrupted(stale_after_seconds=30), [])
+        self.assertFalse(self.repo.heartbeat("missing-package"))
+
+    def test_terminal_work_states_are_never_reclaimed(self):
+        package = self.make()
+        self.repo.start(package["id"])
+        self.repo.submit_for_review(package["id"], "artifact://evidence")
+        self.repo.review(package["id"], "strategy", True, "Accepted")
+        with self.repo._db() as db:
+            db.execute(
+                "UPDATE work_packages SET updated_at=?,heartbeat_at=? WHERE id=?",
+                ("2000-01-01T00:00:00+00:00", "2000-01-01T00:00:00+00:00", package["id"]),
+            )
+        self.assertEqual(self.repo.recover_interrupted(stale_after_seconds=30), [])
+        self.assertEqual(self.repo.get(package["id"])["status"], "accepted")
+
     def test_only_assigned_independent_reviewer_can_accept_work(self):
         package = self.make()
         self.repo.start(package["id"])
