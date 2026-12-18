@@ -5,6 +5,7 @@ from pathlib import Path
 
 from architect.venture import (
     VentureRepository, classify_business_scale, evaluate_exit_readiness,
+    score_bootstrap_fit,
 )
 
 
@@ -15,6 +16,36 @@ class VentureFoundationTests(unittest.TestCase):
 
     def tearDown(self):
         self.tmp.cleanup()
+
+    def test_bootstrap_fit_prioritizes_low_capital_recurring_software_without_excluding_physical_models(self):
+        shared = {
+            "monthly_burn": 20, "time_to_first_revenue_days": 21,
+            "gross_margin_pct": 85, "organic_acquisition": True,
+            "recurring_revenue": True,
+        }
+        saas = score_bootstrap_fit({
+            **shared, "startup_capital": 50, "business_model": "micro_saas",
+        })
+        physical = score_bootstrap_fit({
+            **shared, "startup_capital": 12000, "business_model": "physical_product",
+        })
+        self.assertGreater(saas["score"], physical["score"])
+        self.assertEqual(saas["capital_strategy"], "bootstrap_first")
+        self.assertTrue(physical["eligible"])
+        self.assertEqual(physical["status"], "rankable")
+
+    def test_bootstrap_fit_does_not_invent_missing_costs_or_economics(self):
+        result = score_bootstrap_fit({"business_model": "saas"})
+        self.assertEqual(result["status"], "insufficient_data")
+        self.assertIsNone(result["score"])
+        self.assertIn("startup_capital", result["missing_inputs"])
+        with self.assertRaises(ValueError):
+            score_bootstrap_fit({
+                "startup_capital": -1, "monthly_burn": 10,
+                "time_to_first_revenue_days": 10, "gross_margin_pct": 90,
+                "organic_acquisition": True, "recurring_revenue": True,
+                "business_model": "saas",
+            })
 
     def test_venture_connection_enables_wal_and_foreign_keys(self):
         with self.repo.db() as db:
