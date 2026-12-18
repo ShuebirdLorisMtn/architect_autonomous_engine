@@ -97,6 +97,8 @@ class AgencyManager:
                 "source_url": item["source_url"],
                 "claim": item["claim"],
                 "latest_fetch_status": item.get("latest_fetch_status"),
+                "claim_verification_status": item.get("claim_verification_status", "unknown"),
+                "claim_verification": item.get("claim_verification"),
             }
             for item in opportunity["evidence"]
         ]
@@ -130,7 +132,10 @@ class AgencyManager:
             "otherwise use partial, unknown, or adverse. Provide capital_profile only when the supplied evidence "
             "supports startup_capital, monthly_burn, time_to_first_revenue_days, gross_margin_pct, "
             "organic_acquisition, recurring_revenue, and business_model; use null for unsupported values and "
-            "never infer a zero cost. Prioritize bootstrap feasibility, fast first revenue, low burn, high margin, "
+            "never infer a zero cost. For every capital_profile field, provide capital_evidence as a mapping "
+            "from that exact field name to one or more evidence IDs whose claim_verification_status is verified_fact. "
+            "Never cite unverified IDs. If a verified source does not support a field, leave its value null and its "
+            "evidence list empty. Prioritize bootstrap feasibility, fast first revenue, low burn, high margin, "
             "organic distribution and recurring revenue. SaaS, micro-SaaS, automation and software-enabled services "
             "receive a modest sequencing preference, but physical and hybrid models remain eligible. "
             "Buyer demand requires two observation records from "
@@ -150,7 +155,10 @@ class AgencyManager:
             )
             + "},\"capital_profile\":{\"startup_capital\":null,\"monthly_burn\":null,"
             + "\"time_to_first_revenue_days\":null,\"gross_margin_pct\":null,"
-            + "\"organic_acquisition\":null,\"recurring_revenue\":null,\"business_model\":null}"
+            + "\"organic_acquisition\":null,\"recurring_revenue\":null,\"business_model\":null},"
+            + "\"capital_evidence\":{\"startup_capital\":[],\"monthly_burn\":[],"
+            + "\"time_to_first_revenue_days\":[],\"gross_margin_pct\":[],"
+            + "\"organic_acquisition\":[],\"recurring_revenue\":[],\"business_model\":[]}}"
             + "}\n\nOPPORTUNITY:\n"
             + json.dumps({
                 "title": opportunity["title"],
@@ -199,6 +207,7 @@ class AgencyManager:
             "material_risks": parsed.get("material_risks") if isinstance(parsed.get("material_risks"), list) else [],
             "readiness": parsed["readiness"],
             "capital_profile": parsed.get("capital_profile") if isinstance(parsed.get("capital_profile"), dict) else None,
+            "capital_evidence": parsed.get("capital_evidence") if isinstance(parsed.get("capital_evidence"), dict) else {},
             "assessment_method": "local_model_evidence_mapping",
             "accepted_work_package_ids": [item["work_package_id"] for item in accepted_products],
         }
