@@ -46,9 +46,11 @@ class ActionGateway:
         cost_currency = payload.get("approved_cost_currency") if isinstance(payload, dict) else None
         approved_cost = cost_amount
         approved_currency = cost_currency
+        idempotency_key = payload.get("idempotency_key") if isinstance(payload, dict) else None
         if not self.store.consume_action_approval(
             project_id, approval_id, action_name, payload_hash,
             cost_amount=cost_amount, cost_currency=cost_currency,
+            idempotency_key=idempotency_key,
         ):
             raise ApprovalRequired(
                 "A matching, approved, unused owner approval is required"
