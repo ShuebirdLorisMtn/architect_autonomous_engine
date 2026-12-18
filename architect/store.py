@@ -94,6 +94,17 @@ class Store:
                 )
             """)
             c.execute("CREATE INDEX IF NOT EXISTS idx_approval_expiry ON approval_expirations(expires_at)")
+            action_columns = {row["name"] for row in c.execute("PRAGMA table_info(action_audit)")}
+            action_migrations = {
+                "actor": "TEXT NOT NULL DEFAULT 'system'",
+                "trust_level": "TEXT NOT NULL DEFAULT 'UNKNOWN'",
+                "result_summary": "TEXT NOT NULL DEFAULT ''",
+                "cost_amount": "REAL",
+                "cost_currency": "TEXT",
+            }
+            for name, definition in action_migrations.items():
+                if name not in action_columns:
+                    c.execute(f"ALTER TABLE action_audit ADD COLUMN {name} {definition}")
     @contextmanager
     def db(self):
         connection = sqlite3.connect(self.path, timeout=30)
@@ -393,13 +404,24 @@ class Store:
             return True
 
     def record_action_audit(self, project_id, approval_id, action_name,
-                            payload_hash, outcome, result_hash=None):
+                            payload_hash, outcome, result_hash=None, actor="owner",
+                            trust_level="TRUSTED", result_summary="", cost_amount=None,
+                            cost_currency=None):
         audit_id = str(uuid.uuid4())
+        if cost_amount is not None and (
+            isinstance(cost_amount, bool) or not isinstance(cost_amount, (int, float))
+            or cost_amount < 0
+        ):
+            raise ValueError("Action cost must be a non-negative number")
         with self.db() as c:
             c.execute(
-                "INSERT INTO action_audit VALUES(?,?,?,?,?,?,?,?)",
+                """INSERT INTO action_audit(
+                    id,project_id,approval_id,action_name,payload_hash,outcome,
+                    result_hash,created_at,actor,trust_level,result_summary,cost_amount,cost_currency
+                ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (audit_id, project_id, approval_id, action_name, payload_hash,
-                 outcome, result_hash, utcnow()),
+                 outcome, result_hash, utcnow(), actor, trust_level,
+                 str(result_summary or ""), cost_amount, cost_currency),
             )
         return audit_id
 
