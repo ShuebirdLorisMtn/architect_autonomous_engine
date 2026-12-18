@@ -1,5 +1,6 @@
 import hashlib
 import json
+import math
 import re
 import sqlite3
 import uuid
@@ -447,7 +448,7 @@ class Store:
 
     def configure_action_budget(self, project_id, daily_limit, max_single_action, currency="USD"):
         for field, value in (("daily_limit", daily_limit), ("max_single_action", max_single_action)):
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
                 raise ValueError(field + " must be a non-negative number")
         currency = str(currency or "").strip().upper()
         if len(currency) != 3 or not currency.isalpha():
@@ -519,7 +520,7 @@ class Store:
             # Every external action, including supposedly free actions, must reserve
             # against an explicit owner-configured project budget.
             if (isinstance(cost_amount, bool) or not isinstance(cost_amount, (int, float))
-                    or cost_amount < 0 or not cost_currency):
+                    or not math.isfinite(cost_amount) or cost_amount < 0 or not cost_currency):
                 return False
             budget = c.execute(
                 "SELECT * FROM action_budgets WHERE project_id=?", (project_id,)
