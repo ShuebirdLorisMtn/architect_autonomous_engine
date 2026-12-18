@@ -76,6 +76,18 @@ class ArchitectPlatformTests(unittest.TestCase):
                 "evidence:missing-class", evidence_class="certain",
             )
 
+    def test_emergency_stop_defaults_on_and_persistently_blocks_external_actions(self):
+        controls = self.store.agency_controls()
+        self.assertEqual(controls["emergency_stop"], 1)
+        self.assertEqual(controls["updated_by"], "system_default")
+        updated = self.store.set_emergency_stop(False, actor="owner")
+        self.assertEqual(updated["emergency_stop"], 0)
+        self.assertEqual(updated["updated_by"], "owner")
+        self.store.set_emergency_stop(True, actor="owner")
+        self.assertEqual(self.store.agency_controls()["emergency_stop"], 1)
+        with self.assertRaises(ValueError):
+            self.store.set_emergency_stop("false")
+
     def test_integration_config_rejects_nested_credentials_before_persistence(self):
         for config in (
             {"api_key": "must-not-be-stored"},
@@ -1018,6 +1030,9 @@ class ArchitectPlatformTests(unittest.TestCase):
         with self.assertRaises(ApprovalRequired):
             gateway.execute(p["id"],"publish",aid,{"value":"draft"})
         self.store.set_trust(p["id"], "TRUSTED")
+        with self.assertRaisesRegex(ApprovalRequired, "emergency stop"):
+            gateway.execute(p["id"],"publish",aid,{"value":"draft"})
+        self.store.set_emergency_stop(False, actor="test_owner")
         self.assertEqual(gateway.execute(p["id"],"publish",aid,{"value":"draft"}),{"accepted":"draft"})
         with self.assertRaises(ApprovalRequired):
             gateway.execute(p["id"],"publish",aid,{"value":"draft"})
