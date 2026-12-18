@@ -996,6 +996,33 @@ class ArchitectPlatformTests(unittest.TestCase):
                 db.execute("UPDATE action_audit SET outcome='tampered'")
 
 
+    def test_action_approval_expires_and_has_bounded_lifetime(self):
+        project = self.store.create_project("Expiry", "approval expiry test")
+        with self.assertRaisesRegex(ValueError, "between 1 and 168"):
+            self.store.request_approval(project["id"], "publish", "invalid", 0)
+        approval_id = self.store.request_approval(
+            project["id"], "publish", "short-lived", expires_in_hours=1
+        )
+        approval = next(
+            item for item in self.store.approvals(project["id"])
+            if item["id"] == approval_id
+        )
+        self.assertIsNotNone(approval["expires_at"])
+        self.store.decide_approval(approval_id, "approved")
+        with self.store.db() as db:
+            db.execute(
+                "UPDATE approvals SET expires_at=? WHERE id=?",
+                ("2000-01-01T00:00:00+00:00", approval_id),
+            )
+        self.assertFalse(self.store.consume_action_approval(
+            project["id"], approval_id, "publish", "a" * 64
+        ))
+        with self.assertRaises(ValueError):
+            self.store.request_approval(
+                project["id"], "publish", "too long", expires_in_hours=169
+            )
+
+
     def test_unconfigured_provider_refuses_external_action(self):
         from architect.providers import SupplierProvider, ProviderNotConfigured
         provider=SupplierProvider()
