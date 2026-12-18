@@ -63,6 +63,25 @@ class Store:
             END;
             CREATE TABLE IF NOT EXISTS schedules(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,name TEXT NOT NULL,interval_minutes INTEGER NOT NULL,enabled INTEGER NOT NULL,next_run TEXT,created_at TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS scheduler_leases(name TEXT PRIMARY KEY,owner TEXT NOT NULL,lease_until TEXT NOT NULL,heartbeat_at TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS action_idempotency(
+                project_id TEXT NOT NULL,
+                idempotency_key TEXT NOT NULL,
+                action_name TEXT NOT NULL,
+                payload_hash TEXT NOT NULL,
+                approval_id TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                PRIMARY KEY(project_id,idempotency_key),
+                FOREIGN KEY(project_id) REFERENCES projects(id),
+                FOREIGN KEY(approval_id) REFERENCES approvals(id)
+            );
+            CREATE TRIGGER IF NOT EXISTS prevent_action_idempotency_update
+            BEFORE UPDATE ON action_idempotency BEGIN
+                SELECT RAISE(ABORT, 'Action idempotency records are immutable');
+            END;
+            CREATE TRIGGER IF NOT EXISTS prevent_action_idempotency_delete
+            BEFORE DELETE ON action_idempotency BEGIN
+                SELECT RAISE(ABORT, 'Action idempotency records are immutable');
+            END;
             CREATE TABLE IF NOT EXISTS action_budgets(
                 project_id TEXT PRIMARY KEY,
                 daily_limit REAL NOT NULL CHECK(daily_limit>=0),
@@ -493,7 +512,7 @@ class Store:
         )
 
     def consume_action_approval(self, project_id, approval_id, action_name, payload_hash,
-                                cost_amount=None, cost_currency=None):
+                                cost_amount=None, cost_currency=None, idempotency_key=None):
         with self.db() as c:
             approval = c.execute(
                 """SELECT a.status,a.action,a.details,e.expires_at
@@ -517,8 +536,10 @@ class Store:
             if approval_details.get("payload_hash") != payload_hash:
                 return False
 
-            # Every external action, including supposedly free actions, must reserve
-            # against an explicit owner-configured project budget.
+            # Every external action requires a stable idempotency key and a budget,
+            # including supposedly free actions.
+            if not isinstance(idempotency_key, str) or not idempotency_key.strip() or len(idempotency_key) > 256:
+                return False
             if (isinstance(cost_amount, bool) or not isinstance(cost_amount, (int, float))
                     or not math.isfinite(cost_amount) or cost_amount < 0 or not cost_currency):
                 return False
@@ -538,7 +559,13 @@ class Store:
             ).fetchone()["total"]
             if spent + cost_amount > budget["daily_limit"]:
                 return False
+            c.execute("SAVEPOINT action_authorization")
             try:
+                c.execute(
+                    "INSERT INTO action_idempotency VALUES(?,?,?,?,?,?)",
+                    (project_id, idempotency_key.strip(), action_name,
+                     payload_hash, approval_id, utcnow()),
+                )
                 c.execute(
                     "INSERT INTO action_approval_consumptions VALUES(?,?,?,?,?)",
                     (approval_id, project_id, action_name, payload_hash, utcnow()),
@@ -549,7 +576,10 @@ class Store:
                      currency, day, utcnow()),
                 )
             except sqlite3.IntegrityError:
+                c.execute("ROLLBACK TO action_authorization")
+                c.execute("RELEASE action_authorization")
                 return False
+            c.execute("RELEASE action_authorization")
             return True
 
     def record_action_audit(self, project_id, approval_id, action_name,
