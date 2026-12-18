@@ -43,6 +43,7 @@ class Store:
             CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT,project_id TEXT,event TEXT NOT NULL,details TEXT NOT NULL,created_at TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS integrations(id TEXT PRIMARY KEY,name TEXT NOT NULL,kind TEXT NOT NULL,status TEXT NOT NULL,config_json TEXT NOT NULL,updated_at TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS schedules(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,name TEXT NOT NULL,interval_minutes INTEGER NOT NULL,enabled INTEGER NOT NULL,next_run TEXT,created_at TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS scheduler_leases(name TEXT PRIMARY KEY,owner TEXT NOT NULL,lease_until TEXT NOT NULL,heartbeat_at TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id);
             CREATE INDEX IF NOT EXISTS idx_memories_scope ON memories(project_id,scope,category);
             """)
@@ -197,6 +198,48 @@ class Store:
         with self.db() as c:
             rows=c.execute("SELECT * FROM schedules WHERE project_id=? ORDER BY created_at DESC",(pid,)) if pid else c.execute("SELECT * FROM schedules ORDER BY created_at DESC")
             return [dict(x) for x in rows]
+
+    def acquire_scheduler_lease(self, name, owner, lease_seconds=300):
+        if not name or not owner or lease_seconds < 5:
+            raise ValueError("Lease name, owner, and a duration of at least five seconds are required")
+        from datetime import timedelta
+        now = datetime.now(timezone.utc)
+        stamp = now.isoformat()
+        expires = (now + timedelta(seconds=lease_seconds)).isoformat()
+        with self.db() as c:
+            c.execute(
+                "INSERT INTO scheduler_leases(name,owner,lease_until,heartbeat_at) "
+                "VALUES(?,?,?,?) ON CONFLICT(name) DO UPDATE SET "
+                "owner=excluded.owner,lease_until=excluded.lease_until,"
+                "heartbeat_at=excluded.heartbeat_at "
+                "WHERE scheduler_leases.lease_until<=? OR scheduler_leases.owner=?",
+                (name, owner, expires, stamp, stamp, owner),
+            )
+            row = c.execute(
+                "SELECT owner,lease_until FROM scheduler_leases WHERE name=?", (name,)
+            ).fetchone()
+            return bool(row and row["owner"] == owner and row["lease_until"] == expires)
+
+    def heartbeat_scheduler_lease(self, name, owner, lease_seconds=300):
+        from datetime import timedelta
+        now = datetime.now(timezone.utc)
+        stamp = now.isoformat()
+        expires = (now + timedelta(seconds=lease_seconds)).isoformat()
+        with self.db() as c:
+            cur = c.execute(
+                "UPDATE scheduler_leases SET lease_until=?,heartbeat_at=? "
+                "WHERE name=? AND owner=? AND lease_until>?",
+                (expires, stamp, name, owner, stamp),
+            )
+            return cur.rowcount == 1
+
+    def release_scheduler_lease(self, name, owner):
+        with self.db() as c:
+            cur = c.execute(
+                "DELETE FROM scheduler_leases WHERE name=? AND owner=?",
+                (name, owner),
+            )
+            return cur.rowcount == 1
 
     def add_integration(self,name,kind,status="not_configured",config=None):
         _reject_secret_config(config or {})
