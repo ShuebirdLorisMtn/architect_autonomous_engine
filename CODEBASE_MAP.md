@@ -54,3 +54,13 @@ POST: business-continuity register/approval/activation/sale/wind-down/financial-
 - `architect/venture.py`: bootstrap-first scoring is exposed in assessments when evidence supports all inputs; missing costs remain unknown. SaaS/software-enabled services receive a modest sequencing preference; physical and hybrid models remain eligible.
 - `architect/store.py` / `architect/orchestrator.py`: agency and project learning histories are separate; the Chief Architect consults relevant evidence-linked lessons when drafting new charters.
 - Tests cover fail-closed emergency stop, approval payload binding, budget exhaustion, structured data extraction, bootstrap ranking, and append-only learning isolation. CI status for the latest branch head must be checked before declaring the addendum verified.
+
+
+## Additional integrity and prioritization changes — 2026-12-18
+
+- `architect/venture.py`: `evidence_claim_verifications` is append-only. A claim can be owner-verified only against the latest reachable structured dataset/API record with content hash, record count and fields. A new fetch invalidates the old verification. Build-readiness evidence must have both structured source reachability and current owner claim verification.
+- `architect/server.py` / `dashboard.html`: owners can inspect extracted record fields/excerpts and submit a claim-specific verification note. Metadata-only pages cannot be used for this step.
+- `architect/orchestrator.py`: opportunity assessment receives claim-verification provenance. Bootstrap inputs must each cite an owner-verified evidence ID; unproven costs/timing/margins remain unranked. The opportunity pipeline sorts rankable candidates by verified bootstrap fit, with no exclusion of physical/hybrid models.
+- Government procurement and Census records now retain explicit record counts and field names, allowing the owner to review the actual structured data before verifying a claim.
+- `Store.record_learning` rejects `verified_fact` lessons unless the reference resolves to an immutable owner-verified claim/source-fetch record. Independent work-package reviews automatically record project-scoped internal quality outcomes as hypotheses, never as market truth.
+- Every external action—not only named spending actions—requires a configured project budget reservation, including explicit zero-cost reservations. Non-finite costs and limits are rejected.
