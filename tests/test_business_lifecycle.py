@@ -20,6 +20,11 @@ class BusinessContinuityTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_business_lifecycle_connection_enables_wal_and_foreign_keys(self):
+        with self.repo._db() as db:
+            self.assertEqual(db.execute('PRAGMA journal_mode').fetchone()[0].lower(), 'wal')
+            self.assertEqual(db.execute('PRAGMA foreign_keys').fetchone()[0], 1)
+
     def activate_business(self):
         approval = self.repo.request_activation_approval(
             "business-1", "Launch checklist, compliance clearance, live fulfillment test"
