@@ -976,6 +976,20 @@ class ArchitectPlatformTests(unittest.TestCase):
             gateway.execute(p["id"],"publish",aid,{"value":"draft"})
         self.store.decide_approval(aid,"approved")
         self.assertEqual(gateway.execute(p["id"],"publish",aid,{"value":"draft"}),{"accepted":"draft"})
+        with self.assertRaises(ApprovalRequired):
+            gateway.execute(p["id"],"publish",aid,{"value":"draft"})
+        with self.store.db() as db:
+            rows = db.execute(
+                "SELECT action_name,payload_hash,outcome,result_hash FROM action_audit"
+            ).fetchall()
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["action_name"], "publish")
+            self.assertEqual(rows[0]["outcome"], "completed")
+            self.assertEqual(len(rows[0]["payload_hash"]), 64)
+            self.assertEqual(len(rows[0]["result_hash"]), 64)
+            with self.assertRaises(Exception):
+                db.execute("UPDATE action_audit SET outcome='tampered'")
+
 
     def test_unconfigured_provider_refuses_external_action(self):
         from architect.providers import SupplierProvider, ProviderNotConfigured
