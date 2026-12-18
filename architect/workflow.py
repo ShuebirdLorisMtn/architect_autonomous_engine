@@ -34,7 +34,11 @@ class WorkPackageRepository:
                     evidence TEXT NOT NULL DEFAULT '',
                     review_notes TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL
+                    updated_at TEXT NOT NULL,
+                    attempt_count INTEGER NOT NULL DEFAULT 0,
+                    max_attempts INTEGER NOT NULL DEFAULT 3,
+                    started_at TEXT,
+                    heartbeat_at TEXT
                 );
                 CREATE INDEX IF NOT EXISTS idx_work_packages_project
                     ON work_packages(project_id, status);
@@ -49,6 +53,16 @@ class WorkPackageRepository:
                 CREATE INDEX IF NOT EXISTS idx_work_package_events
                     ON work_package_events(work_package_id, created_at);
             """)
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(work_packages)")}
+            migrations = {
+                "attempt_count": "INTEGER NOT NULL DEFAULT 0",
+                "max_attempts": "INTEGER NOT NULL DEFAULT 3",
+                "started_at": "TEXT",
+                "heartbeat_at": "TEXT",
+            }
+            for name, definition in migrations.items():
+                if name not in columns:
+                    db.execute(f"ALTER TABLE work_packages ADD COLUMN {name} {definition}")
 
     def _db(self):
         db = sqlite3.connect(self.path, timeout=30)
@@ -76,12 +90,19 @@ class WorkPackageRepository:
         return {agent.key for agent in AGENT_TYPES}
 
     def create(self, project_id, objective, deliverable, acceptance_criteria,
-               lead_agent, dependencies=None, collaborators=None, reviewer_agent=None):
+               lead_agent, dependencies=None, collaborators=None, reviewer_agent=None,
+               max_attempts=3):
         objective = str(objective or "").strip()
         deliverable = str(deliverable or "").strip()
         criteria = [str(x).strip() for x in (acceptance_criteria or []) if str(x).strip()]
         dependencies = list(dict.fromkeys(dependencies or []))
         collaborators = list(dict.fromkeys(collaborators or []))
+        try:
+            max_attempts = int(max_attempts)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Maximum attempts must be between 1 and 10") from exc
+        if not 1 <= max_attempts <= 10:
+            raise ValueError("Maximum attempts must be between 1 and 10")
         roles = self._roles()
         if not project_id or not objective or not deliverable or not criteria:
             raise ValueError("Project, objective, deliverable, and acceptance criteria are required")
@@ -120,11 +141,15 @@ class WorkPackageRepository:
                 raise ValueError("An active work package already owns this deliverable")
             package_id, stamp = str(uuid.uuid4()), _now()
             db.execute(
-                "INSERT INTO work_packages VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                """INSERT INTO work_packages(
+                    id,project_id,objective,deliverable,acceptance_criteria,lead_agent,
+                    dependencies,collaborators,reviewer_agent,status,evidence,review_notes,
+                    created_at,updated_at,attempt_count,max_attempts,started_at,heartbeat_at
+                ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (package_id, project_id, objective, deliverable,
                  json.dumps(criteria), lead_agent, json.dumps(dependencies),
                  json.dumps(collaborators), reviewer_agent, "queued", "", "",
-                 stamp, stamp),
+                 stamp, stamp, 0, max_attempts, None, None),
             )
             self._event(db, package_id, "created", "chief_architect", "Accountable lead: " + lead_agent)
         return self.get(package_id)
@@ -170,9 +195,12 @@ class WorkPackageRepository:
                 raise ValueError("Only queued work packages can be started")
             if not self._dependencies_satisfied(db, row):
                 raise ValueError("All dependencies must be independently accepted first")
+            stamp = _now()
             db.execute(
-                "UPDATE work_packages SET status='in_progress',updated_at=? WHERE id=?",
-                (_now(), package_id),
+                """UPDATE work_packages
+                   SET status='in_progress',attempt_count=attempt_count+1,
+                       started_at=?,heartbeat_at=?,updated_at=? WHERE id=?""",
+                (stamp, stamp, stamp, package_id),
             )
             self._event(db, package_id, "started", row["lead_agent"])
         return self.get(package_id)
@@ -194,13 +222,70 @@ class WorkPackageRepository:
             self._event(db, package_id, "failed", actor, reason)
         return self.get(package_id)
 
+    def heartbeat(self, package_id, actor="worker"):
+        stamp = _now()
+        with self._db() as db:
+            cur = db.execute(
+                "UPDATE work_packages SET heartbeat_at=?,updated_at=? "
+                "WHERE id=? AND status='in_progress'",
+                (stamp, stamp, package_id),
+            )
+            if cur.rowcount != 1:
+                return False
+            self._event(db, package_id, "heartbeat", actor, stamp)
+        return True
+
+    def recover_interrupted(self, stale_after_seconds=900, actor="scheduler"):
+        """Requeue failed or abandoned work only while retry budget remains."""
+        try:
+            age = float(stale_after_seconds)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Stale timeout must be at least 30 seconds") from exc
+        if age < 30:
+            raise ValueError("Stale timeout must be at least 30 seconds")
+        from datetime import timedelta
+        cutoff = (datetime.now(timezone.utc) - timedelta(seconds=age)).isoformat()
+        recovered = []
+        with self._db() as db:
+            rows = db.execute(
+                """SELECT * FROM work_packages
+                   WHERE status='failed'
+                      OR (status='in_progress' AND COALESCE(heartbeat_at,started_at,updated_at) < ?)
+                   ORDER BY created_at""",
+                (cutoff,),
+            ).fetchall()
+            for row in rows:
+                if row["attempt_count"] >= row["max_attempts"]:
+                    if row["status"] == "in_progress":
+                        db.execute(
+                            "UPDATE work_packages SET status='failed',review_notes=?,updated_at=? WHERE id=?",
+                            ("Maximum attempts exhausted after interrupted execution", _now(), row["id"]),
+                        )
+                        self._event(db, row["id"], "attempts_exhausted", actor, "Maximum attempts reached")
+                    continue
+                db.execute(
+                    """UPDATE work_packages SET status='queued',review_notes='',started_at=NULL,
+                       heartbeat_at=NULL,updated_at=? WHERE id=?""",
+                    (_now(), row["id"]),
+                )
+                self._event(db, row["id"], "recovered", actor,
+                            "Requeued after failure or stale worker; attempt "
+                            + str(row["attempt_count"]) + " of " + str(row["max_attempts"]))
+                recovered.append(row["id"])
+        return recovered
+
     def retry(self, package_id, actor="chief_architect"):
         with self._db() as db:
-            row = db.execute("SELECT status FROM work_packages WHERE id=?", (package_id,)).fetchone()
+            row = db.execute(
+                "SELECT status,attempt_count,max_attempts FROM work_packages WHERE id=?",
+                (package_id,),
+            ).fetchone()
             if not row:
                 raise ValueError("Work package not found")
             if row["status"] != "failed":
                 raise ValueError("Only failed work packages can be retried")
+            if row["attempt_count"] >= row["max_attempts"]:
+                raise ValueError("Maximum work-package attempts exhausted")
             db.execute(
                 "UPDATE work_packages SET status='queued',review_notes='',updated_at=? WHERE id=?",
                 (_now(), package_id),
