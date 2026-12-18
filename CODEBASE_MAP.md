@@ -37,10 +37,10 @@ POST: business-continuity register/approval/activation/sale/wind-down/financial-
 
 ## Findings confirmed by source inspection
 - Supplier, commerce, social, deployment and CRM adapters are explicit `not_configured` placeholders; they refuse execution.
-- ActionGateway checks an approved matching record but lacks one-time/expiry semantics, scoped budgets, a kill switch and a complete immutable action ledger.
-- TrustLevel is a policy helper, not a complete execution authorization control plane.
-- Scheduler is an in-process polling daemon; no persisted lease/heartbeat protocol was found.
-- SourceVerifier is substantially hardened: HTTPS-only, public-IP validation, pinned HTTPS connection, redirect revalidation, 8-second timeout and 1.5 MB body cap. Its status is reachability metadata, not claim verification.
+- ActionGateway now enforces Trusted status, persistent emergency stop, exact payload-bound single-use expiring approval, stable idempotency key and a configured per-project budget for every external action. Immutable audit records include actor, trust tier, payload/result hashes, safe result summary and approved cost reservation.
+- TrustLevel remains a simple tier enum/helper, but ActionGateway now enforces the tier; Proven and Training cannot execute external actions.
+- Scheduler remains an in-process polling daemon, but persisted owner leases and heartbeats prevent concurrent scheduler workers from polling simultaneously; this is not a distributed queue service.
+- SourceVerifier is substantially hardened: HTTPS-only, public-IP validation, pinned HTTPS connection, redirect revalidation, 8-second timeout and 1.5 MB body cap. It extracts bounded JSON/CSV/TSV datasets. Source reachability alone is not claim verification; build readiness requires current owner claim verification bound to a structured source content hash.
 - Local tests were not run in this audit environment because outbound GitHub cloning failed at DNS resolution. GitHub Actions run #744 for the audited commit completed successfully. A passing CI run is not proof that all application routes or real-world integrations work.
 
 
@@ -64,3 +64,9 @@ POST: business-continuity register/approval/activation/sale/wind-down/financial-
 - Government procurement and Census records now retain explicit record counts and field names, allowing the owner to review the actual structured data before verifying a claim.
 - `Store.record_learning` rejects `verified_fact` lessons unless the reference resolves to an immutable owner-verified claim/source-fetch record. Independent work-package reviews automatically record project-scoped internal quality outcomes as hypotheses, never as market truth.
 - Every external action—not only named spending actions—requires a configured project budget reservation, including explicit zero-cost reservations. Non-finite costs and limits are rejected.
+
+
+## Durable action execution update — 2026-12-18
+
+- `action_idempotency` is an immutable per-project ledger. Every external action must supply a stable idempotency key; duplicate keys are rejected before adapter execution. Authorization, idempotency reservation and budget reservation commit atomically under a SQLite savepoint.
+- Authenticated `/api/action-audit` and `/api/action-idempotency` read-only endpoints expose execution history. The dashboard Audit log now displays action outcomes, actor/trust tier, approved cost reservation, payload/result hashes and idempotency keys.
