@@ -78,8 +78,8 @@ class SourceVerificationTests(unittest.TestCase):
 
     def test_csv_and_tsv_are_extracted_as_structured_datasets(self):
         for content_type, body, expected_format in (
-            ("text/csv", b"region,customers\\nAL,12\\nGA,18\\n", "csv"),
-            ("text/tab-separated-values", b"region\\tcustomers\\nAL\\t12\\n", "tsv"),
+            ("text/csv", b"region,customers\nAL,12\nGA,18\n", "csv"),
+            ("text/tab-separated-values", b"region\tcustomers\nAL\t12\n", "tsv"),
         ):
             with self.subTest(content_type=content_type):
                 connection = FakeConnection(FakeResponse(
