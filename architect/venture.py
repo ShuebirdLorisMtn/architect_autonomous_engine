@@ -920,6 +920,7 @@ class VentureRepository:
                 assessment["status"] = payload.get("status")
                 assessment["decision"] = payload.get("decision")
                 assessment["build_readiness"] = payload.get("build_readiness")
+                assessment["bootstrap_fit"] = payload.get("bootstrap_fit")
                 assessment["reason"] = payload.get("reason")
                 result["assessments"].append(assessment)
             return result
