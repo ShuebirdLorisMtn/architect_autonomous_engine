@@ -77,11 +77,28 @@ class ArchitectPlatformTests(unittest.TestCase):
             self.store.acquire_scheduler_lease("agency-scheduler", "worker-a", 4)
 
     def test_project_workspaces_are_isolated(self):
-        one=self.store.create_project("One","idea one")
-        two=self.store.create_project("Two","idea two")
-        self.store.remember(one["id"],"project","lesson","private lesson","test evidence",.9)
-        self.assertEqual([m["content"] for m in self.store.memories(one["id"])],["private lesson"])
-        self.assertEqual(self.store.memories(two["id"]),[])
+        one = self.store.create_project("One", "idea one")
+        two = self.store.create_project("Two", "idea two")
+        one_id, two_id = one["id"], two["id"]
+        self.store.remember(one_id, "project", "lesson", "private lesson", "test evidence", .9)
+        self.store.add_task(one_id, "research", "Private task", "Only project one")
+        self.store.add_artifact(one_id, "report", "Private artifact", self.root / "one.md")
+        approval_id = self.store.request_approval(one_id, "publish_content", "Private approval")
+        self.store.add_schedule(one_id, "Private schedule", 5)
+        self.store.event(one_id, "private.event", "Only project one")
+
+        self.assertEqual([m["content"] for m in self.store.memories(one_id)], ["private lesson"])
+        self.assertEqual(self.store.memories(two_id), [])
+        self.assertEqual([x["title"] for x in self.store.tasks(one_id)], ["Private task"])
+        self.assertEqual(self.store.tasks(two_id), [])
+        self.assertEqual([x["title"] for x in self.store.artifacts(one_id)], ["Private artifact"])
+        self.assertEqual(self.store.artifacts(two_id), [])
+        self.assertEqual([x["id"] for x in self.store.approvals(one_id)], [approval_id])
+        self.assertEqual(self.store.approvals(two_id), [])
+        self.assertEqual([x["name"] for x in self.store.schedules(one_id)], ["Private schedule"])
+        self.assertEqual(self.store.schedules(two_id), [])
+        self.assertEqual([x["event"] for x in self.store.events(one_id)], ["private.event", "project.created"])
+        self.assertEqual(self.store.events(two_id), [])
 
     def test_agency_memory_is_shared_but_project_memory_is_not(self):
         one=self.store.create_project("One","idea one")
