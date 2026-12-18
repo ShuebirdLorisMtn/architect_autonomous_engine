@@ -582,6 +582,34 @@ class Store:
             c.execute("RELEASE action_authorization")
             return True
 
+    def action_audit_records(self, project_id=None, limit=200):
+        with self.db() as c:
+            if project_id:
+                rows = c.execute(
+                    "SELECT * FROM action_audit WHERE project_id=? ORDER BY created_at DESC LIMIT ?",
+                    (project_id, int(limit)),
+                )
+            else:
+                rows = c.execute(
+                    "SELECT * FROM action_audit ORDER BY created_at DESC LIMIT ?",
+                    (int(limit),),
+                )
+            return [dict(row) for row in rows]
+
+    def action_idempotency_records(self, project_id=None, limit=200):
+        with self.db() as c:
+            if project_id:
+                rows = c.execute(
+                    "SELECT * FROM action_idempotency WHERE project_id=? ORDER BY created_at DESC LIMIT ?",
+                    (project_id, int(limit)),
+                )
+            else:
+                rows = c.execute(
+                    "SELECT * FROM action_idempotency ORDER BY created_at DESC LIMIT ?",
+                    (int(limit),),
+                )
+            return [dict(row) for row in rows]
+
     def record_action_audit(self, project_id, approval_id, action_name,
                             payload_hash, outcome, result_hash=None, actor="owner",
                             trust_level="TRUSTED", result_summary="", cost_amount=None,
