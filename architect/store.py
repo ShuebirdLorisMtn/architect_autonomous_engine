@@ -456,12 +456,31 @@ class Store:
             row = c.execute("SELECT * FROM action_budgets WHERE project_id=?", (project_id,)).fetchone()
             return dict(row) if row else None
 
+    def request_action_approval(self, project_id, action_name, payload,
+                                review_summary, expires_in_hours=24):
+        if not isinstance(payload, dict):
+            raise ValueError("Action payload must be an object")
+        _reject_secret_config(payload, "action.payload")
+        summary = str(review_summary or "").strip()
+        if not summary:
+            raise ValueError("A human-readable action review summary is required")
+        serialized = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
+        payload_hash = hashlib.sha256(serialized.encode()).hexdigest()
+        details = json.dumps({
+            "payload_hash": payload_hash,
+            "review_summary": summary,
+            "payload": payload,
+        }, sort_keys=True, default=str)
+        return self.request_approval(
+            project_id, action_name, details, expires_in_hours=expires_in_hours
+        )
+
     def consume_action_approval(self, project_id, approval_id, action_name, payload_hash,
                                 cost_amount=None, cost_currency=None):
         spend_actions = {"purchase", "deploy", "change_billing", "paid_advertising", "hire"}
         with self.db() as c:
             approval = c.execute(
-                """SELECT a.status,a.action,e.expires_at
+                """SELECT a.status,a.action,a.details,e.expires_at
                    FROM approvals a
                    LEFT JOIN approval_expirations e ON e.approval_id=a.id
                    WHERE a.id=? AND a.project_id=?""",
@@ -474,6 +493,12 @@ class Store:
                 or not approval["expires_at"]
                 or approval["expires_at"] <= utcnow()
             ):
+                return False
+            try:
+                approval_details = json.loads(approval["details"])
+            except (TypeError, ValueError):
+                return False
+            if approval_details.get("payload_hash") != payload_hash:
                 return False
             budget = None
             if action_name in spend_actions:
