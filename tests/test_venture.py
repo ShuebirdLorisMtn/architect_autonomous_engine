@@ -83,6 +83,10 @@ class VentureFoundationTests(unittest.TestCase):
                     "status": "reachable_dataset",
                 },
             )
+            self.repo.verify_evidence_claim(
+                opportunity_id, evidence_id,
+                "Owner reviewed the structured source records and confirmed they support this specific evidence claim.",
+            )
             records[key] = evidence_id
         readiness = {
             "buyer_demand": {
@@ -127,6 +131,53 @@ class VentureFoundationTests(unittest.TestCase):
             },
         }
         return records, readiness
+
+    def test_claim_verification_requires_structured_provenance_and_expires_when_source_changes(self):
+        from architect.venture import evaluate_build_readiness
+        opportunity = self.repo.create_opportunity(
+            "Claim verification", "Test source claim support", "Test buyers", "United States"
+        )
+        evidence_id = self.repo.add_evidence(
+            opportunity["id"], "Public dataset", "https://data.example/records",
+            "2026-12-18T00:00:00Z", "Dataset contains actual service demand records.",
+            "public_data", 0.5,
+        )
+        with self.assertRaisesRegex(ValueError, "structured dataset"):
+            self.repo.verify_evidence_claim(
+                opportunity["id"], evidence_id,
+                "Owner checked the source and says the claim is supported."
+            )
+        self.repo.record_source_fetch_result(opportunity["id"], evidence_id, {
+            "requested_url": "https://data.example/records",
+            "final_url": "https://data.example/records",
+            "domain": "data.example", "fetched_at": "2026-12-18T00:01:00Z",
+            "http_status": 200, "content_type": "application/json",
+            "content_sha256": "a" * 64, "status": "reachable_dataset",
+            "record_count": 12, "field_names": ["service", "region"],
+            "excerpt": '[{"service":"repair","region":"AL"}]',
+        })
+        verified = self.repo.verify_evidence_claim(
+            opportunity["id"], evidence_id,
+            "Owner reviewed the extracted service and region records and confirmed the claim is supported."
+        )
+        self.assertEqual(verified["evidence_class"], "verified_fact")
+        saved = self.repo.get_opportunity(opportunity["id"])["evidence"][0]
+        self.assertEqual(saved["claim_verification_status"], "verified_fact")
+        self.repo.record_source_fetch_result(opportunity["id"], evidence_id, {
+            "requested_url": "https://data.example/records",
+            "final_url": "https://data.example/records",
+            "domain": "data.example", "fetched_at": "2026-12-18T00:02:00Z",
+            "http_status": 200, "content_type": "text/html",
+            "content_sha256": "b" * 64, "status": "reachable_metadata_only",
+        })
+        saved = self.repo.get_opportunity(opportunity["id"])["evidence"][0]
+        self.assertEqual(saved["claim_verification_status"], "unknown")
+        with self.repo.db() as db:
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.execute(
+                    "UPDATE evidence_claim_verifications SET verification_note='tampered' WHERE id=?",
+                    (verified["id"],),
+                )
 
     def test_metadata_only_source_reachability_cannot_satisfy_build_readiness(self):
         from architect.venture import evaluate_build_readiness
