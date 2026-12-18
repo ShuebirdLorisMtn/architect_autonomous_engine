@@ -1050,7 +1050,7 @@ class ArchitectPlatformTests(unittest.TestCase):
             gateway.execute(p["id"],"publish",aid,publish_payload)
         with self.store.db() as db:
             rows = db.execute(
-                "SELECT action_name,payload_hash,outcome,result_hash,actor,trust_level,result_summary,cost_amount FROM action_audit"
+                "SELECT action_name,payload_hash,outcome,result_hash,actor,trust_level,result_summary,cost_amount,cost_currency FROM action_audit"
             ).fetchall()
             self.assertEqual(len(rows), 1)
             self.assertEqual(rows[0]["action_name"], "publish")
