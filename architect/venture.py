@@ -38,6 +38,63 @@ BUILD_READINESS_REQUIREMENTS = {
 }
 
 
+def score_bootstrap_fit(profile):
+    """Rank capital efficiency from supplied facts only; unknown inputs never become zero-cost guesses."""
+    if not isinstance(profile, dict):
+        profile = {}
+    required = (
+        "startup_capital", "monthly_burn", "time_to_first_revenue_days",
+        "gross_margin_pct", "organic_acquisition", "recurring_revenue",
+        "business_model",
+    )
+    missing = [key for key in required if key not in profile or profile[key] is None]
+    if missing:
+        return {
+            "status": "insufficient_data", "score": None,
+            "missing_inputs": missing, "eligible": True,
+            "note": "No ranking is issued until the missing cost, timing, margin and model facts are supplied.",
+        }
+    numeric = ("startup_capital", "monthly_burn", "time_to_first_revenue_days", "gross_margin_pct")
+    for key in numeric:
+        value = profile[key]
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+            raise ValueError(key + " must be a non-negative number")
+    if profile["gross_margin_pct"] > 100:
+        raise ValueError("gross_margin_pct cannot exceed 100")
+    if not isinstance(profile["organic_acquisition"], bool) or not isinstance(profile["recurring_revenue"], bool):
+        raise ValueError("organic_acquisition and recurring_revenue must be explicit booleans")
+    model = str(profile["business_model"]).strip().lower()
+    if not model:
+        raise ValueError("business_model is required")
+
+    capital = profile["startup_capital"]
+    burn = profile["monthly_burn"]
+    days = profile["time_to_first_revenue_days"]
+    margin = profile["gross_margin_pct"]
+    breakdown = {
+        "startup_capital": 25 if capital <= 100 else 20 if capital <= 500 else 15 if capital <= 2000 else 10 if capital <= 5000 else 0,
+        "monthly_burn": 20 if burn <= 25 else 15 if burn <= 100 else 10 if burn <= 500 else 0,
+        "time_to_first_revenue": 15 if days <= 14 else 12 if days <= 30 else 8 if days <= 60 else 0,
+        "gross_margin": 15 if margin >= 80 else 12 if margin >= 60 else 8 if margin >= 40 else 3,
+        "organic_acquisition": 10 if profile["organic_acquisition"] else 0,
+        "recurring_revenue": 10 if profile["recurring_revenue"] else 0,
+        "low_overhead_model": 5 if model in (
+            "saas", "micro_saas", "software_enabled_service", "automation",
+            "digital_service", "service",
+        ) else 0,
+    }
+    return {
+        "status": "rankable", "score": sum(breakdown.values()),
+        "breakdown": breakdown, "missing_inputs": [], "eligible": True,
+        "business_model": model,
+        "capital_strategy": "bootstrap_first",
+        "note": (
+            "SaaS and low-overhead service models receive a modest sequencing preference. "
+            "Physical and hybrid models remain eligible and are not rejected by model type."
+        ),
+    }
+
+
 def evaluate_build_readiness(readiness, evidence):
     """Require source-backed evidence across every business and exit-readiness dimension."""
     readiness = readiness if isinstance(readiness, dict) else {}
@@ -726,6 +783,11 @@ class VentureRepository:
                 "evidence_count": count,
                 "findings": findings,
                 "build_readiness": readiness,
+                "bootstrap_fit": (
+                    score_bootstrap_fit(findings.get("capital_profile"))
+                    if findings.get("capital_profile") is not None
+                    else {"status": "not_assessed", "score": None, "missing_inputs": ["capital_profile"]}
+                ),
                 "decision": "pending_owner_review" if ready else "defer",
                 "reason": (
                     "All required readiness dimensions have reachable evidence; explicit owner approval remains required."
