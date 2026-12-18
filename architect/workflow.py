@@ -52,6 +52,7 @@ class WorkPackageRepository:
 
     def _db(self):
         db = sqlite3.connect(self.path, timeout=30)
+        db.execute("PRAGMA journal_mode=WAL")
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys=ON")
         return _Connection(db)
