@@ -258,10 +258,11 @@ def make_handler(manager):
                     return self.send_json({"error":"Manual opportunity intake is disabled. Opportunities must originate from the evidence-led discovery and research pipeline."},410)
                 if self.path.startswith("/api/opportunities/") and "/evidence/" in self.path and self.path.endswith("/verify-claim"):
                     parts=self.path.strip("/").split("/")
-                    if len(parts)!=6 or parts[2]!="opportunities" or parts[4]!="evidence":
+                    if (len(parts)!=6 or parts[0]!="api" or parts[1]!="opportunities"
+                            or parts[3]!="evidence" or parts[5]!="verify-claim"):
                         return self.send_json({"error":"Invalid evidence claim verification path"},400)
                     result=manager.venture.verify_evidence_claim(
-                        parts[3], parts[5], data.get("verification_note"), verifier="owner")
+                        parts[2], parts[4], data.get("verification_note"), verifier="owner")
                     return self.send_json(result,201)
                 if self.path.startswith("/api/opportunities/") and "/evidence/" in self.path and self.path.endswith("/verify"):
                     parts = self.path.split("/")
