@@ -60,6 +60,44 @@ class VentureFoundationTests(unittest.TestCase):
         self.assertEqual(no_proof["status"], "insufficient_data")
         self.assertIsNone(no_proof["score"])
 
+    def test_opportunities_rank_by_verified_bootstrap_fit_not_unverified_model_guesses(self):
+        capital_fields = (
+            "startup_capital", "monthly_burn", "time_to_first_revenue_days",
+            "gross_margin_pct", "organic_acquisition", "recurring_revenue", "business_model",
+        )
+        for title, capital, model in (
+            ("High overhead physical candidate", 12000, "physical_product"),
+            ("Low overhead software candidate", 50, "micro_saas"),
+        ):
+            opportunity = self.repo.create_opportunity(
+                title, "Evidence-backed candidate", "Target buyers", "United States"
+            )
+            records, readiness = self.add_build_readiness_evidence(opportunity["id"])
+            capital_evidence = {
+                "startup_capital": [records["capital"]],
+                "monthly_burn": [records["capital"]],
+                "time_to_first_revenue_days": [records["delivery"]],
+                "gross_margin_pct": [records["economics"]],
+                "organic_acquisition": [records["buyer_one"]],
+                "recurring_revenue": [records["buyer_two"]],
+                "business_model": [records["scale"]],
+            }
+            self.repo.assess(opportunity["id"], {
+                "readiness": readiness,
+                "capital_profile": {
+                    "startup_capital": capital, "monthly_burn": 20,
+                    "time_to_first_revenue_days": 21, "gross_margin_pct": 85,
+                    "organic_acquisition": True, "recurring_revenue": True,
+                    "business_model": model,
+                },
+                "capital_evidence": capital_evidence,
+            })
+        ranked = self.repo.opportunities()
+        self.assertEqual(ranked[0]["title"], "Low overhead software candidate")
+        self.assertEqual(ranked[0]["portfolio_priority"], "bootstrap_candidate")
+        self.assertEqual(ranked[1]["title"], "High overhead physical candidate")
+        self.assertTrue(ranked[1]["bootstrap_fit"]["eligible"])
+
     def test_venture_connection_enables_wal_and_foreign_keys(self):
         with self.repo.db() as db:
             self.assertEqual(db.execute('PRAGMA journal_mode').fetchone()[0].lower(), 'wal')
