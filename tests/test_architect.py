@@ -39,6 +39,19 @@ class ArchitectPlatformTests(unittest.TestCase):
         self.tmp.cleanup()
         object.__setattr__(SETTINGS, "owner_token", self.original_owner_token)
 
+    def test_integration_config_rejects_nested_credentials_before_persistence(self):
+        for config in (
+            {"api_key": "must-not-be-stored"},
+            {"oauth": {"refresh_token": "must-not-be-stored"}},
+            {"headers": [{"Authorization": "Bearer must-not-be-stored"}]},
+            {"private-key": "must-not-be-stored"},
+        ):
+            with self.subTest(config=config):
+                with self.assertRaisesRegex(ValueError, "configure secrets via environment"):
+                    self.store.add_integration("test", "provider", config=config)
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM integrations").fetchone()[0], 0)
+
     def test_project_workspaces_are_isolated(self):
         one=self.store.create_project("One","idea one")
         two=self.store.create_project("Two","idea two")
