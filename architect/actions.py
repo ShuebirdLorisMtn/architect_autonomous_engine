@@ -50,7 +50,8 @@ class ActionGateway:
             result = adapter.execute(payload)
         except Exception:
             self.store.record_action_audit(
-                project_id, approval_id, action_name, payload_hash, "failed"
+                project_id, approval_id, action_name, payload_hash, "failed",
+                actor="owner_approved_gateway", trust_level=trust.name,
             )
             self.store.event(project_id, "external_action.failed", action_name)
             raise
@@ -58,9 +59,14 @@ class ActionGateway:
             result, sort_keys=True, separators=(",", ":"), default=str
         )
         result_hash = hashlib.sha256(result_json.encode()).hexdigest()
+        result_summary = json.dumps({
+            "result_type": type(result).__name__,
+            "result_keys": sorted(str(key) for key in result.keys()) if isinstance(result, dict) else [],
+        }, sort_keys=True)
         self.store.record_action_audit(
             project_id, approval_id, action_name, payload_hash,
-            "completed", result_hash,
+            "completed", result_hash, actor="owner_approved_gateway",
+            trust_level=trust.name, result_summary=result_summary,
         )
         self.store.event(project_id, "external_action.completed", action_name)
         return result
