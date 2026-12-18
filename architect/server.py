@@ -52,6 +52,11 @@ def make_handler(manager):
             if path.startswith("/api/") and not self.require_owner(): return
             if path=="/api/status": return self.send_json(manager.dashboard())
             if path=="/api/controls": return self.send_json(manager.store.agency_controls())
+            if path.startswith("/api/project/") and path.endswith("/budget"):
+                pid=path.split("/")[-2]
+                if not manager.store.project(pid):
+                    return self.send_json({"error":"Project not found"},404)
+                return self.send_json(manager.store.action_budget(pid) or {"configured":False})
             if path=="/api/opportunities": return self.send_json(manager.venture.opportunities())
             if path.startswith("/api/opportunities/") and path.endswith("/market-participants"):
                 oid=path.split("/")[-2]
@@ -287,6 +292,18 @@ def make_handler(manager):
                     level=str(data.get("level",""))
                     manager.store.set_trust(pid,level)
                     return self.send_json({"status":"updated","level":level})
+                if self.path=="/api/action-approvals":
+                    approval_id=manager.store.request_action_approval(
+                        data.get("project_id"), str(data.get("action_name","")),
+                        data.get("payload"), data.get("review_summary"),
+                        data.get("expires_in_hours",24))
+                    return self.send_json({"approval_id":approval_id,"status":"pending"},201)
+                if self.path.startswith("/api/project/") and self.path.endswith("/budget"):
+                    pid=self.path.split("/")[-2]
+                    budget=manager.store.configure_action_budget(
+                        pid, data.get("daily_limit"), data.get("max_single_action"),
+                        data.get("currency","USD"))
+                    return self.send_json(budget,201)
                 if self.path=="/api/controls/emergency-stop":
                     enabled=data.get("enabled")
                     controls=manager.store.set_emergency_stop(enabled, actor="owner")
