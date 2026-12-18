@@ -7,7 +7,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from .config import SETTINGS
 
-\n\ndef _reject_secret_config(value, path="integration.config"):
+
+
+def _reject_secret_config(value, path="integration.config"):
     """Prevent credentials from being persisted in the plaintext integration table."""
     if isinstance(value, dict):
         for key, item in value.items():
@@ -23,7 +25,8 @@ from .config import SETTINGS
     elif isinstance(value, (list, tuple)):
         for index, item in enumerate(value):
             _reject_secret_config(item, f"{path}[{index}]")
-\ndef utcnow():
+
+def utcnow():
     return datetime.now(timezone.utc).isoformat()
 
 class Store:
