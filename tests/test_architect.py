@@ -1025,7 +1025,9 @@ class ArchitectPlatformTests(unittest.TestCase):
         class Adapter:
             def execute(self,payload): return {"accepted":payload["value"]}
         gateway.register("publish",Adapter())
-        aid=self.store.request_approval(p["id"],"publish","owner reviewed")
+        aid=self.store.request_action_approval(
+            p["id"], "publish", {"value":"draft"}, "Publish the reviewed draft"
+        )
         self.store.decide_approval(aid,"approved")
         with self.assertRaises(ApprovalRequired):
             gateway.execute(p["id"],"publish",aid,{"value":"draft"})
@@ -1052,6 +1054,53 @@ class ArchitectPlatformTests(unittest.TestCase):
             with self.assertRaises(Exception):
                 db.execute("UPDATE action_audit SET outcome='tampered'")
 
+
+    def test_spending_actions_require_payload_bound_owner_approval_and_daily_budget(self):
+        project = self.store.create_project("Spend guard", "budget test")
+        gateway = ActionGateway(self.store)
+        class PurchaseAdapter:
+            def execute(self, payload):
+                return {"purchased": payload["item"]}
+        gateway.register("purchase", PurchaseAdapter())
+        payload = {
+            "item": "domain renewal",
+            "approved_cost_amount": 40,
+            "approved_cost_currency": "USD",
+        }
+        approval_id = self.store.request_action_approval(
+            project["id"], "purchase", payload, "Renew the reviewed domain for $40"
+        )
+        self.store.decide_approval(approval_id, "approved")
+        self.store.set_trust(project["id"], "TRUSTED")
+        self.store.set_emergency_stop(False)
+        with self.assertRaises(ApprovalRequired):
+            gateway.execute(project["id"], "purchase", approval_id, payload)
+        self.store.configure_action_budget(project["id"], 50, 45, "USD")
+        altered = {**payload, "approved_cost_amount": 39}
+        with self.assertRaises(ApprovalRequired):
+            gateway.execute(project["id"], "purchase", approval_id, altered)
+        self.assertEqual(
+            gateway.execute(project["id"], "purchase", approval_id, payload),
+            {"purchased": "domain renewal"},
+        )
+        second_payload = {
+            "item": "email service", "approved_cost_amount": 20,
+            "approved_cost_currency": "USD",
+        }
+        second_approval = self.store.request_action_approval(
+            project["id"], "purchase", second_payload, "Buy email service for $20"
+        )
+        self.store.decide_approval(second_approval, "approved")
+        with self.assertRaises(ApprovalRequired):
+            gateway.execute(project["id"], "purchase", second_approval, second_payload)
+        with self.store.db() as db:
+            reservations = db.execute(
+                "SELECT amount,currency FROM action_budget_reservations WHERE project_id=?",
+                (project["id"],),
+            ).fetchall()
+        self.assertEqual(len(reservations), 1)
+        self.assertEqual(reservations[0]["amount"], 40)
+        self.assertEqual(reservations[0]["currency"], "USD")
 
     def test_action_approval_expires_and_has_bounded_lifetime(self):
         project = self.store.create_project("Expiry", "approval expiry test")
