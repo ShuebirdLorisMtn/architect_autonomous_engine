@@ -70,6 +70,11 @@ class MarketParticipantRepositoryTests(unittest.TestCase):
         self.assertEqual(second["created"], 0)
         self.assertEqual(len(self.repo.list_for_opportunity(self.opportunity["id"])), 2)
 
+    def test_market_participant_connection_enables_wal_and_foreign_keys(self):
+        with self.repo._db() as db:
+            self.assertEqual(db.execute('PRAGMA journal_mode').fetchone()[0].lower(), 'wal')
+            self.assertEqual(db.execute('PRAGMA foreign_keys').fetchone()[0], 1)
+
     def test_evidence_must_belong_to_same_opportunity(self):
         other = self.venture.create_opportunity(
             "Other candidate", "Other problem", "Other buyers", "United States"
