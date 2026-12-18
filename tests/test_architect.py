@@ -1025,19 +1025,24 @@ class ArchitectPlatformTests(unittest.TestCase):
         class Adapter:
             def execute(self,payload): return {"accepted":payload["value"]}
         gateway.register("publish",Adapter())
+        publish_payload = {
+            "value": "draft", "approved_cost_amount": 0,
+            "approved_cost_currency": "USD",
+        }
         aid=self.store.request_action_approval(
-            p["id"], "publish", {"value":"draft"}, "Publish the reviewed draft"
+            p["id"], "publish", publish_payload, "Publish the reviewed draft at zero cost"
         )
         self.store.decide_approval(aid,"approved")
         with self.assertRaises(ApprovalRequired):
-            gateway.execute(p["id"],"publish",aid,{"value":"draft"})
+            gateway.execute(p["id"],"publish",aid,publish_payload)
         self.store.set_trust(p["id"], "TRUSTED")
         with self.assertRaisesRegex(ApprovalRequired, "emergency stop"):
-            gateway.execute(p["id"],"publish",aid,{"value":"draft"})
+            gateway.execute(p["id"],"publish",aid,publish_payload)
         self.store.set_emergency_stop(False, actor="test_owner")
-        self.assertEqual(gateway.execute(p["id"],"publish",aid,{"value":"draft"}),{"accepted":"draft"})
+        self.store.configure_action_budget(p["id"], 0, 0, "USD")
+        self.assertEqual(gateway.execute(p["id"],"publish",aid,publish_payload),{"accepted":"draft"})
         with self.assertRaises(ApprovalRequired):
-            gateway.execute(p["id"],"publish",aid,{"value":"draft"})
+            gateway.execute(p["id"],"publish",aid,publish_payload)
         with self.store.db() as db:
             rows = db.execute(
                 "SELECT action_name,payload_hash,outcome,result_hash,actor,trust_level,result_summary,cost_amount FROM action_audit"
