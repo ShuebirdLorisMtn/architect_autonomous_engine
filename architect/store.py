@@ -478,7 +478,6 @@ class Store:
 
     def consume_action_approval(self, project_id, approval_id, action_name, payload_hash,
                                 cost_amount=None, cost_currency=None):
-        spend_actions = {"purchase", "deploy", "change_billing", "paid_advertising", "hire"}
         with self.db() as c:
             approval = c.execute(
                 """SELECT a.status,a.action,a.details,e.expires_at
@@ -501,38 +500,38 @@ class Store:
                 return False
             if approval_details.get("payload_hash") != payload_hash:
                 return False
-            budget = None
-            if action_name in spend_actions:
-                if (isinstance(cost_amount, bool) or not isinstance(cost_amount, (int, float))
-                        or cost_amount < 0 or not cost_currency):
-                    return False
-                budget = c.execute(
-                    "SELECT * FROM action_budgets WHERE project_id=?", (project_id,)
-                ).fetchone()
-                currency = str(cost_currency).strip().upper()
-                if not budget or currency != budget["currency"]:
-                    return False
-                if cost_amount > budget["max_single_action"]:
-                    return False
-                day = datetime.now(timezone.utc).date().isoformat()
-                spent = c.execute(
-                    "SELECT COALESCE(SUM(amount),0) AS total FROM action_budget_reservations "
-                    "WHERE project_id=? AND budget_day=? AND currency=?",
-                    (project_id, day, currency),
-                ).fetchone()["total"]
-                if spent + cost_amount > budget["daily_limit"]:
-                    return False
+
+            # Every external action, including supposedly free actions, must reserve
+            # against an explicit owner-configured project budget.
+            if (isinstance(cost_amount, bool) or not isinstance(cost_amount, (int, float))
+                    or cost_amount < 0 or not cost_currency):
+                return False
+            budget = c.execute(
+                "SELECT * FROM action_budgets WHERE project_id=?", (project_id,)
+            ).fetchone()
+            currency = str(cost_currency).strip().upper()
+            if not budget or currency != budget["currency"]:
+                return False
+            if cost_amount > budget["max_single_action"]:
+                return False
+            day = datetime.now(timezone.utc).date().isoformat()
+            spent = c.execute(
+                "SELECT COALESCE(SUM(amount),0) AS total FROM action_budget_reservations "
+                "WHERE project_id=? AND budget_day=? AND currency=?",
+                (project_id, day, currency),
+            ).fetchone()["total"]
+            if spent + cost_amount > budget["daily_limit"]:
+                return False
             try:
                 c.execute(
                     "INSERT INTO action_approval_consumptions VALUES(?,?,?,?,?)",
                     (approval_id, project_id, action_name, payload_hash, utcnow()),
                 )
-                if action_name in spend_actions:
-                    c.execute(
-                        "INSERT INTO action_budget_reservations VALUES(?,?,?,?,?,?,?)",
-                        (approval_id, project_id, action_name, float(cost_amount),
-                         str(cost_currency).strip().upper(), day, utcnow()),
-                    )
+                c.execute(
+                    "INSERT INTO action_budget_reservations VALUES(?,?,?,?,?,?,?)",
+                    (approval_id, project_id, action_name, float(cost_amount),
+                     currency, day, utcnow()),
+                )
             except sqlite3.IntegrityError:
                 return False
             return True
