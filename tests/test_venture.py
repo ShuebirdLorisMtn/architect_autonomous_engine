@@ -189,7 +189,7 @@ class VentureFoundationTests(unittest.TestCase):
                     "requested_url": url, "final_url": url,
                     "domain": "publisher.example", "fetched_at": "2026-12-17T00:00:00Z",
                     "http_status": 200, "content_type": "text/html",
-                    "content_sha256": "abc123", "status": "reachable_dataset",
+                    "content_sha256": "abc123", "status": "reachable_metadata_only",
                     "page_title": "Industry report", "page_description": "Publisher summary",
                     "canonical_url": url, "excerpt": "Short source excerpt.",
                     "error": None,
