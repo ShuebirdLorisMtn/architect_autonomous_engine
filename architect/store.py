@@ -61,6 +61,34 @@ class Store:
             END;
             CREATE TABLE IF NOT EXISTS schedules(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,name TEXT NOT NULL,interval_minutes INTEGER NOT NULL,enabled INTEGER NOT NULL,next_run TEXT,created_at TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS scheduler_leases(name TEXT PRIMARY KEY,owner TEXT NOT NULL,lease_until TEXT NOT NULL,heartbeat_at TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS action_budgets(
+                project_id TEXT PRIMARY KEY,
+                daily_limit REAL NOT NULL CHECK(daily_limit>=0),
+                max_single_action REAL NOT NULL CHECK(max_single_action>=0),
+                currency TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                FOREIGN KEY(project_id) REFERENCES projects(id)
+            );
+            CREATE TABLE IF NOT EXISTS action_budget_reservations(
+                approval_id TEXT PRIMARY KEY,
+                project_id TEXT NOT NULL,
+                action_name TEXT NOT NULL,
+                amount REAL NOT NULL CHECK(amount>=0),
+                currency TEXT NOT NULL,
+                budget_day TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY(project_id) REFERENCES projects(id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_budget_reservations_day
+                ON action_budget_reservations(project_id,budget_day);
+            CREATE TRIGGER IF NOT EXISTS prevent_budget_reservation_update
+            BEFORE UPDATE ON action_budget_reservations BEGIN
+                SELECT RAISE(ABORT, 'Budget reservations are immutable');
+            END;
+            CREATE TRIGGER IF NOT EXISTS prevent_budget_reservation_delete
+            BEFORE DELETE ON action_budget_reservations BEGIN
+                SELECT RAISE(ABORT, 'Budget reservations are immutable');
+            END;
             CREATE TABLE IF NOT EXISTS agency_controls(
                 id INTEGER PRIMARY KEY CHECK(id=1),
                 emergency_stop INTEGER NOT NULL DEFAULT 1 CHECK(emergency_stop IN (0,1)),
@@ -401,7 +429,36 @@ class Store:
             )
             return cur.rowcount == 1
 
-    def consume_action_approval(self, project_id, approval_id, action_name, payload_hash):
+    def configure_action_budget(self, project_id, daily_limit, max_single_action, currency="USD"):
+        for field, value in (("daily_limit", daily_limit), ("max_single_action", max_single_action)):
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+                raise ValueError(field + " must be a non-negative number")
+        currency = str(currency or "").strip().upper()
+        if len(currency) != 3 or not currency.isalpha():
+            raise ValueError("Currency must be a three-letter code")
+        if max_single_action > daily_limit:
+            raise ValueError("Maximum single action cannot exceed the daily budget")
+        with self.db() as c:
+            if not c.execute("SELECT 1 FROM projects WHERE id=?", (project_id,)).fetchone():
+                raise ValueError("Project not found")
+            c.execute(
+                """INSERT INTO action_budgets VALUES(?,?,?,?,?)
+                   ON CONFLICT(project_id) DO UPDATE SET
+                   daily_limit=excluded.daily_limit,
+                   max_single_action=excluded.max_single_action,
+                   currency=excluded.currency,updated_at=excluded.updated_at""",
+                (project_id, float(daily_limit), float(max_single_action), currency, utcnow()),
+            )
+        return self.action_budget(project_id)
+
+    def action_budget(self, project_id):
+        with self.db() as c:
+            row = c.execute("SELECT * FROM action_budgets WHERE project_id=?", (project_id,)).fetchone()
+            return dict(row) if row else None
+
+    def consume_action_approval(self, project_id, approval_id, action_name, payload_hash,
+                                cost_amount=None, cost_currency=None):
+        spend_actions = {"purchase", "deploy", "change_billing", "paid_advertising", "hire"}
         with self.db() as c:
             approval = c.execute(
                 """SELECT a.status,a.action,e.expires_at
@@ -418,11 +475,38 @@ class Store:
                 or approval["expires_at"] <= utcnow()
             ):
                 return False
+            budget = None
+            if action_name in spend_actions:
+                if (isinstance(cost_amount, bool) or not isinstance(cost_amount, (int, float))
+                        or cost_amount < 0 or not cost_currency):
+                    return False
+                budget = c.execute(
+                    "SELECT * FROM action_budgets WHERE project_id=?", (project_id,)
+                ).fetchone()
+                currency = str(cost_currency).strip().upper()
+                if not budget or currency != budget["currency"]:
+                    return False
+                if cost_amount > budget["max_single_action"]:
+                    return False
+                day = datetime.now(timezone.utc).date().isoformat()
+                spent = c.execute(
+                    "SELECT COALESCE(SUM(amount),0) AS total FROM action_budget_reservations "
+                    "WHERE project_id=? AND budget_day=? AND currency=?",
+                    (project_id, day, currency),
+                ).fetchone()["total"]
+                if spent + cost_amount > budget["daily_limit"]:
+                    return False
             try:
                 c.execute(
                     "INSERT INTO action_approval_consumptions VALUES(?,?,?,?,?)",
                     (approval_id, project_id, action_name, payload_hash, utcnow()),
                 )
+                if action_name in spend_actions:
+                    c.execute(
+                        "INSERT INTO action_budget_reservations VALUES(?,?,?,?,?,?,?)",
+                        (approval_id, project_id, action_name, float(cost_amount),
+                         str(cost_currency).strip().upper(), day, utcnow()),
+                    )
             except sqlite3.IntegrityError:
                 return False
             return True
