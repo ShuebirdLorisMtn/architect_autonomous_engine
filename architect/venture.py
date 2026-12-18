@@ -131,6 +131,9 @@ def evaluate_build_readiness(readiness, evidence):
             if item.get("latest_fetch_status") not in REACHABLE_EVIDENCE_STATUSES:
                 invalid.append(evidence_id + ": source is not verified reachable")
                 continue
+            if item.get("claim_verification_status") != "verified_fact":
+                invalid.append(evidence_id + ": claim has not been independently reviewed and verified")
+                continue
             verified.append(item)
 
         dimension_blockers = []
