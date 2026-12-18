@@ -79,8 +79,10 @@ class VentureFoundationTests(unittest.TestCase):
                     "requested_url": url, "final_url": url, "domain": domain,
                     "fetched_at": "2026-12-17T00:01:00Z",
                     "http_status": 200, "content_type": "text/html",
-                    "content_sha256": "test-hash-" + key,
-                    "status": "reachable_dataset",
+                    "content_sha256": (key.encode().hex() * 8)[:64],
+                    "status": "reachable_dataset", "record_count": 3,
+                    "field_names": ["record_id", "claim", "value"],
+                    "excerpt": '[{"record_id":"1","claim":"source-backed","value":"observed"}]',
                 },
             )
             self.repo.verify_evidence_claim(
