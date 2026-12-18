@@ -61,6 +61,29 @@ class Store:
             END;
             CREATE TABLE IF NOT EXISTS schedules(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,name TEXT NOT NULL,interval_minutes INTEGER NOT NULL,enabled INTEGER NOT NULL,next_run TEXT,created_at TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS scheduler_leases(name TEXT PRIMARY KEY,owner TEXT NOT NULL,lease_until TEXT NOT NULL,heartbeat_at TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS learning_records(
+                id TEXT PRIMARY KEY,
+                scope TEXT NOT NULL CHECK(scope IN ('agency','project')),
+                project_id TEXT,
+                event_type TEXT NOT NULL,
+                trigger TEXT NOT NULL,
+                action_taken TEXT NOT NULL,
+                observed_result TEXT NOT NULL,
+                lesson TEXT NOT NULL,
+                evidence_ref TEXT NOT NULL,
+                evidence_class TEXT NOT NULL CHECK(evidence_class IN ('verified_fact','estimate','hypothesis','unknown')),
+                created_at TEXT NOT NULL,
+                CHECK((scope='agency' AND project_id IS NULL) OR (scope='project' AND project_id IS NOT NULL))
+            );
+            CREATE INDEX IF NOT EXISTS idx_learning_scope ON learning_records(scope,project_id,created_at);
+            CREATE TRIGGER IF NOT EXISTS prevent_learning_update
+            BEFORE UPDATE ON learning_records BEGIN
+                SELECT RAISE(ABORT, 'Learning records are append-only');
+            END;
+            CREATE TRIGGER IF NOT EXISTS prevent_learning_delete
+            BEFORE DELETE ON learning_records BEGIN
+                SELECT RAISE(ABORT, 'Learning records are append-only');
+            END;
             CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id);
             CREATE INDEX IF NOT EXISTS idx_memories_scope ON memories(project_id,scope,category);
             """)
@@ -179,6 +202,61 @@ class Store:
             else:
                 rows = c.execute(query + " ORDER BY a.created_at DESC")
             return [dict(x) for x in rows]
+
+
+    def record_learning(self, scope, event_type, trigger, action_taken,
+                        observed_result, lesson, evidence_ref,
+                        evidence_class="hypothesis", project_id=None):
+        """Append an evidence-linked lesson; never accept an AI-generated confidence score."""
+        if scope not in ("agency", "project"):
+            raise ValueError("Learning scope must be agency or project")
+        if scope == "project" and not project_id:
+            raise ValueError("Project-scoped learning requires a project ID")
+        if scope == "agency" and project_id is not None:
+            raise ValueError("Agency-scoped learning cannot reference a project ID")
+        if event_type not in ("success", "failure", "experiment", "customer_feedback",
+                              "operational_observation", "decision"):
+            raise ValueError("Unsupported learning event type")
+        if evidence_class not in ("verified_fact", "estimate", "hypothesis", "unknown"):
+            raise ValueError("Invalid learning evidence class")
+        values = [trigger, action_taken, observed_result, lesson, evidence_ref]
+        if any(not isinstance(value, str) or not value.strip() for value in values):
+            raise ValueError("Trigger, action, observed result, lesson, and evidence reference are required")
+        record_id = str(uuid.uuid4())
+        with self.db() as c:
+            if scope == "project" and not c.execute(
+                "SELECT 1 FROM projects WHERE id=?", (project_id,)
+            ).fetchone():
+                raise ValueError("Project not found")
+            c.execute(
+                "INSERT INTO learning_records VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                (record_id, scope, project_id, event_type, trigger.strip(),
+                 action_taken.strip(), observed_result.strip(), lesson.strip(),
+                 evidence_ref.strip(), evidence_class, utcnow()),
+            )
+        if project_id:
+            self.event(project_id, "learning.recorded", record_id)
+        return record_id
+
+    def learning_records(self, project_id=None, include_agency=True, limit=100):
+        with self.db() as c:
+            if project_id and include_agency:
+                rows = c.execute(
+                    "SELECT * FROM learning_records WHERE scope='agency' OR "
+                    "(scope='project' AND project_id=?) ORDER BY created_at DESC LIMIT ?",
+                    (project_id, int(limit)),
+                )
+            elif project_id:
+                rows = c.execute(
+                    "SELECT * FROM learning_records WHERE scope='project' AND project_id=? "
+                    "ORDER BY created_at DESC LIMIT ?", (project_id, int(limit)),
+                )
+            else:
+                rows = c.execute(
+                    "SELECT * FROM learning_records WHERE scope='agency' "
+                    "ORDER BY created_at DESC LIMIT ?", (int(limit),),
+                )
+            return [dict(row) for row in rows]
 
     def remember(self, project_id, scope, category, content, evidence="", confidence=0.5):
         if scope not in ("agency","project"):
