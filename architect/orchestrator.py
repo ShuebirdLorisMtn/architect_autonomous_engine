@@ -96,7 +96,6 @@ class AgencyManager:
                 "source_name": item["source_name"],
                 "source_url": item["source_url"],
                 "claim": item["claim"],
-                "confidence": item["confidence"],
                 "latest_fetch_status": item.get("latest_fetch_status"),
             }
             for item in opportunity["evidence"]
