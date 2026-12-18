@@ -42,3 +42,15 @@ POST: business-continuity register/approval/activation/sale/wind-down/financial-
 - Scheduler is an in-process polling daemon; no persisted lease/heartbeat protocol was found.
 - SourceVerifier is substantially hardened: HTTPS-only, public-IP validation, pinned HTTPS connection, redirect revalidation, 8-second timeout and 1.5 MB body cap. Its status is reachability metadata, not claim verification.
 - Local tests were not run in this audit environment because outbound GitHub cloning failed at DNS resolution. GitHub Actions run #744 for the audited commit completed successfully. A passing CI run is not proof that all application routes or real-world integrations work.
+
+
+## Implementation addendum — 2026-12-18
+
+- `architect/store.py`: persistent `agency_controls` stores a fail-closed emergency stop (enabled by default); `learning_records` stores append-only, evidence-linked agency/project lessons; `action_budgets` and `action_budget_reservations` enforce per-project UTC daily and per-action spend ceilings; action approval consumption binds to the SHA-256 hash of the exact owner-reviewed payload.
+- `architect/actions.py`: external actions require Trusted status, emergency stop released, registered adapter, a matching unexpired single-use owner approval, and—on spend actions—an owner-approved cost plus available budget. Spend reservations remain immutable and are conservatively counted even if the adapter fails.
+- `architect/server.py`: authenticated `/api/controls`, `/api/controls/emergency-stop`, `/api/project/{id}/budget`, and `/api/action-approvals` routes.
+- `dashboard.html`: owner-visible emergency stop and per-workspace spending limit controls.
+- `architect/source_verification.py`: safely extracts bounded JSON arrays/record collections and CSV/TSV datasets, retaining source URL, fetch time, HTTP status, content hash, fields, record count and a small excerpt. Structured extraction establishes dataset accessibility, not the truth of any claim.
+- `architect/venture.py`: bootstrap-first scoring is exposed in assessments when evidence supports all inputs; missing costs remain unknown. SaaS/software-enabled services receive a modest sequencing preference; physical and hybrid models remain eligible.
+- `architect/store.py` / `architect/orchestrator.py`: agency and project learning histories are separate; the Chief Architect consults relevant evidence-linked lessons when drafting new charters.
+- Tests cover fail-closed emergency stop, approval payload binding, budget exhaustion, structured data extraction, bootstrap ranking, and append-only learning isolation. CI status for the latest branch head must be checked before declaring the addendum verified.
