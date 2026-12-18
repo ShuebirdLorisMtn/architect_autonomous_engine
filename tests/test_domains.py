@@ -21,9 +21,9 @@ class RegistrableDomainTests(unittest.TestCase):
     def test_readiness_does_not_count_subdomains_as_independent_sources(self):
         evidence = [
             {"id": "e1", "evidence_type": "observation",
-             "source_url": "https://one.publisher.com/a", "latest_fetch_status": "reachable_metadata_only"},
+             "source_url": "https://one.publisher.com/a", "latest_fetch_status": "reachable_dataset"},
             {"id": "e2", "evidence_type": "observation",
-             "source_url": "https://two.publisher.com/b", "latest_fetch_status": "reachable_metadata_only"},
+             "source_url": "https://two.publisher.com/b", "latest_fetch_status": "reachable_dataset"},
             {"id": "e3", "evidence_type": "public_data",
              "source_url": "https://www.publisher.com/c", "latest_fetch_status": "reachable_dataset"},
         ]
