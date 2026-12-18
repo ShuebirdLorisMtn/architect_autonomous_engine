@@ -288,6 +288,21 @@ class Store:
             raise ValueError("Trigger, action, observed result, lesson, and evidence reference are required")
         record_id = str(uuid.uuid4())
         with self.db() as c:
+            if evidence_class == "verified_fact":
+                table_exists = c.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='evidence_claim_verifications'"
+                ).fetchone()
+                verified_ref = (
+                    c.execute(
+                        "SELECT 1 FROM evidence_claim_verifications WHERE id=? OR source_fetch_id=? LIMIT 1",
+                        (evidence_ref, evidence_ref),
+                    ).fetchone()
+                    if table_exists else None
+                )
+                if not verified_ref:
+                    raise ValueError(
+                        "Verified-fact learning requires an immutable owner-verified claim or source-fetch reference"
+                    )
             if scope == "project" and not c.execute(
                 "SELECT 1 FROM projects WHERE id=?", (project_id,)
             ).fetchone():
