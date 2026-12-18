@@ -99,6 +99,7 @@ class AgentPerformanceRepository:
     def db(self):
         conn = sqlite3.connect(self.path, timeout=30)
         conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA foreign_keys=ON")
         conn.row_factory = sqlite3.Row
         return _Connection(conn)
 
