@@ -902,6 +902,50 @@ class ArchitectPlatformTests(unittest.TestCase):
         self.assertEqual(rejected["status"], "revision_required")
         self.assertIn("omitted or duplicated", rejected["review_notes"])
 
+    def test_independent_work_review_records_project_scoped_learning_without_claiming_market_truth(self):
+        project = self.store.create_project("Learning workspace", "A real project")
+        criteria = ["Documents a source", "States unknowns"]
+        package = self.manager.work_packages.create(
+            project["id"], "Review a research artifact", "Evidence discipline review",
+            criteria, "research", reviewer_agent="strategy",
+        )
+        self.manager.work_packages.start(package["id"])
+        artifact = self.manager.work_package_artifact_path(package["id"])
+        artifact.parent.mkdir(parents=True, exist_ok=True)
+        artifact.write_text(
+            "Source: https://public.example/report\\nUnknown: buyer demand not validated.",
+            encoding="utf-8",
+        )
+        self.manager.work_packages.submit_for_review(
+            package["id"], "work-package://" + package["id"]
+        )
+        response = {
+            "decision": "accept",
+            "criteria": [
+                {"criterion": criteria[0], "passed": True, "reason": "Source reference is present."},
+                {"criterion": criteria[1], "passed": True, "reason": "Buyer demand is explicitly unknown."},
+            ],
+            "blockers": [], "summary": "Artifact met internal documentation criteria.",
+        }
+        class ReviewModel:
+            connected = True
+            base = "http://127.0.0.1:11434"
+            def complete(self, system, prompt, timeout=90):
+                return json.dumps(response)
+        self.manager.model = ReviewModel()
+        result = self.manager.execute_work_package_review(package["id"])
+        self.assertEqual(result["status"], "accepted")
+        lessons = self.store.learning_records(project["id"], include_agency=False)
+        self.assertEqual(len(lessons), 1)
+        self.assertEqual(lessons[0]["event_type"], "success")
+        self.assertEqual(lessons[0]["evidence_class"], "hypothesis")
+        self.assertIn("External source verification was not performed", lessons[0]["observed_result"])
+        self.assertNotIn(lessons[0]["id"], {
+            item["id"] for item in self.store.learning_records(
+                project_id=None, include_agency=True
+            )
+        })
+
     def test_signal_investigation_queue_is_exposed_to_dashboard_api(self):
         self.manager.venture.record_market_signals([{
             "topic": "Public industrial backlog headline",
