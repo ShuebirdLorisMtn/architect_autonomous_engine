@@ -780,6 +780,10 @@ class CommerceService:
             }
             physical_result=self.action_gateway.execute(
                 project_id,"supplier_purchase_order",approval_id,physical_payload)
+            if not isinstance(physical_result,dict) or physical_result.get("status") in (
+                "failed","error","rejected","not_configured"
+            ):
+                raise RuntimeError("Supplier purchase order was not accepted")
             self.repository.record_local_fulfillment_started(
                 project_id,order_id,physical_payload["idempotency_key"],physical_result)
         if kind=="physical":
