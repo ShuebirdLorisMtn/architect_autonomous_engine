@@ -179,6 +179,11 @@ def make_handler(manager):
             if path=="/api/observability": return self.send_json(manager.observability.summary())
             if path=="/api/providers":
                 return self.send_json({name:adapter.health() for name,adapter in manager.provider_adapters.items()})
+            if path.startswith("/api/providers/") and path.endswith("/verify"):
+                provider_name=path.split("/")[-2]
+                adapter=manager.provider_adapters.get(provider_name)
+                if not adapter: return self.send_json({"error":"Provider not found"},404)
+                return self.send_json(adapter.verify_credentials())
             if path=="/api/suppliers/quotes":
                 project_id=parse_qs(urlparse(self.path).query).get("project_id",[None])[0]
                 if not project_id or not manager.store.project(project_id):
