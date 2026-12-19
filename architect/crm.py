@@ -227,7 +227,7 @@ class CRMRepository:
                 row["experiment_id"],token_hash,source_hash,_now(),
             ))
         return {"status":"email_verified","experiment_id":row["experiment_id"],
-                "source_hash":source_hash}
+                "event_id":event_id,"project_id":row["project_id"],"source_hash":source_hash}
 
     def create_unsubscribe_token(self, contact_id):
         contact = self.contact(contact_id)
@@ -600,6 +600,19 @@ class CRMService:
         if not row:
             raise ValueError("CRM provider contact not found")
         return self.repository.record_provider_event(project_id,event_id,row["id"],event_type,source_hash)
+
+    def verify_email(self, token):
+        result=self.repository.verify_email_token(token)
+        if result.get("status")=="email_verified":
+            self.store.record_learning(
+                scope="project",project_id=result["project_id"],
+                event_type="success",trigger="Verified waitlist email conversion",
+                action_taken="Confirmed email ownership through a one-time verification token",
+                observed_result="Verified email event "+result["event_id"]+" with SHA-256 "+result["source_hash"],
+                lesson="The waitlist contact verified email ownership; this is a verified lead, not proof of a paid customer.",
+                evidence_ref=result["event_id"],evidence_class="verified_fact",
+            )
+        return result
 
     def unsubscribe(self, token):
         return self.repository.unsubscribe(token)
