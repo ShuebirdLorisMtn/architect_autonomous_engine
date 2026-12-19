@@ -131,10 +131,12 @@ class CommerceRepository:
             if not order:
                 raise ValueError("Order does not exist in the verified project workspace")
             existing = db.execute(
-                "SELECT id FROM commerce_events WHERE project_id=? AND provider_event_id=?",
+                "SELECT id,order_id,source_hash FROM commerce_events WHERE project_id=? AND provider_event_id=?",
                 (project_id, provider_event_id),
             ).fetchone()
             if existing:
+                if existing["order_id"] != order_id or existing["source_hash"] != source_hash:
+                    raise ValueError("Provider event ID was replayed with conflicting order or payload provenance")
                 return {"status": "duplicate", "order": dict(order)}
             if target_state and target_state not in ORDER_TRANSITIONS[order["state"]]:
                 raise ValueError("Invalid order transition: " + order["state"] + " -> " + target_state)
@@ -213,27 +215,35 @@ class CommerceService:
         if event_type not in mapping:
             raise ValueError("Unsupported provider webhook event type")
         target_state, ledger_type = mapping[event_type]
+        order = self.repository.get_order(order_id)
+        if not order or order["project_id"] != project_id:
+            raise ValueError("Order does not exist in the verified project workspace")
+        verified = None
+        if ledger_type:
+            amount = obj.get("amount_received", obj.get("amount_total", obj.get("amount_refunded", obj.get("amount"))))
+            if not isinstance(amount, int) or isinstance(amount, bool) or amount <= 0:
+                raise ValueError("Signed financial event must contain a positive integer amount in minor units")
+            currency = str(obj.get("currency") or order["currency"]).upper()
+            if currency != order["currency"]:
+                raise ValueError("Signed financial event currency does not match the order")
+            if ledger_type in ("payment_succeeded", "refund_succeeded") and amount != order["amount_minor"]:
+                raise ValueError("Payment or refund amount does not match the full order total")
+            fee = obj.get("fee_minor", 0)
+            if not isinstance(fee, int) or isinstance(fee, bool) or fee < 0:
+                raise ValueError("Provider fee must be a non-negative integer minor-unit amount")
+            verified = VerifiedProviderEvent(
+                event_id=event_id, event_type=ledger_type, project_id=project_id,
+                order_id=order_id, amount_minor=amount, currency=currency,
+                source_hash=source_hash, verification_method=verification_method,
+                fee_minor=fee,
+            )
         result = self.repository.apply_verified_event(
             project_id=project_id, order_id=order_id, provider_event_id=event_id,
             event_type=event_type, target_state=target_state, source_hash=source_hash,
             verification_method=verification_method,
         )
-        if ledger_type:
-            amount = obj.get("amount_received", obj.get("amount_total", obj.get("amount_refunded", obj.get("amount"))))
-            if not isinstance(amount, int) or isinstance(amount, bool) or amount <= 0:
-                raise ValueError("Signed payment event must contain a positive integer amount in minor units")
-            order = self.repository.get_order(order_id)
-            if ledger_type == "payment_succeeded" and amount != order["amount_minor"]:
-                raise ValueError("Signed payment amount does not match the order total")
-            fee = obj.get("fee_minor", 0)
-            verified = VerifiedProviderEvent(
-                event_id=event_id, event_type=ledger_type, project_id=project_id,
-                order_id=order_id, amount_minor=amount, currency=str(obj.get("currency") or order["currency"]).upper(),
-                source_hash=source_hash, verification_method=verification_method,
-                fee_minor=fee if isinstance(fee, int) and not isinstance(fee, bool) else 0,
-            )
-            ledger_result = self.ledger.post_verified_event(verified)
-            result["ledger"] = ledger_result
+        if verified:
+            result["ledger"] = self.ledger.post_verified_event(verified)
         return result
 
     def handle_stripe_webhook(self, raw_body, signature_header):
