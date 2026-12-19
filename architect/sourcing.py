@@ -3,6 +3,7 @@ import hashlib
 import json
 import math
 import sqlite3
+from decimal import Decimal, InvalidOperation
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -88,10 +89,10 @@ class SourcingRepository:
             raise ValueError("All supplier quote identity, source, commercial and document fields are required")
         try:
             moq, lead_time_days = int(moq), int(lead_time_days)
-            cost = float(unit_cost)
-        except (TypeError, ValueError):
+            cost = Decimal(str(unit_cost))
+        except (TypeError, ValueError, InvalidOperation):
             raise ValueError("Unit cost, MOQ and lead time must be valid numbers")
-        if moq < 1 or lead_time_days < 0 or not math.isfinite(cost) or cost < 0:
+        if moq < 1 or lead_time_days < 0 or not cost.is_finite() or cost < 0:
             raise ValueError("Unit cost must be finite and non-negative; MOQ positive; lead time non-negative")
         if len(str(currency)) != 3 or not str(currency).isalpha():
             raise ValueError("Currency must be a three-letter code")
@@ -188,7 +189,7 @@ class SourcingRepository:
             "unit_cost": row["unit_cost"], "currency": row["currency"],
             "moq": row["moq"], "lead_time_days": row["lead_time_days"],
             "sla": row["sla"], "source_hash": row["source_hash"],
-        } for row in selected], key=lambda item: (float(item["unit_cost"]), item["moq"], item["lead_time_days"]))
+        } for row in selected], key=lambda item: (Decimal(item["unit_cost"]), item["moq"], item["lead_time_days"]))
         digest = hashlib.sha256(json.dumps(result, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
         comparison_id = str(uuid.uuid4())
         with self._db() as db:
