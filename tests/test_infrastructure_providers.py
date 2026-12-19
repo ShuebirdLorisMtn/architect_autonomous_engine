@@ -55,6 +55,7 @@ class InfrastructureProviderTests(unittest.TestCase):
         self.gateway.execute(self.project["id"],"provision_dns_record",approval,payload)
         self.assertEqual(dns_transport.calls[0]["method"],"POST")
         self.assertEqual(HostingProvider(transport=SandboxTransport()).health()["status"],"sandbox")
+        self.assertEqual(dns.verify_credentials()["status"],"sandbox_verified")
         self.assertEqual(StripeProvider(transport=SandboxTransport()).content_type,
                          "application/x-www-form-urlencoded")
 
