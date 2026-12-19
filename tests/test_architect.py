@@ -1229,10 +1229,10 @@ class ArchitectPlatformTests(unittest.TestCase):
 
 
     def test_unconfigured_provider_refuses_external_action(self):
-        from architect.providers import SupplierProvider, ProviderNotConfigured
+        from architect.providers import SupplierProvider
         provider=SupplierProvider()
         self.assertEqual(provider.health()["status"],"not_configured")
-        with self.assertRaises(ProviderNotConfigured):
+        with self.assertRaisesRegex(PermissionError, "ActionGateway"):
             provider.execute({"quote":"request"})
 
     def test_integrations_are_honest_about_missing_credentials(self):
