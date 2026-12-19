@@ -135,7 +135,10 @@ class ProviderAdapter:
         api_path = body.pop("api_path",None)
         endpoint = "sandbox://" + self.key
         token = ""
-        if self.transport is None:
+        if self.transport is not None:
+            if api_path:
+                self._endpoint("https://sandbox.invalid",api_path)
+        else:
             endpoint = os.getenv(self.endpoint_env,"").strip()
             token = os.getenv(self.token_env,"")
             if not endpoint or not token:
