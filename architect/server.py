@@ -312,8 +312,19 @@ def make_handler(manager):
 
         def do_POST(self):
             request_path=urlparse(self.path).path
-            if request_path not in ("/api/webhooks/stripe", "/api/webhooks/fulfillment", "/api/webhooks/crm", "/api/webhooks/provider-receipt") and not self.require_owner(): return
+            public_tracking=request_path.startswith("/api/public/demand/") and request_path.endswith("/events")
+            if request_path not in ("/api/webhooks/stripe", "/api/webhooks/fulfillment", "/api/webhooks/crm", "/api/webhooks/provider-receipt") and not public_tracking and not self.require_owner(): return
             try:
+                if public_tracking:
+                    parts=request_path.strip("/").split("/")
+                    if len(parts)!=5 or parts[1]!="public" or parts[2]!="demand":
+                        return self.send_json({"error":"Invalid public tracking route"},400)
+                    data=self.read_body()
+                    result=manager.demand.record_public_event(
+                        parts[3],data.get("tracking_token"),data.get("event_id"),
+                        data.get("event_type"),data.get("source"),data.get("utm"),
+                        data.get("session_id"))
+                    return self.send_json(result,201)
                 if request_path=="/api/webhooks/stripe":
                     raw=self.read_raw_body()
                     result=manager.commerce.handle_stripe_webhook(raw,self.headers.get("Stripe-Signature",""))
@@ -440,6 +451,10 @@ def make_handler(manager):
                         data.get("claim_fields"),data.get("min_records"),
                         data.get("max_missing_ratio"),data.get("max_outlier_ratio"))
                     return self.send_json(result,200)
+                if request_path.startswith("/api/demand/experiments/") and request_path.endswith("/tracking-token"):
+                    experiment_id=request_path.split("/")[-2]
+                    token=manager.demand.rotate_tracking_token(experiment_id)
+                    return self.send_json({"tracking_token":token})
                 if request_path=="/api/demand/experiments":
                     item=manager.demand.create_experiment(
                         data.get("project_id"),data.get("experiment_type"),
