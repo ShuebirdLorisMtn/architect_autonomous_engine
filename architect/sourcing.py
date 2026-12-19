@@ -144,11 +144,15 @@ class SourcingRepository:
     def get_quote(self, quote_id):
         with self._db() as db:
             row = db.execute("""SELECT q.*,CASE WHEN v.id IS NULL THEN 'pending_owner_verification'
-                ELSE 'owner_verified' END AS verification_status,
+                ELSE 'owner_verified' END AS current_verification_status,
                 COALESCE(v.verification_note,q.verification_note) AS verification_note
                 FROM supplier_quotes q LEFT JOIN supplier_quote_verifications v ON v.quote_id=q.id
                 WHERE q.id=? ORDER BY v.created_at DESC LIMIT 1""", (quote_id,)).fetchone()
-        return dict(row) if row else None
+        if not row:
+            return None
+        item = dict(row)
+        item["verification_status"] = item.pop("current_verification_status")
+        return item
 
     def list_quotes(self, project_id):
         with self._db() as db:
@@ -157,17 +161,22 @@ class SourcingRepository:
                 COALESCE(v.verification_note,q.verification_note) AS verification_note
                 FROM supplier_quotes q LEFT JOIN supplier_quote_verifications v ON v.quote_id=q.id
                 WHERE q.project_id=? ORDER BY q.created_at DESC""", (project_id,)).fetchall()
-        return [dict(row) for row in rows]
+        result = []
+        for row in rows:
+            item = dict(row)
+            item["verification_status"] = item.pop("current_verification_status")
+            result.append(item)
+        return result
 
     def compare_quotes(self, project_id, quote_ids):
         ids = list(dict.fromkeys(str(x) for x in (quote_ids or [])))
         if len(ids) < 2:
             raise ValueError("At least two supplier quotes are required for comparison")
         with self._db() as db:
-            rows = db.execute("""SELECT q.*,v.verification_note,'owner_verified' AS verification_status
+            rows = db.execute("""SELECT q.*,v.verification_note,'owner_verified' AS current_verification_status
                 FROM supplier_quotes q JOIN supplier_quote_verifications v ON v.quote_id=q.id
                 WHERE q.project_id=?""", (project_id,)).fetchall()
-        by_id = {row["id"]: dict(row) for row in rows}
+        by_id = {row["id"]: {**dict(row), "verification_status": row["current_verification_status"]} for row in rows}
         if any(item not in by_id for item in ids):
             raise ValueError("Every compared quote must be owner-verified and belong to this project")
         selected = [by_id[item] for item in ids]
