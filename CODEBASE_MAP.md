@@ -91,7 +91,7 @@ The expanded schema, environment contract, route list, policy thresholds and ope
 
 ### New routes
 
-Research/sourcing/finance: `/api/search-intent/fetch`, `/api/suppliers/quotes`, `/api/suppliers/quotes/{id}/verify`, `/api/suppliers/compare`, `/api/suppliers/rfq`, `/api/finance/unit-economics`, `/api/opportunities/{id}/evidence/{evidence_id}/promote`.
+Research/sourcing/finance: `/api/public/demand/{id}/events` (token-authenticated public tracking), `/api/search-intent/fetch`, `/api/suppliers/quotes`, `/api/suppliers/quotes/{id}/verify`, `/api/suppliers/compare`, `/api/suppliers/rfq`, `/api/finance/unit-economics`, `/api/opportunities/{id}/evidence/{evidence_id}/promote`.
 
 Infrastructure/observability: `/api/infrastructure/actions`, `/api/providers`, `/api/observability`, deployment and health routes.
 
