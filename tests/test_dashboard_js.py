@@ -57,6 +57,9 @@ class DashboardJavaScriptTests(unittest.TestCase):
         self.assertIn("Bootstrap priority:", html)
         self.assertIn("Every external action passes through ActionGateway", html)
         self.assertIn("payload-specific owner approval", html)
+        self.assertIn('id="perfCreativity"', html)
+        self.assertIn("recommended_management_action", html)
+        self.assertIn("Scorecard: ", html)
 
     def test_inline_dashboard_script_parses(self):
         root = Path(__file__).resolve().parents[1]
