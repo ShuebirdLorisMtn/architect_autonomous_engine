@@ -1,6 +1,6 @@
 # Codebase Map — The Architect
 Audited branch: `fix/safe-first-launch`
-Audited commit: `a8151a331cb274fc2f05c07f7312da682cdcd1dd`
+Audited commit: `2cf1fd8a12b14467bb746676196fb51fbc9c91b4`
 Audit date: 2026-12-18
 
 ## Module map
@@ -41,7 +41,7 @@ POST: business-continuity register/approval/activation/sale/wind-down/financial-
 - TrustLevel remains a simple tier enum/helper, but ActionGateway now enforces the tier; Proven and Training cannot execute external actions.
 - Scheduler remains an in-process polling daemon, but persisted owner leases and heartbeats prevent concurrent scheduler workers from polling simultaneously; this is not a distributed queue service.
 - SourceVerifier is substantially hardened: HTTPS-only, public-IP validation, pinned HTTPS connection, redirect revalidation, 8-second timeout and 1.5 MB body cap. It extracts bounded JSON/CSV/TSV datasets. Source reachability alone is not claim verification; build readiness requires current owner claim verification bound to a structured source content hash.
-- Local tests were not run in this audit environment because outbound GitHub cloning failed at DNS resolution. GitHub Actions run #744 for the audited commit completed successfully. A passing CI run is not proof that all application routes or real-world integrations work.
+- Local tests were not run in this audit environment because outbound GitHub cloning failed at DNS resolution. GitHub Actions run #961 for the branch head completed successfully: 135 tests passed. CI verifies the test suite, not live third-party integrations or end-to-end production operation.
 
 
 ## Implementation addendum — 2026-12-18
