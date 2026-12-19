@@ -213,7 +213,11 @@ class CommerceTests(unittest.TestCase):
                 store.configure_action_budget(project_id,100,50,"USD")
                 store.set_emergency_stop(False)
                 self.gateway=ActionGateway(store)
-                self.gateway.register("fulfill_digital",provider)
+                outer=self
+                class DigitalAdapter:
+                    def execute(self,payload):
+                        return outer.provider.execute(payload)
+                self.gateway.register("fulfill_digital",DigitalAdapter())
                 self.store=store
                 self.project_id=project_id
             def execute(self,project_id,action,approval_id,payload):
