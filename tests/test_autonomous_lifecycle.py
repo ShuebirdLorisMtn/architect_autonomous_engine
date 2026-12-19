@@ -217,6 +217,7 @@ class AutonomousLifecycleTests(unittest.TestCase):
         ad_receipt=self.commerce.handle_provider_receipt_webhook(
             ad_receipt_body,hmac_signature(ad_receipt_body,"fulfillment-secret")
         )
+        self.crm.pause_underperforming_channels(self.project_id)
         snapshot=self.crm.repository.snapshot_channel_performance(self.project_id)[0]
         self.assertEqual(snapshot["roas"],5.0)
         self.assertEqual(self.demand.summary(self.experiment["id"])["verified_conversions"],2)
