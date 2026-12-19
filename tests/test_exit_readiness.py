@@ -74,6 +74,21 @@ class ExitReadinessTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "do not resolve"):
             self.exit.verify_sop(sop["id"], "Looks fine")
 
+
+    def test_sop_draft_is_generated_from_completed_action_history(self):
+        action_id=self.store.record_action_audit(
+            self.project["id"],"approval-audit-1","deploy_staging",
+            "a"*64,"completed","b"*64,actor="owner",
+            trust_level="TRUSTED",result_summary='{"status":"sandbox_accepted"}',
+        )
+        draft=self.exit.generate_sop_from_action_history(
+            self.business_id,"infrastructure","Staging deployment SOP",[action_id]
+        )
+        self.assertEqual(draft["generation_method"],"completed_action_audit_history")
+        self.assertIn(action_id,draft["steps"][0])
+        verified=self.exit.verify_sop(draft["id"],"Reviewed deployment sequence and evidence")
+        self.assertEqual(verified["verification_status"],"verified")
+
     def test_asset_inventory_rejects_secret_values(self):
         with self.assertRaisesRegex(ValueError, "vault reference"):
             self.exit.add_asset(
