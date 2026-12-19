@@ -1,0 +1,54 @@
+# Agency Manager — performance and accountability
+
+## Purpose
+
+The Agency Manager is accountable for exceptional business outcomes and the quality of the specialist team. Reviews are role-specific and evidence-backed. There is no cross-agent leaderboard.
+
+## Review standards
+
+Each evaluation records an independent reviewer, review period, evidence reference, notes, and scores from 0–5:
+
+| Dimension | Weight |
+|---|---:|
+| Accuracy | 20% |
+| Work quality | 20% |
+| Verified real-world results | 20% |
+| Initiative | 15% |
+| Creativity and usefulness | 10% |
+| Teamwork | 10% |
+| Resource discipline | 5% |
+
+Real-world results are omitted and the remaining weights are renormalized until an outcome can be independently verified. A reviewer cannot review their own work. Reviews use the role-specific guide in `architect/performance.py`. Creativity is rewarded when original thinking produces useful, feasible improvements—not for novelty alone.
+
+## Performance standing
+
+- **Apprentice:** baseline or not yet meeting the repeated evidence threshold.
+- **Proven Specialist:** at least five evaluations, two independently verified outcomes, average score at least 3.8, and no integrity flags.
+- **Senior Specialist:** at least ten evaluations, five verified outcomes, average at least 4.2, and no integrity flags.
+- **Department Leader:** at least twenty evaluations, ten verified outcomes, average at least 4.5, and no integrity flags.
+
+Standing is recalculated from the most recent ten evaluations. A decline in recent quality can therefore lower standing. A serious integrity flag blocks advancement; it is not erased by later high scores.
+
+## Manager guidance
+
+- No review history: establish a baseline before changing responsibility.
+- Three consecutive recent reviews below 3.0: recommend narrower assignments and a documented coaching plan.
+- At least five recent evaluations averaging 4.2 or higher with no integrity flags: consider broader assignments.
+- Otherwise: maintain current scope and review the next evidence-backed deliverable.
+
+These recommendations inform internal work allocation. They do not grant or revoke external-action permissions.
+
+## Recognition and management decisions
+
+Recognition categories include truthfulness, quality, impact, initiative, creativity, collaboration, efficiency, and risk prevention. Shared recognition can credit multiple contributors for a single evidenced achievement.
+
+Management decisions can record coaching, reduced responsibility, restored responsibility, expanded responsibility, reassignment, or retirement. Each decision requires a reason, evidence reference, and decision-maker. Reviews, recognition records, and management decisions are append-only.
+
+## Safety and integrity
+
+- No self-review.
+- No invented sources, customers, revenue, supplier performance, or outcomes.
+- No score for real-world results without independent verification.
+- No agent-versus-agent ranking.
+- No automatic spending, publishing, contracting, deployment, or other external permissions from a performance score.
+- A performance record is not proof that a business is viable or sale-ready.
