@@ -82,11 +82,16 @@ class CommerceTests(unittest.TestCase):
             policy_max_single_action_usd=0,policy_daily_action_budget_usd=5,
             policy_approval_required_above_usd=0,
         )
+        digital_root=Path(self.tmp.name)/"checkout-assets"
+        digital_root.mkdir()
+        (digital_root/"license.pdf").write_bytes(b"license content")
         service=CommerceService(
             self.path,action_gateway=gateway,ledger=self.service.ledger,
             stripe_secret="stripe-test-secret",fulfillment_secret="fulfillment-test-secret",
-            store=self.store,
+            store=self.store,digital_asset_root=digital_root,
+            digital_license_secret="checkout-license-secret-32-characters",
         )
+        service.register_digital_asset(self.project["id"],"digital-license","license.pdf")
         with patch("architect.actions.SETTINGS",policy):
             result=service.create_checkout_session(
                 self.project["id"],None,order_reference="checkout-order-1",
