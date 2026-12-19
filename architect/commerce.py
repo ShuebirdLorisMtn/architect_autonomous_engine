@@ -243,7 +243,27 @@ class CommerceService:
             verification_method=verification_method,
         )
         if verified:
-            result["ledger"] = self.ledger.post_verified_event(verified)
+            ledger_result = self.ledger.post_verified_event(verified)
+            result["ledger"] = ledger_result
+            if ledger_result.get("status") == "posted" and self.store:
+                is_revenue = ledger_type == "payment_succeeded"
+                self.store.record_learning(
+                    scope="project", project_id=project_id,
+                    event_type="success" if is_revenue else "failure",
+                    trigger="Signed provider webhook " + event_type,
+                    action_taken="Reconciled verified provider event into the double-entry ledger",
+                    observed_result=(
+                        str(verified.amount_minor) + " " + verified.currency
+                        + " minor units; ledger transaction " + ledger_result["transaction_id"]
+                    ),
+                    lesson=(
+                        "A signed provider payment was reconciled as collected revenue."
+                        if is_revenue else
+                        "A signed refund or dispute was reconciled separately from collected revenue; preserve the reason and resolution evidence before changing operating strategy."
+                    ),
+                    evidence_ref=ledger_result["transaction_id"],
+                    evidence_class="verified_fact",
+                )
         return result
 
     def handle_stripe_webhook(self, raw_body, signature_header):
