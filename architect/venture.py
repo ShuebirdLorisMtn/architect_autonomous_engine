@@ -933,7 +933,9 @@ class VentureRepository:
                 "SELECT 1 FROM opportunity_evidence WHERE id=? AND opportunity_id=?",
                 (evidence_id,opportunity_id),
             ).fetchone()
-            if not project or not linked or not evidence:
+            if not project or project["trust_level"]!="TRUSTED":
+                raise PermissionError("Automatic dataset promotion policy requires a Trusted project")
+            if not linked or not evidence:
                 raise ValueError("Dataset policy must belong to a linked business and its project evidence")
             policy_id=str(uuid.uuid4())
             c.execute("""
