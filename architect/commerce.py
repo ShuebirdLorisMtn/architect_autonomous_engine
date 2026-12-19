@@ -1,6 +1,7 @@
 """Signed commerce webhooks, strict order transitions and ledger reconciliation."""
 from urllib.parse import urlparse
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 import hashlib
 import hmac
 import json
@@ -348,6 +349,45 @@ class CommerceRepository:
             ).fetchall()
         return [dict(row) for row in rows]
 
+    def record_local_digital_fulfillment(self, project_id, order_id, fulfillment_id):
+        event_id="digital-fulfillment:"+fulfillment_id
+        source_hash=hashlib.sha256(event_id.encode()).hexdigest()
+        with self.db() as db:
+            existing=db.execute(
+                "SELECT id FROM commerce_events WHERE project_id=? AND provider_event_id=?",
+                (project_id,event_id),
+            ).fetchone()
+            order=db.execute(
+                "SELECT state FROM commerce_orders WHERE id=? AND project_id=?",
+                (order_id,project_id),
+            ).fetchone()
+            if not order:
+                raise ValueError("Digital fulfillment order not found in this project")
+            if existing:
+                return {"status":"already_fulfilled","event_id":event_id,"source_hash":source_hash}
+            current=order["state"]
+            path=["fulfilling","fulfilled"] if current=="paid" else ["fulfilled"] if current=="fulfilling" else []
+            if not path:
+                if current=="fulfilled":
+                    return {"status":"already_fulfilled","event_id":event_id,"source_hash":source_hash}
+                raise ValueError("Digital fulfillment can only complete a paid or fulfilling order")
+            db.execute("INSERT INTO commerce_events VALUES(?,?,?,?,?,?,?,?,?)",(
+                str(uuid.uuid4()),project_id,order_id,event_id,
+                "digital_fulfillment.completed","fulfilled",source_hash,"action_gateway",_now(),
+            ))
+            previous=current
+            for next_state in path:
+                if next_state not in ORDER_TRANSITIONS[previous]:
+                    raise ValueError("Invalid digital fulfillment state transition")
+                db.execute("INSERT INTO commerce_order_transitions VALUES(?,?,?,?,?,?,?,?)",(
+                    str(uuid.uuid4()),project_id,order_id,previous,next_state,
+                    event_id,source_hash,_now(),
+                ))
+                previous=next_state
+            db.execute("UPDATE commerce_orders SET state='fulfilled',updated_at=? WHERE id=?",
+                       (_now(),order_id))
+        return {"status":"fulfilled","event_id":event_id,"source_hash":source_hash}
+
     def apply_verified_event(self, *, project_id, order_id, provider_event_id,
                              event_type, target_state, source_hash, verification_method):
         with self.db() as db:
@@ -423,7 +463,8 @@ class CommerceRepository:
 
 class CommerceService:
     def __init__(self, database_path, action_gateway=None, ledger=None,
-                 stripe_secret=None, fulfillment_secret=None, store=None, crm=None, demand=None):
+                 stripe_secret=None, fulfillment_secret=None, store=None, crm=None, demand=None,
+                 digital_asset_root=None, digital_license_secret=None):
         import os
         self.repository = CommerceRepository(database_path)
         self.ledger = ledger or LedgerRepository(database_path)
@@ -431,6 +472,8 @@ class CommerceService:
         self.store = store
         self.crm = crm
         self.demand = demand
+        self.digital_asset_root=Path(digital_asset_root or os.getenv("ARCHITECT_DIGITAL_ASSET_ROOT","assets/digital")).resolve()
+        self.digital_license_secret=digital_license_secret or os.getenv("ARCHITECT_DIGITAL_LICENSE_SECRET","")
         self.stripe_secret = stripe_secret if stripe_secret is not None else os.getenv("ARCHITECT_STRIPE_WEBHOOK_SECRET", "")
         self.fulfillment_secret = fulfillment_secret if fulfillment_secret is not None else os.getenv("ARCHITECT_FULFILLMENT_WEBHOOK_SECRET", "")
         self.provider_receipt_secret = os.getenv("ARCHITECT_PROVIDER_RECEIPT_SECRET", self.fulfillment_secret)
@@ -517,7 +560,54 @@ class CommerceService:
             "idempotency_key": idempotency_key,
             "approved_cost_amount": 0, "approved_cost_currency": "USD",
         }
-        return self.action_gateway.execute(project_id, action, approval_id, payload)
+        result=self.action_gateway.execute(project_id, action, approval_id, payload)
+        if order["fulfillment_kind"]=="digital" and isinstance(result,dict) and result.get("status")=="digital_license_issued":
+            transition=self.repository.record_local_digital_fulfillment(
+                project_id,order_id,result["fulfillment_id"])
+            result["download_url"]="/api/digital-download/"+self.repository.digital_download_token(
+                result["fulfillment_id"],self.digital_license_secret)
+            result["order"]=self.repository.get_order(order_id)
+            if self.store:
+                self.store.record_learning(
+                    scope="project",project_id=project_id,event_type="success",
+                    trigger="Digital license fulfillment completed",
+                    action_taken="Issued a signed, expiring download license through ActionGateway",
+                    observed_result="Fulfillment "+result["fulfillment_id"]+" completed; order state "+result["order"]["state"],
+                    lesson="Digital fulfillment was completed and recorded; monitor actual download and refund outcomes separately.",
+                    evidence_ref=transition["event_id"],evidence_class="verified_fact",
+                )
+        return result
+
+    def register_digital_asset(self, project_id, sku, asset_path, max_downloads=3):
+        candidate=Path(asset_path)
+        if not candidate.is_absolute():
+            candidate=self.digital_asset_root/candidate
+        path=candidate.resolve()
+        if not path.is_relative_to(self.digital_asset_root):
+            raise ValueError("Digital asset path must remain inside ARCHITECT_DIGITAL_ASSET_ROOT")
+        if not path.is_file():
+            raise ValueError("Digital asset file does not exist")
+        size=path.stat().st_size
+        if size<1 or size>100*1024*1024:
+            raise ValueError("Digital asset must be between 1 byte and 100 MB")
+        digest=hashlib.sha256(path.read_bytes()).hexdigest()
+        return self.repository.register_digital_asset(
+            project_id,sku,str(path),path.name,digest,size,max_downloads)
+
+    def download_digital_asset(self, token):
+        if not self.digital_license_secret:
+            raise PermissionError("Digital download signing is not configured")
+        record=self.repository.resolve_digital_download(
+            token,self.digital_license_secret,consume=False)
+        path=Path(record["file_path"]).resolve()
+        if not path.is_relative_to(self.digital_asset_root) or not path.is_file():
+            raise PermissionError("Digital asset is unavailable")
+        content=path.read_bytes()
+        if len(content)!=record["size_bytes"] or hashlib.sha256(content).hexdigest()!=record["sha256"]:
+            raise PermissionError("Digital asset integrity verification failed")
+        self.repository.resolve_digital_download(
+            token,self.digital_license_secret,consume=True)
+        return content,record["file_name"]
 
     def _process_event(self, event, source_hash, verification_method):
         event_id = str(event.get("id") or "").strip()
