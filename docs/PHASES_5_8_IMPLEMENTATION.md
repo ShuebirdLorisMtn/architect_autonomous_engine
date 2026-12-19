@@ -72,7 +72,7 @@ The search-intent provider contract returns `source_url` and a `keywords` array 
 
 ## Implemented routes
 
-- Demand and research: `POST /api/opportunities/intake`, `POST /api/search-intent/fetch`, demand experiment/event/conversion routes.
+- Demand and research: `POST /api/opportunities/intake`, `POST /api/search-intent/fetch`, demand experiment/event/conversion routes, public `POST /api/public/demand/{id}/events` with experiment-specific token and exact-origin CORS.
 - Supplier and finance: `POST /api/suppliers/quotes`, `POST /api/suppliers/quotes/{id}/verify`, `POST /api/suppliers/compare`, `POST /api/suppliers/rfq`, `POST /api/finance/unit-economics`.
 - Dataset policy: `POST /api/opportunities/{opportunity_id}/evidence/{evidence_id}/promote`.
 - Infrastructure: `POST /api/infrastructure/actions`, deployment/health routes, `GET /api/providers`, `GET /api/observability`.
@@ -87,6 +87,7 @@ Webhook and one-click token endpoints are public by design but authenticate usin
 - Dataset auto-promotion is disabled by default. When enabled, it requires a Trusted business workspace, latest structured source fetch, source SHA-256, configured field-to-claim mapping, minimum records and missing/outlier thresholds. This is deterministic schema/anomaly validation; it is not semantic fact-checking of a claim.
 - Finance API inputs must match project-scoped payment ledger entries, owner-verified supplier quotes, provider-receipt ledger entries, verified CAC snapshots or a field-mapped owner/policy-verified dataset. Missing CAC/payback inputs remain null; they are not assumed to be zero.
 - Only signed provider events create payment/refund/dispute/receipt ledger entries. Ledger postings are double-entry and append-only.
+- Public landing-page tracking tokens are stored as hashes, rotate on owner request, and accept only unverified page/waitlist-interest events; per-session/per-experiment rate limits and exact landing-page-origin CORS apply. Verified email and signed checkout events are separate conversions.
 - CRM stores hashed email identifiers, requires consent for lifecycle sends, enforces project/contact rate limits, suppresses bounce/complaint/unsubscribed contacts and attributes revenue only after ledger reconciliation.
 - Provider clients are implemented, but live connectivity is not claimed until the corresponding endpoint and credential are supplied. No live provider credentials are included in the repository. Sandbox transports are deterministic and do not call external services.
 - Supplier purchase orders, payout setup, domain purchase, exit transfer and production deployment remain approval-gated.
