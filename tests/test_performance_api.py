@@ -71,6 +71,15 @@ class AgentPerformanceAPITests(unittest.TestCase):
         })
         self.assertEqual(status, 201)
         self.assertEqual(recognition["status"], "recorded")
+        status, shared = self.request("/api/agent-performance/shared-recognitions", {
+            "agents": ["Content & Creative", "Brand & Positioning"],
+            "category": "creativity",
+            "description": "Jointly developed a distinctive, usable campaign concept.",
+            "evidence_ref": "review-series:shared-creative-4",
+            "awarded_by": "Agency Manager",
+        })
+        self.assertEqual(status, 201)
+        self.assertEqual(len(shared["ids"]), 2)
         status, decision = self.request("/api/agent-performance/management-actions", {
             "agent": "Content & Creative", "action": "expand_responsibility",
             "reason": "Repeated high-quality creative delivery",
@@ -81,7 +90,7 @@ class AgentPerformanceAPITests(unittest.TestCase):
         _, snapshot = self.request("/api/agent-performance")
         profile = next(x for x in snapshot["profiles"] if x["agent"] == "Content & Creative")
         self.assertEqual(profile["evaluation_count"], 1)
-        self.assertEqual(profile["recognition_count"], 1)
+        self.assertEqual(profile["recognition_count"], 2)
         self.assertEqual(profile["management_action_count"], 1)
         self.assertEqual(snapshot["management_actions"][0]["id"], decision["id"])
         self.assertFalse(profile["autonomy_permissions_changed"])
