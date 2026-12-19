@@ -4,6 +4,7 @@ import hmac
 import json
 import secrets
 import sqlite3
+from datetime import datetime, timedelta, timezone
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -143,6 +144,8 @@ class DemandRepository:
             raise ValueError("Public tracking accepts only unverified page and interest events")
         if not event_id or len(str(event_id))>200:
             raise ValueError("A bounded client event ID is required")
+        if not session_id or len(str(session_id))>200:
+            raise ValueError("A bounded, random session ID is required for public tracking")
         with self.db() as db:
             experiment=db.execute(
                 "SELECT project_id,tracking_token_hash FROM demand_experiments WHERE id=?",
