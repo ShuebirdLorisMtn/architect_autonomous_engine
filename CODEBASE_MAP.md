@@ -91,9 +91,9 @@ The expanded schema, environment contract, route list, policy thresholds and ope
 
 ### New routes
 
-Research/sourcing/finance: `/api/public/demand/{id}/events` (token-authenticated public tracking), `/api/search-intent/fetch`, `/api/suppliers/quotes`, `/api/suppliers/quotes/{id}/verify`, `/api/suppliers/compare`, `/api/suppliers/rfq`, `/api/finance/unit-economics`, `/api/opportunities/{id}/evidence/{evidence_id}/promote`.
+Research/sourcing/finance: `/api/public/demand/{id}/events` (token-authenticated public tracking), `/api/search-intent/fetch`, `/api/opportunities/{id}/evidence/{evidence_id}/promotion-policy`, `/api/suppliers/quotes`, `/api/suppliers/quotes/{id}/verify`, `/api/suppliers/compare`, `/api/suppliers/rfq`, `/api/finance/unit-economics`, `/api/opportunities/{id}/evidence/{evidence_id}/promote`.
 
-Infrastructure/observability: `/api/infrastructure/actions`, `/api/providers`, `/api/observability`, deployment and health routes.
+Infrastructure/observability: `/api/infrastructure/actions`, `/api/providers`, `/api/providers/{name}/verify`, `/api/observability`, deployment and health routes.
 
 Commerce/CRM: `/api/checkout-sessions`, `/api/digital-assets`, `/api/digital-download/{token}`, `/api/webhooks/stripe`, `/api/webhooks/fulfillment`, `/api/webhooks/provider-receipt`, `/api/webhooks/crm`, `/api/unsubscribe/{token}`, `/api/verify-email/{token}`, `/api/attribution`, `/api/crm/channel-performance`.
 
