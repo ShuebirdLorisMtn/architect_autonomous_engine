@@ -67,6 +67,18 @@ class CRMRepository:
                     ON crm_messages(project_id,contact_id,created_at);
                 CREATE INDEX IF NOT EXISTS idx_attribution_campaign
                     ON attribution_touchpoints(project_id,campaign,event_type);
+                CREATE TRIGGER IF NOT EXISTS prevent_crm_suppression_update
+                BEFORE UPDATE ON crm_suppressions BEGIN SELECT RAISE(ABORT,'CRM suppressions are immutable'); END;
+                CREATE TRIGGER IF NOT EXISTS prevent_crm_suppression_delete
+                BEFORE DELETE ON crm_suppressions BEGIN SELECT RAISE(ABORT,'CRM suppressions are immutable'); END;
+                CREATE TRIGGER IF NOT EXISTS prevent_unsubscribe_token_update
+                BEFORE UPDATE ON crm_unsubscribe_tokens BEGIN SELECT RAISE(ABORT,'Unsubscribe tokens are immutable'); END;
+                CREATE TRIGGER IF NOT EXISTS prevent_unsubscribe_token_delete
+                BEFORE DELETE ON crm_unsubscribe_tokens BEGIN SELECT RAISE(ABORT,'Unsubscribe tokens are immutable'); END;
+                CREATE TRIGGER IF NOT EXISTS prevent_crm_message_event_update
+                BEFORE UPDATE ON crm_message_events BEGIN SELECT RAISE(ABORT,'CRM message events are immutable'); END;
+                CREATE TRIGGER IF NOT EXISTS prevent_crm_message_event_delete
+                BEFORE DELETE ON crm_message_events BEGIN SELECT RAISE(ABORT,'CRM message events are immutable'); END;
                 CREATE TRIGGER IF NOT EXISTS prevent_crm_event_update
                 BEFORE UPDATE ON crm_events BEGIN SELECT RAISE(ABORT,'CRM events are immutable'); END;
                 CREATE TRIGGER IF NOT EXISTS prevent_crm_event_delete
@@ -173,10 +185,28 @@ class CRMRepository:
     def record_provider_event(self, project_id, provider_event_id, contact_id,
                               event_type, source_hash):
         with self.db() as db:
+            existing = db.execute(
+                "SELECT id FROM crm_events WHERE project_id=? AND provider_event_id=?",
+                (project_id,provider_event_id),
+            ).fetchone()
+            if existing:
+                return {"status":"duplicate"}
+            contact = db.execute(
+                "SELECT email_hash FROM crm_contacts WHERE id=? AND project_id=?",
+                (contact_id,project_id),
+            ).fetchone()
+            if not contact:
+                raise ValueError("CRM contact not found")
             db.execute("INSERT INTO crm_events VALUES(?,?,?,?,?,?,?)", (
                 str(uuid.uuid4()),project_id,provider_event_id,contact_id,
                 event_type,source_hash,_now(),
             ))
+            if event_type in ("bounce","complaint"):
+                db.execute("INSERT OR IGNORE INTO crm_suppressions VALUES(?,?,?,?,?,?)", (
+                    str(uuid.uuid4()),project_id,contact["email_hash"],event_type,
+                    provider_event_id,_now(),
+                ))
+        return {"status":"suppressed" if event_type in ("bounce","complaint") else "recorded"}
 
     def rate_limit_status(self, project_id, contact_id, max_per_hour, max_per_contact_day):
         hour_cutoff = (datetime.now(timezone.utc)-timedelta(hours=1)).isoformat()
@@ -351,16 +381,40 @@ class CRMService:
             ).fetchone()
         if not row:
             raise ValueError("CRM provider contact not found")
-        self.repository.record_provider_event(project_id,event_id,row["id"],event_type,source_hash)
-        return self.repository.suppress(project_id,row["id"],event_type,event_id)
+        return self.repository.record_provider_event(project_id,event_id,row["id"],event_type,source_hash)
 
     def unsubscribe(self, token):
         return self.repository.unsubscribe(token)
 
-    def pause_underperforming_channels(self, min_roas=1.5, max_cac_minor=0):
+    def pause_underperforming_channels(self, project_id, min_roas=1.5, max_cac_minor=0):
+        if not self.store.project(project_id):
+            raise ValueError("Project not found")
         results=[]
-        for channel in self.repository.channel_performance_for_all_projects():
-            pass
+        for channel in self.repository.channel_performance(project_id):
+            if not channel["verified_ad_spend_minor"]:
+                continue
+            reasons=[]
+            if channel["roas"] is not None and channel["roas"] < float(min_roas):
+                reasons.append("roas_below_threshold")
+            if max_cac_minor and channel["cac_minor"] is not None and channel["cac_minor"] > max_cac_minor:
+                reasons.append("cac_above_threshold")
+            if not reasons:
+                continue
+            key=hashlib.sha256(
+                (project_id+"|"+channel["campaign"]+"|"+datetime.now(timezone.utc).date().isoformat()+"|pause").encode()
+            ).hexdigest()
+            payload={
+                "campaign":channel["campaign"],"source":channel["source"],
+                "medium":channel["medium"],"reason":",".join(reasons),
+                "idempotency_key":"pause:"+key,
+                "approved_cost_amount":0,"approved_cost_currency":"USD",
+            }
+            try:
+                result=self.gateway.execute(project_id,"pause_campaign",None,payload)
+                results.append({"campaign":channel["campaign"],"status":"paused","result":result})
+            except Exception as exc:
+                results.append({"campaign":channel["campaign"],"status":"owner_approval_or_policy_required",
+                                "reason":str(exc)[:300]})
         return results
 
 
