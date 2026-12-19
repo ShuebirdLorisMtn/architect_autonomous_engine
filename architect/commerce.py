@@ -298,13 +298,14 @@ class CommerceRepository:
 
 class CommerceService:
     def __init__(self, database_path, action_gateway=None, ledger=None,
-                 stripe_secret=None, fulfillment_secret=None, store=None, crm=None):
+                 stripe_secret=None, fulfillment_secret=None, store=None, crm=None, demand=None):
         import os
         self.repository = CommerceRepository(database_path)
         self.ledger = ledger or LedgerRepository(database_path)
         self.action_gateway = action_gateway
         self.store = store
         self.crm = crm
+        self.demand = demand
         self.stripe_secret = stripe_secret if stripe_secret is not None else os.getenv("ARCHITECT_STRIPE_WEBHOOK_SECRET", "")
         self.fulfillment_secret = fulfillment_secret if fulfillment_secret is not None else os.getenv("ARCHITECT_FULFILLMENT_WEBHOOK_SECRET", "")
         self.provider_receipt_secret = os.getenv("ARCHITECT_PROVIDER_RECEIPT_SECRET", self.fulfillment_secret)
@@ -318,7 +319,7 @@ class CommerceService:
                                 order_reference, amount_minor, currency, customer_ref,
                                 sku, product_name, success_url, cancel_url,
                                 idempotency_key, fulfillment_kind="digital",
-                                stripe_customer_id=None):
+                                stripe_customer_id=None, experiment_id=None):
         if not self.action_gateway:
             raise RuntimeError("Checkout creation requires ActionGateway")
         for value,name in ((success_url,"success_url"),(cancel_url,"cancel_url")):
@@ -333,6 +334,11 @@ class CommerceService:
             sku=sku,fulfillment_kind=fulfillment_kind,
         )
         metadata={"project_id":project_id,"order_id":order["id"]}
+        if experiment_id:
+            experiment=self.demand.get_experiment(experiment_id) if self.demand else None
+            if not experiment or experiment["project_id"]!=project_id:
+                raise ValueError("Checkout experiment must belong to the same project workspace")
+            metadata["experiment_id"]=experiment_id
         line_item={
             "price_data":{
                 "currency":order["currency"].lower(),
@@ -465,6 +471,23 @@ class CommerceService:
                         verified.amount_minor if ledger_type == "payment_succeeded" else -verified.amount_minor,
                         source_hash,
                     )
+                if ledger_type == "payment_succeeded" and self.demand:
+                    experiment_id=str(metadata.get("experiment_id") or "")
+                    if experiment_id:
+                        order_record=self.repository.get_order(order_id)
+                        customer_hash=(
+                            self.crm.repository.customer_hash_for_provider_contact(
+                                project_id,order_record["customer_ref"]
+                            ) if self.crm else None
+                        ) or (
+                            order_record["customer_ref"]
+                            if len(order_record["customer_ref"])==64
+                            else hashlib.sha256(order_record["customer_ref"].encode()).hexdigest()
+                        )
+                        self.demand.record_verified_conversion(
+                            experiment_id,event_id,"preorder_paid","verified_checkout",
+                            customer_hash,source_hash,"signed_stripe_webhook",
+                        )
             if ledger_result.get("status") == "posted" and self.store:
                 is_revenue = ledger_type == "payment_succeeded"
                 self.store.record_learning(
