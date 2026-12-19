@@ -27,13 +27,13 @@ Real-world results are omitted and the remaining weights are renormalized until 
 - **Senior Specialist:** at least ten evaluations, five verified outcomes, average at least 4.2, and no integrity flags.
 - **Department Leader:** at least twenty evaluations, ten verified outcomes, average at least 4.5, and no integrity flags.
 
-Standing is recalculated from the most recent ten evaluations. A decline in recent quality can therefore lower standing. A serious integrity flag blocks advancement; it is not erased by later high scores.
+The score average uses up to the most recent ten evaluations; total review counts, verified-outcome counts, and integrity flags are cumulative. A decline in recent quality can therefore lower standing. A serious integrity flag blocks advancement; it is not erased by later high scores.
 
 ## Manager guidance
 
 - No review history: establish a baseline before changing responsibility.
 - Three consecutive recent reviews below 3.0: recommend narrower assignments and a documented coaching plan.
-- At least five recent evaluations averaging 4.2 or higher with no integrity flags: consider broader assignments.
+- At least five evaluations and a latest-ten average of 4.2 or higher, with no integrity flags: consider broader assignments.
 - Otherwise: maintain current scope and review the next evidence-backed deliverable.
 
 These recommendations inform internal work allocation. They do not grant or revoke external-action permissions.
