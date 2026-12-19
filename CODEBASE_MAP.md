@@ -123,3 +123,12 @@ Transferability: `/api/business-continuity/{id}/exit-readiness`, `/api/business-
 ### Test suite
 
 The workflow now runs compile checks, `python -m unittest discover -s tests -v`, and `python -m pytest -q`. Sandbox coverage includes a full signal → verified waitlist/economics → policy-approved staging deploy → signed Stripe payment → fulfillment → ledger → learning → buyer data-room lifecycle, plus adversarial signature, replay, suppression, budget, emergency-stop and health-check tests.
+
+
+## Final Phase 5–8 verification (2026-12-19)
+
+- Code branch: `fix/safe-first-launch`.
+- Latest verified code commit before this documentation update: `f26e6b6b5de4a056d07bda1776939384b81c6a38`.
+- GitHub Actions runs #1403 and #1404 both passed: 207 unittest tests and 207 pytest tests, with 17 pytest subtests.
+- Full gap-by-gap file/route/table/test mapping and the live-production activation boundary are in [docs/PHASES_5_8_IMPLEMENTATION.md](docs/PHASES_5_8_IMPLEMENTATION.md).
+- The passing suite is deterministic sandbox/CI evidence. It is not proof of live provider credentials, real deployments, real customer payments, real email delivery, or a launched revenue-producing business.
