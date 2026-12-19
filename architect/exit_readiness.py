@@ -94,21 +94,25 @@ class ExitReadinessRepository:
             ).fetchone()
         if not row:
             raise ValueError("Business not found")
-        return dict(row)
+        item = dict(row)
+        if not item.get("project_id"):
+            raise ValueError("Business has no isolated operating workspace yet")
+        return item
 
     def _verified_refs(self, business_id, refs):
         refs = list(dict.fromkeys(str(value) for value in (refs or []) if str(value).strip()))
         if not refs:
             return False
+        project_id = self._business(business_id)["project_id"]
         with self.db() as db:
             for ref in refs:
                 action = db.execute(
                     "SELECT 1 FROM action_audit WHERE id=? AND project_id=? AND outcome='completed'",
-                    (ref, business_id),
+                    (ref, project_id),
                 ).fetchone()
                 ledger = db.execute(
                     "SELECT 1 FROM ledger_transactions WHERE id=? AND project_id=?",
-                    (ref, business_id),
+                    (ref, project_id),
                 ).fetchone()
                 if not action and not ledger:
                     return False
@@ -224,7 +228,8 @@ class ExitReadinessRepository:
 
     def assess(self, business_id):
         business = self._business(business_id)
-        ledger = self.ledger.summary(business_id)
+        project_id = business["project_id"]
+        ledger = self.ledger.summary(project_id)
         sops = self.sops(business_id, verified_only=True)
         assets = self.assets(business_id, verified_only=True)
         covered = {row["function_key"] for row in sops}
@@ -246,7 +251,7 @@ class ExitReadinessRepository:
         with self.db() as db:
             rows = db.execute(
                 "SELECT source_hash FROM ledger_transactions WHERE project_id=? ORDER BY posted_at",
-                (business_id,),
+                (project_id,),
             ).fetchall()
         ledger_hash = hashlib.sha256("|".join(row["source_hash"] for row in rows).encode()).hexdigest()
         assessment_id = str(uuid.uuid4())
@@ -273,7 +278,7 @@ class ExitReadinessRepository:
             ).fetchone()
             transactions = [dict(row) for row in db.execute(
                 "SELECT * FROM ledger_transactions WHERE project_id=? ORDER BY posted_at",
-                (business_id,),
+                (business["project_id"],),
             )]
             entries = [dict(row) for row in db.execute("""
                 SELECT e.*,a.account_code,a.account_type
@@ -286,7 +291,7 @@ class ExitReadinessRepository:
         ledger_hash = hashlib.sha256("|".join(row["source_hash"] for row in transactions).encode()).hexdigest()
         manifest = {
             "business":business,"opportunity":dict(opportunity),
-            "ledger_summary":self.ledger.summary(business_id),
+            "ledger_summary":self.ledger.summary(business["project_id"]),
             "ledger_transactions":transactions,"ledger_entries":entries,
             "verified_sops":self.sops(business_id, verified_only=True),
             "verified_assets":self.assets(business_id, verified_only=True),
