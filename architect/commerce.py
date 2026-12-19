@@ -110,6 +110,15 @@ class CommerceRepository:
                     downloads_remaining INTEGER NOT NULL, created_at TEXT NOT NULL,
                     UNIQUE(project_id,order_id)
                 );
+                CREATE TRIGGER IF NOT EXISTS constrain_digital_fulfillment_update
+                BEFORE UPDATE ON digital_fulfillments
+                WHEN NEW.id!=OLD.id OR NEW.project_id!=OLD.project_id OR NEW.order_id!=OLD.order_id
+                  OR NEW.asset_id!=OLD.asset_id OR NEW.token_hash!=OLD.token_hash
+                  OR NEW.expires_at!=OLD.expires_at OR NEW.created_at!=OLD.created_at
+                  OR NEW.downloads_remaining!=OLD.downloads_remaining-1
+                BEGIN SELECT RAISE(ABORT,'Digital fulfillment records only permit one-download decrements'); END;
+                CREATE TRIGGER IF NOT EXISTS prevent_digital_fulfillment_delete
+                BEFORE DELETE ON digital_fulfillments BEGIN SELECT RAISE(ABORT,'Digital fulfillment records are immutable'); END;
                 CREATE TABLE IF NOT EXISTS digital_download_events(
                     id TEXT PRIMARY KEY, fulfillment_id TEXT NOT NULL, event_hash TEXT NOT NULL,
                     downloaded_at TEXT NOT NULL
