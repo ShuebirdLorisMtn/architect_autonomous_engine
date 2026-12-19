@@ -160,12 +160,13 @@ class CommerceRepository:
 
 class CommerceService:
     def __init__(self, database_path, action_gateway=None, ledger=None,
-                 stripe_secret=None, fulfillment_secret=None, store=None):
+                 stripe_secret=None, fulfillment_secret=None, store=None, crm=None):
         import os
         self.repository = CommerceRepository(database_path)
         self.ledger = ledger or LedgerRepository(database_path)
         self.action_gateway = action_gateway
         self.store = store
+        self.crm = crm
         self.stripe_secret = stripe_secret if stripe_secret is not None else os.getenv("ARCHITECT_STRIPE_WEBHOOK_SECRET", "")
         self.fulfillment_secret = fulfillment_secret if fulfillment_secret is not None else os.getenv("ARCHITECT_FULFILLMENT_WEBHOOK_SECRET", "")
 
@@ -245,6 +246,16 @@ class CommerceService:
         if verified:
             ledger_result = self.ledger.post_verified_event(verified)
             result["ledger"] = ledger_result
+            if ledger_result.get("status") == "posted" and self.crm:
+                order_record = self.repository.get_order(order_id)
+                customer_hash = self.crm.repository.customer_hash_for_provider_contact(
+                    project_id, order_record["customer_ref"]
+                ) or hashlib.sha256(order_record["customer_ref"].encode()).hexdigest()
+                self.crm.repository.attribute_reconciled_revenue(
+                    project_id, customer_hash, order_id, ledger_result["transaction_id"],
+                    verified.amount_minor if ledger_type == "payment_succeeded" else -verified.amount_minor,
+                    source_hash,
+                )
             if ledger_result.get("status") == "posted" and self.store:
                 is_revenue = ledger_type == "payment_succeeded"
                 self.store.record_learning(
