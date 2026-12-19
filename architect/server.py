@@ -14,7 +14,7 @@ from .scheduler import Scheduler
 from .performance import AgentPerformanceRepository
 from .business_lifecycle import calculate_profit_allocation
 from .actions import ActionGateway
-from .providers import SupplierProvider, CommerceProvider, SocialProvider, DeploymentProvider, CRMProvider
+from .providers import (SupplierProvider, CommerceProvider, SocialProvider, DeploymentProvider, CRMProvider, GitHubRepositoryProvider, DNSProvider, HostingProvider, StripeProvider)
 from .commerce import CommerceService
 from .ledger import LedgerRepository
 from .deployment import DeploymentService
@@ -41,6 +41,15 @@ def make_handler(manager):
     deployment_provider = DeploymentProvider()
     crm_provider = CRMProvider()
     social_provider = SocialProvider()
+    github_provider = GitHubRepositoryProvider()
+    dns_provider = DNSProvider()
+    hosting_provider = HostingProvider()
+    stripe_provider = StripeProvider()
+    manager.provider_adapters = {
+        "supplier":supplier_provider,"commerce":commerce_provider,"deployment":deployment_provider,
+        "crm":crm_provider,"social":social_provider,"github":github_provider,
+        "dns":dns_provider,"hosting":hosting_provider,"stripe":stripe_provider,
+    }
     manager.action_gateway.register("supplier_rfq", supplier_provider)
     manager.action_gateway.register("supplier_purchase_order", supplier_provider)
     manager.action_gateway.register("fulfill_digital", commerce_provider)
@@ -50,6 +59,17 @@ def make_handler(manager):
     manager.action_gateway.register("send_transactional_email", crm_provider)
     manager.action_gateway.register("publish_content", social_provider)
     manager.action_gateway.register("paid_micro_test", social_provider)
+    manager.action_gateway.register("pause_campaign", social_provider)
+    manager.action_gateway.register("create_repository", github_provider)
+    manager.action_gateway.register("push_repository", github_provider)
+    manager.action_gateway.register("provision_dns_record", dns_provider)
+    manager.action_gateway.register("delete_dns_record", dns_provider)
+    manager.action_gateway.register("deploy_static_site", hosting_provider)
+    manager.action_gateway.register("deploy_container", hosting_provider)
+    manager.action_gateway.register("create_checkout_session", stripe_provider)
+    manager.action_gateway.register("create_stripe_product", stripe_provider)
+    manager.action_gateway.register("configure_stripe_webhook", stripe_provider)
+    manager.action_gateway.register("setup_payment_account", stripe_provider)
     manager.ledger = LedgerRepository(manager.store.path)
     manager.crm = CRMService(
         manager.store.path, manager.action_gateway, manager.store,
@@ -121,6 +141,8 @@ def make_handler(manager):
             if path.startswith("/api/") and not self.require_owner(): return
             if path=="/api/status": return self.send_json(manager.dashboard())
             if path=="/api/observability": return self.send_json(manager.observability.summary())
+            if path=="/api/providers":
+                return self.send_json({name:adapter.health() for name,adapter in manager.provider_adapters.items()})
             if path=="/api/suppliers/quotes":
                 project_id=parse_qs(urlparse(self.path).query).get("project_id",[None])[0]
                 if not project_id or not manager.store.project(project_id):
@@ -352,6 +374,11 @@ def make_handler(manager):
                     if len(parts)!=6: return self.send_json({"error":"Invalid asset verification path"},400)
                     return self.send_json(manager.exit_readiness.verify_asset(
                         parts[4],data.get("verification_note"),verifier="owner"))
+                if request_path=="/api/infrastructure/actions":
+                    result=manager.deployment.infrastructure_action(
+                        data.get("project_id"),data.get("action_name"),
+                        data.get("approval_id"),data.get("payload"))
+                    return self.send_json(result,202)
                 if request_path=="/api/suppliers/quotes":
                     item=manager.sourcing.ingest_quote(
                         project_id=data.get("project_id"),supplier_name=data.get("supplier_name"),
