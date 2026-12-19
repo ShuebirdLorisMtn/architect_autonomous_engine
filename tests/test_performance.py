@@ -68,6 +68,17 @@ class AgentPerformanceTests(unittest.TestCase):
         self.assertIn("accuracy", profile["development_areas"])
         self.assertEqual(profile["recommended_management_action"], "reduce_responsibility_and_coach")
 
+    def test_management_decisions_are_evidence_linked_and_persistent(self):
+        action = self.repo.record_management_action(
+            "Operations", "reduce_responsibility",
+            "Three consecutive reviews fell below role standard",
+            "audit:performance-review-series-9", "Agency Manager")
+        self.assertEqual(action["action"], "reduce_responsibility")
+        self.assertEqual(self.repo.management_actions("Operations")[0]["id"], action["id"])
+        with self.assertRaises(ValueError):
+            self.repo.record_management_action(
+                "Operations", "reduce_responsibility", "No evidence supplied", "", "Agency Manager")
+
     def test_creativity_is_a_supported_recognition_category(self):
         self.repo.record_recognition(
             "Product & Offer", "creativity",
