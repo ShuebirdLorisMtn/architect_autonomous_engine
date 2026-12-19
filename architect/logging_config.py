@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 
 _SECRET = re.compile(
-    r"(?i)(authorization|api[_-]?key|token|secret|password)\\s*[:=]\\s*([^\\s,;]+)"
+    r"(?i)(authorization|api[_-]?key|token|secret|password)\s*[:=]\s*([^\s,;]+)"
 )
 
 
