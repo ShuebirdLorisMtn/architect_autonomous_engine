@@ -447,8 +447,12 @@ class VentureRepository:
             CREATE TABLE IF NOT EXISTS venture_businesses(
               id TEXT PRIMARY KEY, opportunity_id TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
               scale_type TEXT NOT NULL, stage TEXT NOT NULL, created_at TEXT NOT NULL,
+              project_id TEXT,
               FOREIGN KEY(opportunity_id) REFERENCES opportunities(id));
             """)
+            business_columns = {row["name"] for row in conn.execute("PRAGMA table_info(venture_businesses)")}
+            if "project_id" not in business_columns:
+                conn.execute("ALTER TABLE venture_businesses ADD COLUMN project_id TEXT")
     
     def db(self):
         conn = sqlite3.connect(self.path, timeout=30)
@@ -1087,15 +1091,32 @@ class VentureRepository:
         bid, stamp = str(uuid.uuid4()), _now()
         with self.db() as c:
             try:
-                c.execute("INSERT INTO venture_businesses VALUES(?,?,?,?,?,?)",
+                c.execute("INSERT INTO venture_businesses(id,opportunity_id,name,scale_type,stage,created_at,project_id) VALUES(?,?,?,?,?,?,NULL)",
                           (bid, opportunity_id, _text(name, "name"),
                            scale["recommended_scale"], "building", stamp))
                 c.execute("UPDATE opportunities SET stage='approved_to_build',updated_at=? WHERE id=?",
                           (stamp, opportunity_id))
             except sqlite3.IntegrityError as exc:
                 raise ValueError("A business already exists for this opportunity") from exc
-        return {"id": bid, "opportunity_id": opportunity_id, "name": name,
-                "scale": scale, "stage": "building"}
+            return {"id": bid, "opportunity_id": opportunity_id, "name": name,
+                "scale": scale, "stage": "building", "project_id": None}
+
+    def link_business_project(self, business_id, project_id):
+        with self.db() as c:
+            if not c.execute("SELECT 1 FROM venture_businesses WHERE id=?", (business_id,)).fetchone():
+                raise ValueError("Business not found")
+            if not c.execute("SELECT 1 FROM projects WHERE id=?", (project_id,)).fetchone():
+                raise ValueError("Business workspace project not found")
+            current = c.execute("SELECT project_id FROM venture_businesses WHERE id=?", (business_id,)).fetchone()
+            if current["project_id"] and current["project_id"] != project_id:
+                raise ValueError("Business is already linked to another workspace")
+            c.execute("UPDATE venture_businesses SET project_id=? WHERE id=?", (project_id, business_id))
+        return {"business_id": business_id, "project_id": project_id}
+
+    def business(self, business_id):
+        with self.db() as c:
+            row = c.execute("SELECT * FROM venture_businesses WHERE id=?", (business_id,)).fetchone()
+        return dict(row) if row else None
 
 
 class _Connection:
