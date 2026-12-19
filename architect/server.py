@@ -23,7 +23,7 @@ from .exit_readiness import ExitReadinessRepository
 from .demand import DemandRepository
 from .crm import CRMService
 from .sourcing import SourcingRepository
-from .finance import calculate_unit_economics
+from .finance import FinanceService
 from .source_verification import SourceVerifier
 from urllib.parse import urlparse, parse_qs
 
@@ -94,6 +94,7 @@ def make_handler(manager):
         manager.store.path, source_verifier=SourceVerifier(),
         action_gateway=manager.action_gateway,
     )
+    manager.finance = FinanceService(manager.store.path,manager.store)
     class Handler(BaseHTTPRequestHandler):
         def __init__(self, *args, **kwargs):
             self._request_started = time.monotonic()
@@ -418,11 +419,12 @@ def make_handler(manager):
                     return self.send_json(manager.sourcing.dispatch_rfq(
                         data.get("project_id"),data.get("approval_id"),data.get("payload")),202)
                 if request_path=="/api/finance/unit-economics":
-                    return self.send_json(calculate_unit_economics(
+                    return self.send_json(manager.finance.calculate_for_project(
+                        data.get("project_id"),
                         selling_price=data.get("selling_price"),
                         variable_cost=data.get("variable_cost"),
                         monthly_fixed_cost=data.get("monthly_fixed_cost"),
-                        customer_acquisition_cost=data.get("customer_acquisition_cost",0),
+                        customer_acquisition_cost=data.get("customer_acquisition_cost"),
                         monthly_contribution_per_customer=data.get("monthly_contribution_per_customer"),
                         evidence_refs=data.get("evidence_refs"),
                         target_cac_share=data.get("target_cac_share",1)))
