@@ -19,18 +19,22 @@ def _round(value):
 
 
 def calculate_unit_economics(*, selling_price, variable_cost, monthly_fixed_cost,
-                             customer_acquisition_cost=0, monthly_contribution_per_customer=None,
+                             customer_acquisition_cost=None, monthly_contribution_per_customer=None,
                              evidence_refs=None, target_cac_share=Decimal("1")):
     """Calculate contribution, margin, CAC ceiling, payback and break-even without model estimates."""
     refs = evidence_refs if isinstance(evidence_refs, dict) else {}
-    required = ("selling_price", "variable_cost", "monthly_fixed_cost")
+    required = ["selling_price", "variable_cost", "monthly_fixed_cost"]
+    if customer_acquisition_cost is not None:
+        required.append("customer_acquisition_cost")
+    if monthly_contribution_per_customer is not None:
+        required.append("monthly_contribution_per_customer")
     missing = [key for key in required if not str(refs.get(key, "")).strip()]
     if missing:
         raise ValueError("Verified evidence references required for: " + ", ".join(missing))
     price = _money(selling_price, "selling_price")
     cost = _money(variable_cost, "variable_cost")
     fixed = _money(monthly_fixed_cost, "monthly_fixed_cost")
-    cac = _money(customer_acquisition_cost, "customer_acquisition_cost")
+    cac = _money(customer_acquisition_cost, "customer_acquisition_cost") if customer_acquisition_cost is not None else None
     share = _money(target_cac_share, "target_cac_share")
     if share > 1:
         raise ValueError("target_cac_share cannot exceed 1")
@@ -40,7 +44,7 @@ def calculate_unit_economics(*, selling_price, variable_cost, monthly_fixed_cost
     margin_pct = (contribution / price) * Decimal("100")
     cac_ceiling = max(Decimal("0"), contribution) * share
     payback = None
-    if monthly_contribution_per_customer is not None:
+    if monthly_contribution_per_customer is not None and cac is not None:
         monthly = _money(monthly_contribution_per_customer, "monthly_contribution_per_customer")
         if monthly > 0:
             payback = _round(cac / monthly)
@@ -54,7 +58,7 @@ def calculate_unit_economics(*, selling_price, variable_cost, monthly_fixed_cost
         "contribution_per_unit": str(_round(contribution)),
         "gross_margin_pct": str(_round(margin_pct)),
         "cac_ceiling": str(_round(cac_ceiling)),
-        "customer_acquisition_cost": str(_round(cac)),
+        "customer_acquisition_cost": str(_round(cac)) if cac is not None else None,
         "payback_months": str(payback) if payback is not None else None,
         "break_even_units_per_month": break_even,
         "status": "economically_viable_at_unit_level" if contribution > 0 else "negative_unit_contribution",
