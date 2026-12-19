@@ -72,9 +72,8 @@ class DatasetPromotionTests(unittest.TestCase):
             result=self.promote()
         self.assertEqual(result["status"],"promoted")
         self.assertEqual(result["evidence_class"],"verified_fact")
-        evidence=self.repo._evidence_with_fetch_status(
-            self.repo.db().__enter__(),self.opportunity["id"]
-        )
+        with self.repo.db() as db:
+            evidence=self.repo._evidence_with_fetch_status(db,self.opportunity["id"])
         self.assertEqual(evidence[0]["claim_verification_status"],"verified_fact")
 
     def test_policy_disabled_or_nontrusted_project_fails_closed(self):
