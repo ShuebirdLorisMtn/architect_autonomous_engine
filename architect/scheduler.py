@@ -49,6 +49,16 @@ class Scheduler:
             except Exception:
                 LOG.exception("Scheduled deployment health monitoring failed")
 
+        crm_monitor = getattr(self.manager, "crm", None)
+        if crm_monitor is not None:
+            for project in self.manager.store.projects():
+                try:
+                    paused = crm_monitor.pause_underperforming_channels(project["id"])
+                    for result in paused:
+                        LOG.warning("Channel control %s: %s", result.get("campaign"), result.get("status"))
+                except Exception:
+                    LOG.exception("Automatic channel performance review failed")
+
         interval = max(5, SETTINGS.discovery_interval_minutes)
         if self.manager.venture.discovery_due(interval):
             try:
