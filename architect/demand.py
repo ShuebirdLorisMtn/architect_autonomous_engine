@@ -162,7 +162,14 @@ class DemandRepository:
                     value=str(utm.get(key) or "").strip()
                     if value:
                         clean_utm[key]=value[:100]
-            session_hash=hashlib.sha256(str(session_id).encode()).hexdigest() if session_id else None
+            session_hash=hashlib.sha256(str(session_id).encode()).hexdigest()
+            cutoff=(datetime.now(timezone.utc)-timedelta(minutes=1)).isoformat()
+            recent=db.execute(
+                "SELECT COUNT(*) FROM demand_events WHERE experiment_id=? AND session_hash=? AND created_at>=?",
+                (experiment_id,session_hash,cutoff),
+            ).fetchone()[0]
+            if recent>=120:
+                raise PermissionError("Public demand tracking session rate limit exceeded")
             body={"experiment_id":experiment_id,"event_id":str(event_id),
                   "event_type":event_type,"source":str(source or "unknown")[:200],
                   "utm":clean_utm,"session_hash":session_hash}
