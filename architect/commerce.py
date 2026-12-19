@@ -214,6 +214,14 @@ class CommerceRepository:
             ).fetchone()
         return dict(row) if row else None
 
+    def order_transitions(self, order_id):
+        with self.db() as db:
+            rows=db.execute(
+                "SELECT * FROM commerce_order_transitions WHERE order_id=? ORDER BY transitioned_at,id",
+                (order_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
     def apply_verified_event(self, *, project_id, order_id, provider_event_id,
                              event_type, target_state, source_hash, verification_method):
         with self.db() as db:
@@ -394,6 +402,7 @@ class CommerceService:
                 ("paid","payment_succeeded") if obj.get("payment_status")=="paid"
                 else ("authorized",None)
             ),
+            "checkout.session.async_payment_succeeded": ("paid","payment_succeeded"),
             "charge.refunded": ("refunded", "refund_succeeded"),
             "charge.dispute.created": ("disputed", "dispute_opened"),
             "fulfillment.started": ("fulfilling", None),
