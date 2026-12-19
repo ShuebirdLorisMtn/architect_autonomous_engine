@@ -94,6 +94,20 @@ class CommerceRepository:
                 );
                 CREATE INDEX IF NOT EXISTS idx_commerce_orders_project
                     ON commerce_orders(project_id,state,created_at);
+                CREATE TABLE IF NOT EXISTS commerce_order_transitions(
+                    id TEXT PRIMARY KEY, project_id TEXT NOT NULL, order_id TEXT NOT NULL,
+                    from_state TEXT, to_state TEXT NOT NULL, provider_event_id TEXT NOT NULL,
+                    source_hash TEXT NOT NULL, transitioned_at TEXT NOT NULL,
+                    UNIQUE(project_id,provider_event_id,to_state)
+                );
+                CREATE TRIGGER IF NOT EXISTS prevent_order_transition_update
+                BEFORE UPDATE ON commerce_order_transitions BEGIN
+                    SELECT RAISE(ABORT,'Order transition history is immutable');
+                END;
+                CREATE TRIGGER IF NOT EXISTS prevent_order_transition_delete
+                BEFORE DELETE ON commerce_order_transitions BEGIN
+                    SELECT RAISE(ABORT,'Order transition history is immutable');
+                END;
                 CREATE TABLE IF NOT EXISTS commerce_checkout_sessions(
                     id TEXT PRIMARY KEY, project_id TEXT NOT NULL, order_id TEXT NOT NULL,
                     provider_session_id TEXT NOT NULL, checkout_url TEXT NOT NULL,
@@ -153,6 +167,14 @@ class CommerceRepository:
                 order_id, project_id, str(order_reference), "created", amount_minor,
                 currency, str(customer_ref), str(sku), fulfillment_kind, stamp, stamp,
             ))
+            initial_hash=hashlib.sha256(json.dumps({
+                "project_id":project_id,"order_id":order_id,"amount_minor":amount_minor,
+                "currency":currency,"sku":sku,"fulfillment_kind":fulfillment_kind,
+            },sort_keys=True).encode()).hexdigest()
+            db.execute("INSERT INTO commerce_order_transitions VALUES(?,?,?,?,?,?,?,?)", (
+                str(uuid.uuid4()),project_id,order_id,None,"created",
+                "local:create:"+order_id,initial_hash,stamp,
+            ))
         return self.get_order(order_id)
 
     def get_order(self, order_id):
@@ -209,15 +231,35 @@ class CommerceRepository:
                 if existing["order_id"] != order_id or existing["source_hash"] != source_hash:
                     raise ValueError("Provider event ID was replayed with conflicting order or payload provenance")
                 return {"status": "duplicate", "order": dict(order)}
-            if target_state and target_state not in ORDER_TRANSITIONS[order["state"]]:
-                raise ValueError("Invalid order transition: " + order["state"] + " -> " + target_state)
+            transition_path=[]
+            current_state=order["state"]
+            if target_state:
+                if current_state=="created" and target_state=="paid" and event_type in (
+                    "payment_intent.succeeded","checkout.session.completed"
+                ):
+                    transition_path=["authorized","paid"]
+                elif current_state=="paid" and target_state=="fulfilled" and event_type=="fulfillment.completed":
+                    transition_path=["fulfilling","fulfilled"]
+                else:
+                    transition_path=[target_state]
+                for next_state in transition_path:
+                    if next_state not in ORDER_TRANSITIONS[current_state]:
+                        raise ValueError("Invalid order transition: " + current_state + " -> " + next_state)
+                    current_state=next_state
             db.execute("INSERT INTO commerce_events VALUES(?,?,?,?,?,?,?,?,?)", (
                 str(uuid.uuid4()), project_id, order_id, provider_event_id,
                 event_type, target_state, source_hash, verification_method, _now(),
             ))
-            if target_state:
+            previous_state=order["state"]
+            for next_state in transition_path:
+                db.execute("INSERT INTO commerce_order_transitions VALUES(?,?,?,?,?,?,?,?)", (
+                    str(uuid.uuid4()),project_id,order_id,previous_state,next_state,
+                    provider_event_id,source_hash,_now(),
+                ))
+                previous_state=next_state
+            if transition_path:
                 db.execute("UPDATE commerce_orders SET state=?,updated_at=? WHERE id=? AND state=?",
-                           (target_state, _now(), order_id, order["state"]))
+                           (transition_path[-1], _now(), order_id, order["state"]))
         return {"status": "processed", "order": self.get_order(order_id)}
 
     def list_orders(self, project_id):
@@ -348,7 +390,10 @@ class CommerceService:
             "payment_intent.amount_capturable_updated": ("authorized", None),
             "order.authorized": ("authorized", None),
             "payment_intent.succeeded": ("paid", "payment_succeeded"),
-            "checkout.session.completed": ("paid", "payment_succeeded"),
+            "checkout.session.completed": (
+                ("paid","payment_succeeded") if obj.get("payment_status")=="paid"
+                else ("authorized",None)
+            ),
             "charge.refunded": ("refunded", "refund_succeeded"),
             "charge.dispute.created": ("disputed", "dispute_opened"),
             "fulfillment.started": ("fulfilling", None),
