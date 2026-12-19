@@ -58,8 +58,10 @@ def evaluate_policy_action(action_name, trust_level, payload, settings):
         return {"allowed": False, "reason": "owner_approval_threshold_exceeded"}
     if action_name in {"deploy_staging", "deploy_preview"} and payload.get("environment") != "staging":
         return {"allowed": False, "reason": "only_staging_deployments_are_policy_eligible"}
-    if action_name in {"purchase", "domain_purchase", "payout_bank_link", "exit_transfer",
-                       "send_marketing_email", "supplier_rfq", "production_deploy"}:
+    if action_name in {"purchase", "supplier_purchase_order", "domain_purchase",
+                       "payout_bank_link", "exit_transfer", "send_marketing_email",
+                       "supplier_rfq", "production_deploy", "change_billing",
+                       "setup_payment_account"}:
         return {"allowed": False, "reason": "high_risk_action_requires_owner_approval"}
     return {
         "allowed": True,
