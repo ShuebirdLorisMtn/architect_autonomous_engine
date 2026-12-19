@@ -576,6 +576,21 @@ class CommerceService:
                     lesson="Digital fulfillment was completed and recorded; monitor actual download and refund outcomes separately.",
                     evidence_ref=transition["event_id"],evidence_class="verified_fact",
                 )
+            result["customer_notification"]="owner_delivery_required"
+            if self.crm:
+                contact=self.crm.repository.contact_for_provider_contact_id(
+                    project_id,order["customer_ref"])
+                from .config import SETTINGS
+                if contact and SETTINGS.policy_autonomy_enabled and "send_transactional_email" in SETTINGS.policy_allowed_actions:
+                    try:
+                        self.crm.send_message(
+                            project_id,contact["id"],"transactional","digital_delivery",
+                            {"download_url":result["download_url"],"sku":order["sku"]},
+                            None,"digital-delivery:"+result["fulfillment_id"],
+                        )
+                        result["customer_notification"]="sent"
+                    except Exception:
+                        result["customer_notification"]="blocked_by_consent_budget_or_action_policy"
         return result
 
     def register_digital_asset(self, project_id, sku, asset_path, max_downloads=3):
