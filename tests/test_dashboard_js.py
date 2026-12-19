@@ -55,7 +55,8 @@ class DashboardJavaScriptTests(unittest.TestCase):
         self.assertIn("/api/action-audit", html)
         self.assertIn("/api/action-idempotency", html)
         self.assertIn("Bootstrap priority:", html)
-        self.assertIn("Every external action requires", html)
+        self.assertIn("Every external action passes through ActionGateway", html)
+        self.assertIn("payload-specific owner approval", html)
 
     def test_inline_dashboard_script_parses(self):
         root = Path(__file__).resolve().parents[1]
