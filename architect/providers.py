@@ -233,13 +233,12 @@ class DigitalFulfillmentProvider:
         return {"status":"configured" if len(self.signing_secret)>=32 else "not_configured",
                 "provider":"digital_fulfillment","side_effects":"local_license_issuance"}
 
-    def execute(self, project_id, action_name, approval_id, payload):
-        if action_name!="fulfill_digital":
-            raise ValueError("Digital fulfillment provider only supports fulfill_digital")
+    def execute(self, payload):
         if len(self.signing_secret)<32:
             raise RuntimeError("ARCHITECT_DIGITAL_LICENSE_SECRET must contain at least 32 characters")
         return self.repository.issue_digital_fulfillment(
-            project_id,str(payload.get("order_id") or ""),self.signing_secret
+            str(payload.get("project_id") or ""),str(payload.get("order_id") or ""),
+            self.signing_secret
         )
 
 
