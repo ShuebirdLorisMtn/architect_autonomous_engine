@@ -141,6 +141,32 @@ class ExitReadinessRepository:
             ))
         return self.get_sop(sop_id)
 
+    def generate_sop_from_action_history(self, business_id, function_key, title, action_ids):
+        business = self._business(business_id)
+        ids = list(dict.fromkeys(str(value) for value in (action_ids or []) if str(value).strip()))
+        if not ids or len(ids) > 50:
+            raise ValueError("SOP generation requires between one and fifty completed action IDs")
+        placeholders = ",".join("?" for _ in ids)
+        with self.db() as db:
+            rows = db.execute(
+                "SELECT id,action_name,actor,trust_level,result_summary,created_at "
+                "FROM action_audit WHERE project_id=? AND outcome='completed' "
+                "AND id IN ("+placeholders+") ORDER BY created_at,id",
+                [business["project_id"],*ids],
+            ).fetchall()
+        if len(rows) != len(ids):
+            raise ValueError("Every SOP source must resolve to a completed, audited action in this business workspace")
+        steps = [
+            "Completed action "+row["action_name"]+" by "+row["actor"]+
+            " at "+row["created_at"]+". Recorded result: "+str(row["result_summary"] or "No result summary recorded")+
+            ". Audit evidence ID: "+row["id"]+"."
+            for row in rows
+        ]
+        draft = self.create_sop(business_id,title,function_key,steps,[row["id"] for row in rows])
+        draft["generation_method"] = "completed_action_audit_history"
+        draft["owner_verification_required"] = True
+        return draft
+
     def verify_sop(self, sop_id, verification_note, verifier="owner"):
         if verifier != "owner" or not str(verification_note or "").strip():
             raise ValueError("SOP verification requires owner review and a written note")
