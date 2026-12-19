@@ -162,6 +162,9 @@ def make_handler(manager):
             if not self.require_owner(): return
             try:
                 data=self.read_body()
+                if self.path=="/api/opportunities/intake":
+                    result=manager.venture.intake_opportunity(data)
+                    return self.send_json(result,201)
                 if self.path=="/api/business-continuity/register":
                     item=manager.business_continuity.register(data.get("business_id"),data.get("reinvestment_rate"))
                     return self.send_json(item,201)
