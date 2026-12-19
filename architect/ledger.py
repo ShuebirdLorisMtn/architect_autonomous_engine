@@ -56,6 +56,23 @@ class LedgerRepository:
                     ON ledger_transactions(project_id,posted_at);
                 CREATE INDEX IF NOT EXISTS idx_ledger_entries_transaction
                     ON ledger_entries(transaction_id);
+                CREATE TRIGGER IF NOT EXISTS prevent_ledger_account_update
+                BEFORE UPDATE ON ledger_accounts BEGIN
+                    SELECT RAISE(ABORT,'Ledger accounts are append-only');
+                END;
+                CREATE TRIGGER IF NOT EXISTS prevent_ledger_account_delete
+                BEFORE DELETE ON ledger_accounts BEGIN
+                    SELECT RAISE(ABORT,'Ledger accounts are append-only');
+                END;
+                CREATE TRIGGER IF NOT EXISTS validate_ledger_entry_scope
+                BEFORE INSERT ON ledger_entries
+                WHEN (SELECT project_id FROM ledger_transactions WHERE id=NEW.transaction_id)
+                     != (SELECT project_id FROM ledger_accounts WHERE id=NEW.account_id)
+                  OR (SELECT currency FROM ledger_transactions WHERE id=NEW.transaction_id)
+                     != (SELECT currency FROM ledger_accounts WHERE id=NEW.account_id)
+                BEGIN
+                    SELECT RAISE(ABORT,'Ledger entry account scope or currency mismatch');
+                END;
                 CREATE TRIGGER IF NOT EXISTS prevent_ledger_transaction_update
                 BEFORE UPDATE ON ledger_transactions BEGIN
                     SELECT RAISE(ABORT,'Ledger transactions are append-only');
@@ -103,6 +120,8 @@ class LedgerRepository:
             event.source_hash, event.verification_method,
         )):
             raise ValueError("Verified event identity and provenance are required")
+        if len(event.source_hash) != 64 or any(ch not in "0123456789abcdef" for ch in event.source_hash.lower()):
+            raise ValueError("Verified event source hash must be a SHA-256 digest")
         if not isinstance(event.amount_minor, int) or isinstance(event.amount_minor, bool) or event.amount_minor <= 0:
             raise ValueError("Event amount must be positive integer minor units")
         if not isinstance(event.fee_minor, int) or isinstance(event.fee_minor, bool) or event.fee_minor < 0:
@@ -206,12 +225,13 @@ class LedgerRepository:
                   AND a.account_type='expense'
             """, (project_id, currency, cutoff)).fetchone()[0] / 100
         monthly_burn = burn / 3
-        net_profit = revenue - contra - expenses
+        net_revenue = revenue - contra
+        net_profit = net_revenue - expenses
         return {
             "project_id": project_id, "currency": currency, "verified_transaction_count": tx_count,
             "gross_revenue": round(revenue, 2), "refunds": round(contra, 2),
             "verified_expenses_and_fees": round(expenses, 2),
-            "net_profit": round(net_profit, 2), "net_margin_pct": round((net_profit / revenue * 100), 2) if revenue else None,
+            "net_profit": round(net_profit, 2), "net_margin_pct": round((net_profit / net_revenue * 100), 2) if net_revenue else None,
             "cash_balance": round(cash, 2),
             "average_monthly_verified_expense_90d": round(monthly_burn, 2),
             "cash_runway_months": round(cash / monthly_burn, 2) if monthly_burn > 0 else None,
