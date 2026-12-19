@@ -110,7 +110,8 @@ class FinanceService:
                 (row["evidence_id"],row["opportunity_id"]),
             ).fetchone()
             result=json.loads(row["result_json"])
-            if not latest or latest["id"]!=row["fetch_id"] or len(row["content_sha256"] or "")!=64:
+            digest=str(row["content_sha256"] or "").lower()
+            if not latest or latest["id"]!=row["fetch_id"] or len(digest)!=64 or any(ch not in "0123456789abcdef" for ch in digest):
                 raise ValueError(name+" source provenance is incomplete")
             records=result.get("structured_records") or []
             field=reference["field"]
@@ -160,9 +161,10 @@ class FinanceService:
                 FROM supplier_quotes q JOIN supplier_quote_verifications v ON v.quote_id=q.id
                 WHERE q.id=? AND q.project_id=? ORDER BY v.created_at DESC LIMIT 1
             """,(quote_id,project_id)).fetchone()
-            if not row or row["currency"]!="USD":
-                raise ValueError("Variable cost must reference an owner-verified USD supplier quote")
-            return Decimal(row["unit_cost"]),row["source_hash"]
+            digest=str(row["source_hash"] or "").lower() if row else ""
+            if not row or row["currency"]!="USD" or len(digest)!=64 or any(ch not in "0123456789abcdef" for ch in digest):
+                raise ValueError("Variable cost must reference an owner-verified USD supplier quote with a SHA-256 source hash")
+            return Decimal(row["unit_cost"]),digest
         finally:
             db.close()
 
