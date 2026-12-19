@@ -186,10 +186,13 @@ class CRMRepository:
                               event_type, source_hash):
         with self.db() as db:
             existing = db.execute(
-                "SELECT id FROM crm_events WHERE project_id=? AND provider_event_id=?",
+                "SELECT id,contact_id,event_type,source_hash FROM crm_events WHERE project_id=? AND provider_event_id=?",
                 (project_id,provider_event_id),
             ).fetchone()
             if existing:
+                if (existing["contact_id"] != contact_id or existing["event_type"] != event_type
+                        or existing["source_hash"] != source_hash):
+                    raise ValueError("CRM provider event ID was replayed with conflicting content")
                 return {"status":"duplicate"}
             contact = db.execute(
                 "SELECT email_hash FROM crm_contacts WHERE id=? AND project_id=?",
@@ -249,6 +252,32 @@ class CRMRepository:
         for value,name in ((net_revenue_minor,"net_revenue_minor"),(cost_minor,"cost_minor")):
             if isinstance(value,bool) or not isinstance(value,int):
                 raise ValueError(name+" must be integer minor units")
+        if event_type == "lead":
+            with self.db() as db:
+                if not db.execute(
+                    "SELECT 1 FROM crm_contacts WHERE project_id=? AND email_hash=?",
+                    (project_id,customer_hash),
+                ).fetchone():
+                    raise ValueError("A lead attribution requires a registered consented CRM contact")
+        if event_type == "checkout":
+            with self.db() as db:
+                if not order_id or not db.execute(
+                    "SELECT 1 FROM commerce_orders WHERE id=? AND project_id=?",
+                    (order_id,project_id),
+                ).fetchone():
+                    raise ValueError("Checkout attribution requires a real order in this project")
+        if event_type in ("reconciled_revenue","ad_spend"):
+            with self.db() as db:
+                tx = db.execute(
+                    "SELECT source_hash,event_type FROM ledger_transactions WHERE id=? AND project_id=?",
+                    (ledger_transaction_id,project_id),
+                ).fetchone()
+                if not tx or tx["source_hash"] != source_hash:
+                    raise ValueError("Revenue and ad-spend attribution must cite a reconciled ledger transaction hash")
+                if event_type == "reconciled_revenue" and tx["event_type"] not in ("payment_succeeded","refund_succeeded"):
+                    raise ValueError("Revenue attribution must reference a payment or refund ledger transaction")
+                if event_type == "ad_spend" and tx["event_type"] != "provider_receipt":
+                    raise ValueError("Ad-spend attribution must reference a verified provider receipt")
         with self.db() as db:
             db.execute("INSERT INTO attribution_touchpoints VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", (
                 str(uuid.uuid4()),project_id,customer_hash,str(source or "unknown"),
@@ -386,9 +415,11 @@ class CRMService:
     def unsubscribe(self, token):
         return self.repository.unsubscribe(token)
 
-    def pause_underperforming_channels(self, project_id, min_roas=1.5, max_cac_minor=0):
+    def pause_underperforming_channels(self, project_id, min_roas=None, max_cac_minor=None):
         if not self.store.project(project_id):
             raise ValueError("Project not found")
+        min_roas = SETTINGS.policy_min_roas if min_roas is None else float(min_roas)
+        max_cac_minor = round(SETTINGS.policy_max_cac_usd * 100) if max_cac_minor is None else int(max_cac_minor)
         results=[]
         for channel in self.repository.channel_performance(project_id):
             if not channel["verified_ad_spend_minor"]:
