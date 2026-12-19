@@ -157,6 +157,22 @@ class CommerceRepository:
             ).fetchall()
         return [dict(row) for row in rows]
 
+    def record_provider_receipt_event(self, project_id, provider_event_id, source_hash):
+        with self.db() as db:
+            existing = db.execute(
+                "SELECT source_hash,event_type FROM commerce_events WHERE project_id=? AND provider_event_id=?",
+                (project_id,provider_event_id),
+            ).fetchone()
+            if existing:
+                if existing["source_hash"] != source_hash or existing["event_type"] != "provider.receipt":
+                    raise ValueError("Provider receipt event ID was replayed with conflicting content")
+                return {"status":"duplicate"}
+            db.execute("INSERT INTO commerce_events VALUES(?,?,?,?,?,?,?,?,?)", (
+                str(uuid.uuid4()),project_id,"","", "provider.receipt",None,
+                source_hash,"provider_receipt_hmac_sha256",_now(),
+            ))
+        return {"status":"processed"}
+
 
 class CommerceService:
     def __init__(self, database_path, action_gateway=None, ledger=None,
@@ -199,8 +215,10 @@ class CommerceService:
         metadata = obj.get("metadata") or {}
         project_id = str(metadata.get("project_id") or event.get("project_id") or "").strip()
         order_id = str(metadata.get("order_id") or event.get("order_id") or "").strip()
+        if event_type == "provider.receipt" and not order_id:
+            order_id = "receipt:" + event_id
         if not all((event_id, event_type, project_id, order_id)):
-            raise ValueError("Verified webhook must identify provider event, project and order")
+            raise ValueError("Verified webhook must identify provider event, project and order or receipt")
         if self.store and not self.store.project(project_id):
             raise ValueError("Webhook project does not exist")
         mapping = {
@@ -212,20 +230,21 @@ class CommerceService:
             "charge.dispute.created": ("disputed", "dispute_opened"),
             "fulfillment.started": ("fulfilling", None),
             "fulfillment.completed": ("fulfilled", None),
+            "provider.receipt": (None, "provider_receipt"),
         }
         if event_type not in mapping:
             raise ValueError("Unsupported provider webhook event type")
         target_state, ledger_type = mapping[event_type]
-        order = self.repository.get_order(order_id)
-        if not order or order["project_id"] != project_id:
+        order = self.repository.get_order(order_id) if ledger_type != "provider_receipt" else None
+        if ledger_type != "provider_receipt" and (not order or order["project_id"] != project_id):
             raise ValueError("Order does not exist in the verified project workspace")
         verified = None
         if ledger_type:
-            amount = obj.get("amount_received", obj.get("amount_total", obj.get("amount_refunded", obj.get("amount"))))
+            amount = obj.get("amount_minor") if ledger_type == "provider_receipt" else obj.get("amount_received", obj.get("amount_total", obj.get("amount_refunded", obj.get("amount"))))
             if not isinstance(amount, int) or isinstance(amount, bool) or amount <= 0:
                 raise ValueError("Signed financial event must contain a positive integer amount in minor units")
-            currency = str(obj.get("currency") or order["currency"]).upper()
-            if currency != order["currency"]:
+            currency = str(obj.get("currency") or (order["currency"] if order else "")).upper()
+            if order and currency != order["currency"]:
                 raise ValueError("Signed financial event currency does not match the order")
             if ledger_type in ("payment_succeeded", "refund_succeeded") and amount != order["amount_minor"]:
                 raise ValueError("Payment or refund amount does not match the full order total")
@@ -237,25 +256,37 @@ class CommerceService:
                 order_id=order_id, amount_minor=amount, currency=currency,
                 source_hash=source_hash, verification_method=verification_method,
                 fee_minor=fee,
+                expense_category=str(obj.get("expense_category") or "operating_expense"),
+                attribution_campaign=str(obj.get("campaign") or ""),
             )
-        result = self.repository.apply_verified_event(
-            project_id=project_id, order_id=order_id, provider_event_id=event_id,
-            event_type=event_type, target_state=target_state, source_hash=source_hash,
-            verification_method=verification_method,
-        )
+        if ledger_type == "provider_receipt":
+            result = self.repository.record_provider_receipt_event(project_id,event_id,source_hash)
+        else:
+            result = self.repository.apply_verified_event(
+                project_id=project_id, order_id=order_id, provider_event_id=event_id,
+                event_type=event_type, target_state=target_state, source_hash=source_hash,
+                verification_method=verification_method,
+            )
         if verified:
             ledger_result = self.ledger.post_verified_event(verified)
             result["ledger"] = ledger_result
             if ledger_result.get("status") == "posted" and self.crm:
-                order_record = self.repository.get_order(order_id)
-                customer_hash = self.crm.repository.customer_hash_for_provider_contact(
-                    project_id, order_record["customer_ref"]
-                ) or hashlib.sha256(order_record["customer_ref"].encode()).hexdigest()
-                self.crm.repository.attribute_reconciled_revenue(
-                    project_id, customer_hash, order_id, ledger_result["transaction_id"],
-                    verified.amount_minor if ledger_type == "payment_succeeded" else -verified.amount_minor,
-                    source_hash,
-                )
+                if ledger_type == "provider_receipt":
+                    if verified.expense_category.startswith("ad_spend") and verified.attribution_campaign:
+                        self.crm.repository.record_ad_spend_from_ledger(
+                            project_id,verified.attribution_campaign,
+                            ledger_result["transaction_id"],
+                        )
+                else:
+                    order_record = self.repository.get_order(order_id)
+                    customer_hash = self.crm.repository.customer_hash_for_provider_contact(
+                        project_id, order_record["customer_ref"]
+                    ) or hashlib.sha256(order_record["customer_ref"].encode()).hexdigest()
+                    self.crm.repository.attribute_reconciled_revenue(
+                        project_id, customer_hash, order_id, ledger_result["transaction_id"],
+                        verified.amount_minor if ledger_type == "payment_succeeded" else -verified.amount_minor,
+                        source_hash,
+                    )
             if ledger_result.get("status") == "posted" and self.store:
                 is_revenue = ledger_type == "payment_succeeded"
                 self.store.record_learning(
@@ -286,6 +317,17 @@ class CommerceService:
         if not isinstance(event, dict):
             raise ValueError("Stripe webhook body must be a JSON object")
         return self._process_event(event, source_hash, "stripe_hmac_sha256")
+
+    def handle_provider_receipt_webhook(self, raw_body, signature_header):
+        source_hash = verify_hmac_signature(raw_body,signature_header,self.fulfillment_secret)
+        try:
+            event = json.loads(raw_body.decode("utf-8"))
+        except (UnicodeDecodeError,ValueError):
+            raise ValueError("Provider receipt body must be valid JSON")
+        if not isinstance(event,dict):
+            raise ValueError("Provider receipt body must be a JSON object")
+        event["type"] = "provider.receipt"
+        return self._process_event(event,source_hash,"provider_receipt_hmac_sha256")
 
     def handle_fulfillment_webhook(self, raw_body, signature_header):
         source_hash = verify_hmac_signature(raw_body, signature_header, self.fulfillment_secret)
