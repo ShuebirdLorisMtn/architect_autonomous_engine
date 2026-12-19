@@ -163,6 +163,37 @@ class SourceVerifier:
         finally:
             connection.close()
 
+    def verify_authenticated_endpoint(self, url, bearer_token):
+        """Verify provider credential reachability without creating or mutating resources."""
+        if not bearer_token:
+            raise ValueError("Provider bearer credential is required")
+        host,path,_=self._validate_url(url)
+        ip=self.resolver(host)
+        if not ipaddress.ip_address(ip).is_global:
+            raise ValueError("Provider endpoint resolved to a non-public IP address")
+        connection=self.connection_factory(host,ip,timeout=REQUEST_TIMEOUT)
+        try:
+            connection.request("GET",path,headers={
+                "Host":host,"Authorization":"Bearer "+str(bearer_token),
+                "User-Agent":"TheArchitect-SourceVerifier/1.0",
+                "Accept":"application/json","Accept-Encoding":"identity",
+                "Connection":"close",
+            })
+            response=connection.getresponse()
+            body=response.read(65537)
+            if len(body)>65536:
+                raise ValueError("Provider verification response exceeded the permitted size")
+            digest=hashlib.sha256(body).hexdigest()
+            status="verified" if response.status==200 else (
+                "invalid_credentials" if response.status in (401,403) else "unverified"
+            )
+            return {"status":status,"domain":host,"http_status":response.status,
+                    "response_sha256":digest,
+                    "verified_at":datetime.now(timezone.utc).isoformat(),
+                    "side_effects":False}
+        finally:
+            connection.close()
+
     def verify_url(self, url):
         requested = str(url or "").strip()
         current = requested
