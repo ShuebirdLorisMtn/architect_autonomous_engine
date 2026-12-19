@@ -7,6 +7,8 @@ import unittest
 from pathlib import Path
 
 from architect.commerce import CommerceService
+from architect.actions import ActionGateway
+from architect.providers import StripeProvider
 from architect.store import Store
 
 
@@ -55,6 +57,68 @@ class CommerceTests(unittest.TestCase):
             "amount_capturable":5000,"currency":"usd",
         })
         self.send_stripe(body)
+
+
+    def test_stripe_checkout_session_is_created_through_trusted_gateway(self):
+        from dataclasses import replace
+        from unittest.mock import patch
+        class StripeTransport:
+            def __init__(self):
+                self.calls=[]
+            def request(self,method,url,token,payload,content_type="application/json"):
+                self.calls.append((method,url,payload,content_type))
+                return {"id":"cs_test_123","url":"https://checkout.stripe.com/c/pay/cs_test_123"}
+        self.store.set_trust(self.project["id"],"TRUSTED")
+        self.store.configure_action_budget(self.project["id"],100,20,"USD")
+        self.store.set_emergency_stop(False)
+        gateway=ActionGateway(self.store)
+        transport=StripeTransport()
+        gateway.register("create_checkout_session",StripeProvider(transport=transport))
+        from architect.config import SETTINGS
+        policy=replace(
+            SETTINGS,policy_autonomy_enabled=True,
+            policy_allowed_actions=("create_checkout_session",),
+            policy_max_single_action_usd=0,policy_daily_action_budget_usd=5,
+            policy_approval_required_above_usd=0,
+        )
+        service=CommerceService(
+            self.path,action_gateway=gateway,ledger=self.service.ledger,
+            stripe_secret="stripe-test-secret",fulfillment_secret="fulfillment-test-secret",
+            store=self.store,
+        )
+        with patch("architect.actions.SETTINGS",policy),patch("architect.autonomy.SETTINGS",policy):
+            result=service.create_checkout_session(
+                self.project["id"],None,order_reference="checkout-order-1",
+                amount_minor=2500,currency="USD",customer_ref="provider-contact-1",
+                sku="digital-license",product_name="Digital license",
+                success_url="https://shop.example/success?session_id={CHECKOUT_SESSION_ID}",
+                cancel_url="https://shop.example/cancel",
+                idempotency_key="checkout-idem-1",
+            )
+        self.assertEqual(result["checkout_session"]["provider_session_id"],"cs_test_123")
+        self.assertEqual(transport.calls[0][0],"POST")
+        self.assertEqual(transport.calls[0][3],"application/x-www-form-urlencoded")
+        body=json.dumps({
+            "id":"evt-checkout-paid","type":"checkout.session.completed",
+            "data":{"object":{
+                "metadata":{"project_id":self.project["id"],"order_id":result["order"]["id"]},
+                "amount_total":2500,"currency":"usd",
+            }},
+        },sort_keys=True).encode()
+        paid=service.handle_stripe_webhook(body,stripe_signed(body))
+        self.assertEqual(paid["order"]["state"],"paid")
+        self.assertEqual(service.ledger.summary(self.project["id"])["gross_revenue"],25.0)
+
+    def test_stripe_signature_rejects_stale_timestamp_and_forgery(self):
+        body=self.stripe_event("evt-stale","payment_intent.succeeded",{
+            "metadata":{"project_id":self.project["id"],"order_id":self.order["id"]},
+            "amount_received":5000,"currency":"usd",
+        })
+        stale=stripe_signed(body,timestamp=int(time.time())-1000)
+        with self.assertRaisesRegex(PermissionError,"outside the permitted tolerance"):
+            self.service.handle_stripe_webhook(body,stale)
+        with self.assertRaisesRegex(PermissionError,"invalid"):
+            self.service.handle_stripe_webhook(body,"t="+str(int(time.time()))+",v1="+"0"*64)
 
     def test_signed_payment_posts_balanced_ledger_and_replay_is_idempotent(self):
         self.authorize()
