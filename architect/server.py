@@ -115,8 +115,13 @@ def make_handler(manager):
             super().__init__(*args, **kwargs)
         def send_json(self,data,status=200,cors_origin=None):
             try:
+                request_path=urlparse(self.path).path
+                for token_route in ("/api/digital-download/","/api/unsubscribe/","/api/verify-email/"):
+                    if request_path.startswith(token_route):
+                        request_path=token_route+"[REDACTED]"
+                        break
                 manager.observability.record_request(
-                    urlparse(self.path).path, self.command, status,
+                    request_path, self.command, status,
                     max(0.0, (time.monotonic() - self._request_started) * 1000),
                 )
             except Exception:
@@ -174,7 +179,7 @@ def make_handler(manager):
 
         def log_message(self, format, *args):
             message=format % args
-            message=re.sub(r"(/api/digital-download/)[0-9a-f]{64}",r"\\1[REDACTED]",message)
+            message=re.sub(r"(/api/(?:digital-download|unsubscribe|verify-email)/)[^/?\\s]+",r"\\1[REDACTED]",message)
             LOG.info(message,extra={"request_id":getattr(self,"request_id",None)})
 
         def do_GET(self):
