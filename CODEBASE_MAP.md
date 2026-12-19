@@ -82,7 +82,7 @@ The expanded schema, environment contract, route list, policy thresholds and ope
 - `architect/sourcing.py`: RFQ dispatch through ActionGateway, supplier domain verification, immutable quote evidence and structured comparisons.
 - `architect/demand.py`: budgeted search-intent/CPC feed calls, experiment tracking and verified conversion events.
 - `architect/deployment.py`: gateway-mediated deployment, persisted synthetic HTTP/TLS/smoke checks, failure streaks, rollback/kill-switch handling and uptime learning.
-- `architect/commerce.py`: Stripe Checkout Session creation through ActionGateway, Stripe timestamped HMAC verification, signed fulfillment/provider-receipt intake, strict order transition history and ledger reconciliation.
+- `architect/commerce.py`: Stripe Checkout Session creation through ActionGateway, quote-bound physical purchase orders, HMAC-signed digital license issuance and integrity-checked downloads, Stripe timestamped HMAC verification, signed fulfillment/provider-receipt intake, strict order transition history and ledger reconciliation.
 - `architect/ledger.py`: double-entry immutable ledger with verified provider event provenance and per-project P&L/cash runway/net margin.
 - `architect/crm.py`: consent-aware contact handling, lifecycle/transactional send controls, unsubscribe and verification tokens, bounce/complaint suppression, attribution, immutable CAC/ROAS snapshots and campaign pause decisions.
 - `architect/exit_readiness.py`: verified asset/IP inventory, action-history SOP drafts and owner verification, founder dependency scoring, readiness assessment and ledger-hashed buyer data room.
@@ -95,7 +95,7 @@ Research/sourcing/finance: `/api/public/demand/{id}/events` (token-authenticated
 
 Infrastructure/observability: `/api/infrastructure/actions`, `/api/providers`, `/api/observability`, deployment and health routes.
 
-Commerce/CRM: `/api/checkout-sessions`, `/api/webhooks/stripe`, `/api/webhooks/fulfillment`, `/api/webhooks/provider-receipt`, `/api/webhooks/crm`, `/api/unsubscribe/{token}`, `/api/verify-email/{token}`, `/api/attribution`, `/api/crm/channel-performance`.
+Commerce/CRM: `/api/checkout-sessions`, `/api/digital-assets`, `/api/digital-download/{token}`, `/api/webhooks/stripe`, `/api/webhooks/fulfillment`, `/api/webhooks/provider-receipt`, `/api/webhooks/crm`, `/api/unsubscribe/{token}`, `/api/verify-email/{token}`, `/api/attribution`, `/api/crm/channel-performance`.
 
 Transferability: `/api/business-continuity/{id}/exit-readiness`, `/api/business-continuity/{id}/data-room`, `/api/business-continuity/{id}/sops/generate`.
 
@@ -105,7 +105,7 @@ Transferability: `/api/business-continuity/{id}/exit-readiness`, `/api/business-
 - Supplier: `supplier_quotes`, `supplier_quote_verifications`.
 - Dataset policy: `dataset_promotion_decisions`, `dataset_promotions`.
 - Deployment: `deployments`, `deployment_health_checks`.
-- Commerce: `commerce_orders`, `commerce_events`, `commerce_checkout_sessions`, `commerce_order_transitions`.
+- Commerce: `commerce_orders`, `commerce_events`, `commerce_checkout_sessions`, `commerce_order_transitions`, `commerce_order_supply`, `digital_assets`, `digital_fulfillments`, `digital_download_events`.
 - Ledger: `ledger_accounts`, `ledger_transactions`, `ledger_entries`.
 - CRM/attribution: `crm_contacts`, `crm_suppressions`, `crm_unsubscribe_tokens`, `crm_email_verification_tokens`, `crm_email_verification_events`, `crm_events`, `crm_messages`, `crm_message_events`, `attribution_touchpoints`, `channel_metric_snapshots`.
 - Exit: `business_assets`, `asset_verifications`, `operational_sops`, `sop_verifications`, `exit_assessments`, `data_room_exports`.
