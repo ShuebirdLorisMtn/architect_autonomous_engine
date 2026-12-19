@@ -118,6 +118,13 @@ class DemandRepository:
             ).fetchall()
         return [dict(row) for row in rows]
 
+    def tracking_origin(self, experiment_id):
+        experiment=self.get_experiment(experiment_id)
+        if not experiment:
+            raise ValueError("Demand experiment not found")
+        parsed=urlparse(experiment["landing_page_url"])
+        return parsed.scheme+"://"+parsed.netloc
+
     def rotate_tracking_token(self, experiment_id):
         token=secrets.token_urlsafe(32)
         digest=hashlib.sha256(token.encode()).hexdigest()
