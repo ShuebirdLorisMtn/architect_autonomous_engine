@@ -224,6 +224,26 @@ class DeploymentService:
             "source_hash": page.get("content_sha256"),
         }
         recorded = self.repository.record_health(deployment_id, result)
+        learning_store = getattr(self.gateway,"store",None)
+        if learning_store is not None and hasattr(learning_store,"record_learning"):
+            learning_store.record_learning(
+                scope="project",project_id=deployment["project_id"],
+                event_type="success" if healthy else "failure",
+                trigger="Scheduled synthetic deployment health check",
+                action_taken="Checked HTTP response, TLS validity and configured smoke endpoint",
+                observed_result=(
+                    "HTTP "+str(result.get("http_status"))+
+                    "; TLS valid="+str(bool(result.get("tls_valid")))+
+                    "; smoke="+str(result.get("smoke_status"))+
+                    "; consecutive failures="+str(recorded["consecutive_failures"])
+                ),
+                lesson=(
+                    "Recorded synthetic health check passed; continue monitoring."
+                    if healthy else
+                    "Recorded synthetic health check failed; deployment is degraded and emergency-stop policy applies after the configured failure threshold."
+                ),
+                evidence_ref=recorded["id"],evidence_class="verified_fact",
+            )
         if recorded["consecutive_failures"] >= self.failure_threshold:
             if rollback_approval_id and deployment.get("rollback_target"):
                 rollback_payload = {
