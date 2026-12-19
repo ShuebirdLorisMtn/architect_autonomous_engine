@@ -138,6 +138,8 @@ class CommerceRepository:
                      customer_ref, sku, fulfillment_kind="digital"):
         if not project_id or not order_reference or not customer_ref or not sku:
             raise ValueError("Project, order reference, customer reference and SKU are required")
+        if "@" in str(customer_ref):
+            raise ValueError("Store a provider contact ID or SHA-256 customer hash, never a raw email address")
         if isinstance(amount_minor, bool) or not isinstance(amount_minor, int) or amount_minor <= 0:
             raise ValueError("Order amount must be positive integer minor units")
         currency = str(currency or "").upper()
