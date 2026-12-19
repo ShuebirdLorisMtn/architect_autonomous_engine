@@ -125,7 +125,7 @@ class CRMTests(unittest.TestCase):
         approval=self.approval_for(payload)
         self.crm.send_message(
             self.project["id"],self.contact["id"],"transactional",
-            "receipt",{"order_reference":"order-1"},approval,"rate-1",0,
+            "order-receipt",{"order_reference":"order-1"},approval,"rate-1",0,
         )
         with self.assertRaisesRegex(PermissionError,"rate limit"):
             self.crm.send_message(
