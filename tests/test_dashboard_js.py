@@ -60,6 +60,9 @@ class DashboardJavaScriptTests(unittest.TestCase):
         self.assertIn('id="perfCreativity"', html)
         self.assertIn("recommended_management_action", html)
         self.assertIn("Scorecard: ", html)
+        self.assertIn('id="recordManagementAction"', html)
+        self.assertIn("managementHistory", html)
+        self.assertIn("/api/agent-performance/management-actions", html)
 
     def test_inline_dashboard_script_parses(self):
         root = Path(__file__).resolve().parents[1]
