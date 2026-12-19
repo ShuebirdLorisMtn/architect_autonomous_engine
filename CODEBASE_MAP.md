@@ -70,3 +70,56 @@ POST: business-continuity register/approval/activation/sale/wind-down/financial-
 
 - `action_idempotency` is an immutable per-project ledger. Every external action must supply a stable idempotency key; duplicate keys are rejected before adapter execution. Authorization, idempotency reservation and budget reservation commit atomically under a SQLite savepoint.
 - Authenticated `/api/action-audit` and `/api/action-idempotency` read-only endpoints expose execution history. The dashboard Audit log now displays action outcomes, actor/trust tier, approved cost reservation, payload/result hashes and idempotency keys.
+
+
+## Phase 5–8 implementation update (2026-12-19)
+
+The expanded schema, environment contract, route list, policy thresholds and operational limitations are documented in [docs/PHASES_5_8_IMPLEMENTATION.md](docs/PHASES_5_8_IMPLEMENTATION.md).
+
+### New modules
+
+- `architect/finance.py`: Decimal unit economics plus project-scoped verification against payment ledger, verified supplier quote, provider receipts, CAC snapshots and latest verified dataset fields.
+- `architect/sourcing.py`: RFQ dispatch through ActionGateway, supplier domain verification, immutable quote evidence and structured comparisons.
+- `architect/demand.py`: budgeted search-intent/CPC feed calls, experiment tracking and verified conversion events.
+- `architect/deployment.py`: gateway-mediated deployment, persisted synthetic HTTP/TLS/smoke checks, failure streaks, rollback/kill-switch handling and uptime learning.
+- `architect/commerce.py`: Stripe Checkout Session creation through ActionGateway, Stripe timestamped HMAC verification, signed fulfillment/provider-receipt intake, strict order transition history and ledger reconciliation.
+- `architect/ledger.py`: double-entry immutable ledger with verified provider event provenance and per-project P&L/cash runway/net margin.
+- `architect/crm.py`: consent-aware contact handling, lifecycle/transactional send controls, unsubscribe and verification tokens, bounce/complaint suppression, attribution, immutable CAC/ROAS snapshots and campaign pause decisions.
+- `architect/exit_readiness.py`: verified asset/IP inventory, action-history SOP drafts and owner verification, founder dependency scoring, readiness assessment and ledger-hashed buyer data room.
+- `architect/logging_config.py`: structured JSON logs with credential redaction.
+- `architect/providers.py`: environment-configured, pinned HTTPS GitHub, DNS, hosting, Stripe, search-intent, supplier, commerce, social, deployment and CRM adapters, plus deterministic sandbox transport.
+
+### New routes
+
+Research/sourcing/finance: `/api/search-intent/fetch`, `/api/suppliers/quotes`, `/api/suppliers/quotes/{id}/verify`, `/api/suppliers/compare`, `/api/suppliers/rfq`, `/api/finance/unit-economics`, `/api/opportunities/{id}/evidence/{evidence_id}/promote`.
+
+Infrastructure/observability: `/api/infrastructure/actions`, `/api/providers`, `/api/observability`, deployment and health routes.
+
+Commerce/CRM: `/api/checkout-sessions`, `/api/webhooks/stripe`, `/api/webhooks/fulfillment`, `/api/webhooks/provider-receipt`, `/api/webhooks/crm`, `/api/unsubscribe/{token}`, `/api/verify-email/{token}`, `/api/attribution`, `/api/crm/channel-performance`.
+
+Transferability: `/api/business-continuity/{id}/exit-readiness`, `/api/business-continuity/{id}/data-room`, `/api/business-continuity/{id}/sops/generate`.
+
+### New durable tables
+
+- Demand: `demand_experiments`, `demand_events`, `demand_conversions`.
+- Supplier: `supplier_quotes`, `supplier_quote_verifications`.
+- Dataset policy: `dataset_promotion_decisions`, `dataset_promotions`.
+- Deployment: `deployments`, `deployment_health_checks`.
+- Commerce: `commerce_orders`, `commerce_events`, `commerce_checkout_sessions`, `commerce_order_transitions`.
+- Ledger: `ledger_accounts`, `ledger_transactions`, `ledger_entries`.
+- CRM/attribution: `crm_contacts`, `crm_suppressions`, `crm_unsubscribe_tokens`, `crm_email_verification_tokens`, `crm_email_verification_events`, `crm_events`, `crm_messages`, `crm_message_events`, `attribution_touchpoints`, `channel_metric_snapshots`.
+- Exit: `business_assets`, `asset_verifications`, `operational_sops`, `sop_verifications`, `exit_assessments`, `data_room_exports`.
+
+### Security and autonomy status
+
+- Outbound infrastructure, commerce, CRM, supplier outreach, ad campaign and provider operations are invoked through ActionGateway.
+- Trusted policy autonomy is allowlist-based, budget-reserved, idempotent and audited. Defaults are off/zero. High-risk operations remain owner-gated.
+- Stripe signatures include timestamp validation and event replay deduplication. CRM bounce/complaint/unsubscribe suppression is enforced before sends.
+- Revenue, refunds, disputes and provider receipts are reconciled to immutable double-entry ledger transactions. Financial calculations do not use model-generated values as facts.
+- Search-intent and traffic signals are not counted as demand until a conversion is independently verified.
+- Dataset promotion requires a current structured source hash, Trusted workspace, configured field mapping and deterministic quality thresholds; the default is disabled.
+- Live providers remain unconfigured until the owner supplies provider endpoints and credentials. Passing sandbox tests is not evidence of live commerce, hosting, domain ownership, revenue or fulfillment.
+
+### Test suite
+
+The workflow now runs compile checks, `python -m unittest discover -s tests -v`, and `python -m pytest -q`. Sandbox coverage includes a full signal → verified waitlist/economics → policy-approved staging deploy → signed Stripe payment → fulfillment → ledger → learning → buyer data-room lifecycle, plus adversarial signature, replay, suppression, budget, emergency-stop and health-check tests.
