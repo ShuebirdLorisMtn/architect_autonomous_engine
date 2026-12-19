@@ -118,7 +118,7 @@ class AutonomousLifecycleTests(unittest.TestCase):
         verify_token=self.crm.repository.create_email_verification_token(
             self.contact["id"],self.experiment["id"]
         )
-        self.assertEqual(self.crm.repository.verify_email_token(verify_token)["status"],"email_verified")
+        self.assertEqual(self.crm.verify_email(verify_token)["status"],"email_verified")
         self.sourcing=SourcingRepository(
             self.path,source_verifier=FakeSourceVerifier(),action_gateway=self.gateway
         )
