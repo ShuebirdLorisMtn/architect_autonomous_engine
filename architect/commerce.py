@@ -426,9 +426,18 @@ class CommerceRepository:
             ).fetchall()
         return [dict(row) for row in rows]
 
-    def record_local_digital_fulfillment(self, project_id, order_id, fulfillment_id):
-        event_id="digital-fulfillment:"+fulfillment_id
-        source_hash=hashlib.sha256(event_id.encode()).hexdigest()
+    def has_local_fulfillment_started(self, project_id, order_id):
+        with self.db() as db:
+            row=db.execute(
+                "SELECT 1 FROM commerce_events WHERE project_id=? AND order_id=? "
+                "AND event_type='supplier_purchase_order.dispatched' LIMIT 1",
+                (project_id,order_id),
+            ).fetchone()
+        return bool(row)
+
+    def record_local_fulfillment_started(self, project_id, order_id, idempotency_key, provider_result):
+        event_id="supplier-po:"+order_id
+        source_hash=hashlib.sha256(json.dumps(provider_result,sort_keys=True,default=str).encode()).hexdigest()
         with self.db() as db:
             existing=db.execute(
                 "SELECT id FROM commerce_events WHERE project_id=? AND provider_event_id=?",
@@ -439,18 +448,62 @@ class CommerceRepository:
                 (order_id,project_id),
             ).fetchone()
             if not order:
-                raise ValueError("Digital fulfillment order not found in this project")
+                raise ValueError("Supplier purchase order does not match this project")
             if existing:
-                return {"status":"already_fulfilled","event_id":event_id,"source_hash":source_hash}
+                return {"status":"already_dispatched","event_id":event_id,"source_hash":source_hash}
             current=order["state"]
-            path=["fulfilling","fulfilled"] if current=="paid" else ["fulfilled"] if current=="fulfilling" else []
-            if not path:
-                if current=="fulfilled":
-                    return {"status":"already_fulfilled","event_id":event_id,"source_hash":source_hash}
-                raise ValueError("Digital fulfillment can only complete a paid or fulfilling order")
+            if current not in ("paid","fulfilling"):
+                raise ValueError("Supplier purchase order requires a paid or fulfilling order")
             db.execute("INSERT INTO commerce_events VALUES(?,?,?,?,?,?,?,?,?)",(
                 str(uuid.uuid4()),project_id,order_id,event_id,
-                "digital_fulfillment.completed","fulfilled",source_hash,"action_gateway",_now(),
+                "supplier_purchase_order.dispatched","fulfilling",source_hash,"action_gateway",_now(),
+            ))
+            if current=="paid":
+                db.execute("INSERT INTO commerce_order_transitions VALUES(?,?,?,?,?,?,?,?)",(
+                    str(uuid.uuid4()),project_id,order_id,"paid","fulfilling",
+                    event_id,source_hash,_now(),
+                ))
+                db.execute("UPDATE commerce_orders SET state='fulfilling',updated_at=? WHERE id=?",
+                           (_now(),order_id))
+        return {"status":"fulfilling","event_id":event_id,"source_hash":source_hash}
+
+    def record_local_digital_fulfillment(self, project_id, order_id, fulfillment_id):
+        event_id="digital-fulfillment:"+fulfillment_id
+        source_hash=hashlib.sha256(event_id.encode()).hexdigest()
+        with self.db() as db:
+            existing=db.execute(
+                "SELECT id FROM commerce_events WHERE project_id=? AND provider_event_id=?",
+                (project_id,event_id),
+            ).fetchone()
+            order=db.execute(
+                "SELECT state,fulfillment_kind FROM commerce_orders WHERE id=? AND project_id=?",
+                (order_id,project_id),
+            ).fetchone()
+            if not order:
+                raise ValueError("Digital fulfillment order not found in this project")
+            if existing:
+                return {"status":"already_issued","event_id":event_id,"source_hash":source_hash}
+            current=order["state"]
+            if order["fulfillment_kind"]=="hybrid":
+                physical_complete=db.execute(
+                    "SELECT 1 FROM commerce_events WHERE project_id=? AND order_id=? "
+                    "AND event_type='fulfillment.completed' LIMIT 1",(project_id,order_id),
+                ).fetchone()
+                path=["fulfilling","fulfilled"] if current=="paid" and physical_complete else (
+                    ["fulfilling"] if current=="paid" else
+                    ["fulfilled"] if current=="fulfilling" and physical_complete else []
+                )
+                final_state=path[-1] if path else current
+                event_target="fulfilled" if final_state=="fulfilled" else "fulfilling"
+            else:
+                path=["fulfilling","fulfilled"] if current=="paid" else ["fulfilled"] if current=="fulfilling" else []
+                final_state=path[-1] if path else current
+                event_target="fulfilled"
+            if current not in ("paid","fulfilling","fulfilled"):
+                raise ValueError("Digital fulfillment requires a paid or fulfilling order")
+            db.execute("INSERT INTO commerce_events VALUES(?,?,?,?,?,?,?,?,?)",(
+                str(uuid.uuid4()),project_id,order_id,event_id,
+                "digital_fulfillment.completed",event_target,source_hash,"action_gateway",_now(),
             ))
             previous=current
             for next_state in path:
@@ -461,9 +514,11 @@ class CommerceRepository:
                     event_id,source_hash,_now(),
                 ))
                 previous=next_state
-            db.execute("UPDATE commerce_orders SET state='fulfilled',updated_at=? WHERE id=?",
-                       (_now(),order_id))
-        return {"status":"fulfilled","event_id":event_id,"source_hash":source_hash}
+            if path:
+                db.execute("UPDATE commerce_orders SET state=?,updated_at=? WHERE id=?",
+                           (final_state,_now(),order_id))
+        return {"status":"fulfilled" if final_state=="fulfilled" else "digital_component_issued",
+                "event_id":event_id,"source_hash":source_hash}
 
     def apply_verified_event(self, *, project_id, order_id, provider_event_id,
                              event_type, target_state, source_hash, verification_method):
@@ -482,10 +537,18 @@ class CommerceRepository:
                 if existing["order_id"] != order_id or existing["source_hash"] != source_hash:
                     raise ValueError("Provider event ID was replayed with conflicting order or payload provenance")
                 return {"status": "duplicate", "order": dict(order)}
+            if target_state=="fulfilled" and event_type=="fulfillment.completed" and order["fulfillment_kind"]=="hybrid":
+                digital=db.execute(
+                    "SELECT 1 FROM digital_fulfillments WHERE order_id=? LIMIT 1",(order_id,)
+                ).fetchone()
+                if not digital:
+                    target_state="fulfilling"
             transition_path=[]
             current_state=order["state"]
             if target_state:
-                if current_state=="created" and target_state=="paid" and event_type in (
+                if target_state==current_state:
+                    transition_path=[]
+                elif current_state=="created" and target_state=="paid" and event_type in (
                     "payment_intent.succeeded","checkout.session.completed"
                 ):
                     transition_path=["authorized","paid"]
