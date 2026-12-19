@@ -223,5 +223,25 @@ class StripeProvider(ProviderAdapter):
     content_type = "application/x-www-form-urlencoded"
 
 
+class DigitalFulfillmentProvider:
+    """Local license issuer; execution still passes through ActionGateway."""
+    def __init__(self, commerce_repository, signing_secret):
+        self.repository=commerce_repository
+        self.signing_secret=signing_secret or ""
+
+    def health(self):
+        return {"status":"configured" if len(self.signing_secret)>=32 else "not_configured",
+                "provider":"digital_fulfillment","side_effects":"local_license_issuance"}
+
+    def execute(self, project_id, action_name, approval_id, payload):
+        if action_name!="fulfill_digital":
+            raise ValueError("Digital fulfillment provider only supports fulfill_digital")
+        if len(self.signing_secret)<32:
+            raise RuntimeError("ARCHITECT_DIGITAL_LICENSE_SECRET must contain at least 32 characters")
+        return self.repository.issue_digital_fulfillment(
+            project_id,str(payload.get("order_id") or ""),self.signing_secret
+        )
+
+
 class SearchIntentProvider(ProviderAdapter):
     key = "search_intent"
