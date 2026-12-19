@@ -1,8 +1,15 @@
 import hashlib
 import json
+from contextvars import ContextVar
 
 from .autonomy import TrustLevel, evaluate_policy_action
 from .config import SETTINGS
+
+_GATEWAY_EXECUTION = ContextVar('architect_gateway_execution', default=False)
+
+
+def gateway_execution_active():
+    return _GATEWAY_EXECUTION.get()
 
 
 class ApprovalRequired(PermissionError):
@@ -83,6 +90,7 @@ class ActionGateway:
             )
         actor = self.store.approval_actor(approval_id)
         self.store.event(project_id, "external_action.started", action_name)
+        token = _GATEWAY_EXECUTION.set(True)
         try:
             result = adapter.execute(payload)
         except Exception:
@@ -93,6 +101,8 @@ class ActionGateway:
             )
             self.store.event(project_id, "external_action.failed", action_name)
             raise
+        finally:
+            _GATEWAY_EXECUTION.reset(token)
         result_json = json.dumps(
             result, sort_keys=True, separators=(",", ":"), default=str
         )
