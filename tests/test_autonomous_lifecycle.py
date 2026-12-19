@@ -173,7 +173,8 @@ class AutonomousLifecycleTests(unittest.TestCase):
         payment_body=json.dumps({
             "id":"evt-lifecycle-payment","type":"checkout.session.completed",
             "data":{"object":{
-                "metadata":{"project_id":self.project_id,"order_id":order_id},
+                "metadata":{"project_id":self.project_id,"order_id":order_id,
+                            "experiment_id":self.experiment["id"]},
                 "amount_total":10000,"currency":"usd","payment_status":"paid",
             }},
         },sort_keys=True).encode()
