@@ -593,7 +593,7 @@ def make_handler(manager):
                     order_id=request_path.split("/")[-2]
                     result=manager.commerce.dispatch_fulfillment(
                         data.get("project_id"),data.get("approval_id"),order_id,
-                        data.get("idempotency_key"))
+                        data.get("idempotency_key"),data.get("digital_approval_id"))
                     return self.send_json(result,202)
                 if request_path=="/api/deployments":
                     result=manager.deployment.deploy(
