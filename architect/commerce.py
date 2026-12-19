@@ -471,23 +471,23 @@ class CommerceService:
                         verified.amount_minor if ledger_type == "payment_succeeded" else -verified.amount_minor,
                         source_hash,
                     )
-                if ledger_type == "payment_succeeded" and self.demand:
-                    experiment_id=str(metadata.get("experiment_id") or "")
-                    if experiment_id:
-                        order_record=self.repository.get_order(order_id)
-                        customer_hash=(
-                            self.crm.repository.customer_hash_for_provider_contact(
-                                project_id,order_record["customer_ref"]
-                            ) if self.crm else None
-                        ) or (
-                            order_record["customer_ref"]
-                            if len(order_record["customer_ref"])==64
-                            else hashlib.sha256(order_record["customer_ref"].encode()).hexdigest()
-                        )
-                        self.demand.record_verified_conversion(
-                            experiment_id,event_id,"preorder_paid","verified_checkout",
-                            customer_hash,source_hash,"signed_stripe_webhook",
-                        )
+            if ledger_result.get("status") == "posted" and ledger_type == "payment_succeeded" and self.demand:
+                experiment_id=str(metadata.get("experiment_id") or "")
+                if experiment_id:
+                    order_record=self.repository.get_order(order_id)
+                    customer_hash=(
+                        self.crm.repository.customer_hash_for_provider_contact(
+                            project_id,order_record["customer_ref"]
+                        ) if self.crm else None
+                    ) or (
+                        order_record["customer_ref"]
+                        if len(order_record["customer_ref"])==64
+                        else hashlib.sha256(order_record["customer_ref"].encode()).hexdigest()
+                    )
+                    self.demand.record_verified_conversion(
+                        experiment_id,event_id,"preorder_paid","verified_checkout",
+                        customer_hash,source_hash,"signed_stripe_webhook",
+                    )
             if ledger_result.get("status") == "posted" and self.store:
                 is_revenue = ledger_type == "payment_succeeded"
                 self.store.record_learning(
