@@ -221,7 +221,14 @@ class SourceVerifier:
                         "status": "reachable_dataset",
                         "dataset_format": "json",
                         "record_count": len(rows),
-                        "field_names": sorted(str(key) for key in sample) if isinstance(sample, dict) else [],
+                        "field_names": sorted(str(key) for key in sample)[:100] if isinstance(sample, dict) else [],
+                        "structured_records": [
+                            {str(key): (value if value is None or isinstance(value,(str,int,float,bool))
+                                        else json.dumps(value,sort_keys=True,default=str)) 
+                             for key,value in row.items() if str(key) in sorted(str(k) for k in sample)[:50]}
+                            for row in rows[:100] if isinstance(row,dict)
+                        ],
+                        "schema_sha256": hashlib.sha256("|".join(sorted(str(key) for key in sample)).encode()).hexdigest() if isinstance(sample,dict) else None,
                         "excerpt": json.dumps(rows[:2], ensure_ascii=False, sort_keys=True, default=str)[:1200],
                         "error": None,
                     })
@@ -244,6 +251,11 @@ class SourceVerifier:
                         "dataset_format": "tsv" if delimiter == "\t" else "csv",
                         "record_count": len(rows),
                         "field_names": fields[:100],
+                        "structured_records": [
+                            {str(key): str(value)[:500] for key,value in row.items() if key in fields[:50]}
+                            for row in rows[:100]
+                        ],
+                        "schema_sha256": hashlib.sha256("|".join(fields).encode()).hexdigest(),
                         "excerpt": json.dumps(rows[:2], ensure_ascii=False, sort_keys=True)[:1200],
                         "error": None,
                     })
