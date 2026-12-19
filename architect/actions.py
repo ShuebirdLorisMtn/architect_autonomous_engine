@@ -1,7 +1,8 @@
 import hashlib
 import json
 
-from .autonomy import TrustLevel
+from .autonomy import TrustLevel, evaluate_policy_action
+from .config import SETTINGS
 
 
 class ApprovalRequired(PermissionError):
@@ -9,7 +10,7 @@ class ApprovalRequired(PermissionError):
 
 
 class ActionGateway:
-    """Single choke point for external effects with single-use approvals and audit hashes."""
+    """Single choke point for outbound effects, policy approvals, budgets and audit hashes."""
 
     def __init__(self, store):
         self.store = store
@@ -36,33 +37,59 @@ class ActionGateway:
             raise ApprovalRequired("Unknown trust level; external action is blocked")
         if trust != TrustLevel.TRUSTED:
             raise ApprovalRequired(
-                "External actions are disabled in Training and Proven; Trusted status and a matching owner approval are required"
+                "External actions are disabled in Training and Proven; Trusted status is required"
             )
+
+        policy_daily_limit = None
+        if approval_id is None:
+            decision = evaluate_policy_action(action_name, trust.name, payload, SETTINGS)
+            if not decision.get("allowed"):
+                raise ApprovalRequired(
+                    "A matching owner approval is required: " + str(decision.get("reason"))
+                )
+            budget = self.store.action_budget(project_id)
+            if not budget:
+                raise ApprovalRequired("Owner-configured project action budget is required")
+            policy_daily_limit = SETTINGS.policy_daily_action_budget_usd
+            if policy_daily_limit <= 0:
+                raise ApprovalRequired("A positive policy daily action ceiling must be configured")
+            if budget["currency"] != "USD":
+                raise ApprovalRequired("Policy-bounded actions currently require a USD project budget")
+            approval_id = self.store.create_policy_action_approval(
+                project_id, action_name, payload, decision["policy_id"],
+                decision["policy_version"], decision["reason"],
+                evidence={
+                    "trust_level": trust.name,
+                    "project_daily_budget": budget["daily_limit"],
+                    "policy_daily_ceiling": policy_daily_limit,
+                    "max_single_action": SETTINGS.policy_max_single_action_usd,
+                },
+            )
+
         serialized_payload = json.dumps(
             payload, sort_keys=True, separators=(",", ":"), default=str
         )
         payload_hash = hashlib.sha256(serialized_payload.encode()).hexdigest()
         cost_amount = payload.get("approved_cost_amount") if isinstance(payload, dict) else None
         cost_currency = payload.get("approved_cost_currency") if isinstance(payload, dict) else None
-        approved_cost = cost_amount
-        approved_currency = cost_currency
-        idempotency_key = payload.get("idempotency_key") if isinstance(payload, dict) else None
         if not self.store.consume_action_approval(
             project_id, approval_id, action_name, payload_hash,
             cost_amount=cost_amount, cost_currency=cost_currency,
-            idempotency_key=idempotency_key,
+            idempotency_key=payload.get("idempotency_key") if isinstance(payload, dict) else None,
+            policy_daily_limit=policy_daily_limit,
         ):
             raise ApprovalRequired(
-                "A matching, approved, unused owner approval is required"
+                "A matching, approved, unused owner or policy approval and budget reservation are required"
             )
+        actor = self.store.approval_actor(approval_id)
         self.store.event(project_id, "external_action.started", action_name)
         try:
             result = adapter.execute(payload)
         except Exception:
             self.store.record_action_audit(
                 project_id, approval_id, action_name, payload_hash, "failed",
-                actor="owner_approved_gateway", trust_level=trust.name,
-                cost_amount=approved_cost, cost_currency=approved_currency,
+                actor=actor, trust_level=trust.name,
+                cost_amount=cost_amount, cost_currency=cost_currency,
             )
             self.store.event(project_id, "external_action.failed", action_name)
             raise
@@ -76,9 +103,9 @@ class ActionGateway:
         }, sort_keys=True)
         self.store.record_action_audit(
             project_id, approval_id, action_name, payload_hash,
-            "completed", result_hash, actor="owner_approved_gateway",
+            "completed", result_hash, actor=actor,
             trust_level=trust.name, result_summary=result_summary,
-            cost_amount=approved_cost, cost_currency=approved_currency,
+            cost_amount=cost_amount, cost_currency=cost_currency,
         )
         self.store.event(project_id, "external_action.completed", action_name)
         return result
