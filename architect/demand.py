@@ -144,7 +144,7 @@ class DemandRepository:
         if len(source_hash) != 64 or len(customer_hash) != 64:
             raise ValueError("Source and customer hashes must be SHA-256")
         with self.db() as db:
-            db.execute("INSERT INTO demand_events VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (
+            db.execute("INSERT INTO demand_events VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", (
                 str(uuid.uuid4()), experiment["project_id"], experiment_id, event_id,
                 event_type, str(source)[:200], json.dumps(utm or {},sort_keys=True),
                 None, customer_hash, 1, verification_method, source_hash, _now(),
