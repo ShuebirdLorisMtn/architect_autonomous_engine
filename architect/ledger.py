@@ -1,0 +1,231 @@
+"""Append-only double-entry ledger. Only Commerce-created VerifiedProviderEvent values may post."""
+import hashlib
+import json
+import sqlite3
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+
+def _now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+@dataclass(frozen=True)
+class VerifiedProviderEvent:
+    event_id: str
+    event_type: str
+    project_id: str
+    order_id: str
+    amount_minor: int
+    currency: str
+    source_hash: str
+    verification_method: str
+    fee_minor: int = 0
+    expense_category: str = "operating_expense"
+
+
+class LedgerRepository:
+    def __init__(self, database_path):
+        self.path = Path(database_path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self.db() as db:
+            db.executescript("""
+                CREATE TABLE IF NOT EXISTS ledger_accounts(
+                    id TEXT PRIMARY KEY, project_id TEXT NOT NULL, account_code TEXT NOT NULL,
+                    account_type TEXT NOT NULL, currency TEXT NOT NULL,
+                    UNIQUE(project_id,account_code,currency)
+                );
+                CREATE TABLE IF NOT EXISTS ledger_transactions(
+                    id TEXT PRIMARY KEY, project_id TEXT NOT NULL, provider_event_id TEXT NOT NULL,
+                    order_id TEXT NOT NULL, event_type TEXT NOT NULL, currency TEXT NOT NULL,
+                    source_hash TEXT NOT NULL, verification_method TEXT NOT NULL,
+                    posted_at TEXT NOT NULL, UNIQUE(project_id,provider_event_id)
+                );
+                CREATE TABLE IF NOT EXISTS ledger_entries(
+                    id TEXT PRIMARY KEY, transaction_id TEXT NOT NULL, account_id TEXT NOT NULL,
+                    debit_minor INTEGER NOT NULL DEFAULT 0 CHECK(debit_minor>=0),
+                    credit_minor INTEGER NOT NULL DEFAULT 0 CHECK(credit_minor>=0),
+                    CHECK((debit_minor=0 AND credit_minor>0) OR (credit_minor=0 AND debit_minor>0)),
+                    FOREIGN KEY(transaction_id) REFERENCES ledger_transactions(id),
+                    FOREIGN KEY(account_id) REFERENCES ledger_accounts(id)
+                );
+                CREATE INDEX IF NOT EXISTS idx_ledger_transactions_project
+                    ON ledger_transactions(project_id,posted_at);
+                CREATE INDEX IF NOT EXISTS idx_ledger_entries_transaction
+                    ON ledger_entries(transaction_id);
+                CREATE TRIGGER IF NOT EXISTS prevent_ledger_transaction_update
+                BEFORE UPDATE ON ledger_transactions BEGIN
+                    SELECT RAISE(ABORT,'Ledger transactions are append-only');
+                END;
+                CREATE TRIGGER IF NOT EXISTS prevent_ledger_transaction_delete
+                BEFORE DELETE ON ledger_transactions BEGIN
+                    SELECT RAISE(ABORT,'Ledger transactions are append-only');
+                END;
+                CREATE TRIGGER IF NOT EXISTS prevent_ledger_entry_update
+                BEFORE UPDATE ON ledger_entries BEGIN
+                    SELECT RAISE(ABORT,'Ledger entries are append-only');
+                END;
+                CREATE TRIGGER IF NOT EXISTS prevent_ledger_entry_delete
+                BEFORE DELETE ON ledger_entries BEGIN
+                    SELECT RAISE(ABORT,'Ledger entries are append-only');
+                END;
+            """)
+
+    def db(self):
+        db = sqlite3.connect(self.path, timeout=30)
+        db.execute("PRAGMA journal_mode=WAL")
+        db.execute("PRAGMA foreign_keys=ON")
+        db.row_factory = sqlite3.Row
+        return _Connection(db)
+
+    @staticmethod
+    def _account(db, project_id, code, account_type, currency):
+        row = db.execute(
+            "SELECT id FROM ledger_accounts WHERE project_id=? AND account_code=? AND currency=?",
+            (project_id, code, currency),
+        ).fetchone()
+        if row:
+            return row["id"]
+        account_id = str(uuid.uuid4())
+        db.execute("INSERT INTO ledger_accounts VALUES(?,?,?,?,?)", (
+            account_id, project_id, code, account_type, currency,
+        ))
+        return account_id
+
+    def post_verified_event(self, event):
+        if not isinstance(event, VerifiedProviderEvent):
+            raise TypeError("Ledger accepts only a VerifiedProviderEvent from the signed webhook pipeline")
+        if not all(str(value or "").strip() for value in (
+            event.event_id, event.event_type, event.project_id, event.order_id,
+            event.source_hash, event.verification_method,
+        )):
+            raise ValueError("Verified event identity and provenance are required")
+        if not isinstance(event.amount_minor, int) or isinstance(event.amount_minor, bool) or event.amount_minor <= 0:
+            raise ValueError("Event amount must be positive integer minor units")
+        if not isinstance(event.fee_minor, int) or isinstance(event.fee_minor, bool) or event.fee_minor < 0:
+            raise ValueError("Provider fee must be non-negative integer minor units")
+        currency = str(event.currency).upper()
+        if len(currency) != 3 or not currency.isalpha():
+            raise ValueError("Ledger currency must be a three-letter code")
+        allowed = {"payment_succeeded", "refund_succeeded", "dispute_opened",
+                   "dispute_won", "provider_receipt"}
+        if event.event_type not in allowed:
+            raise ValueError("Unsupported verified ledger event type")
+        if event.event_type == "payment_succeeded" and event.fee_minor > event.amount_minor:
+            raise ValueError("Provider fee cannot exceed the gross payment")
+        if event.event_type == "provider_receipt" and not event.expense_category.strip():
+            raise ValueError("Provider receipt expense category is required")
+        transaction_id, stamp = str(uuid.uuid4()), _now()
+        with self.db() as db:
+            if db.execute(
+                "SELECT 1 FROM ledger_transactions WHERE project_id=? AND provider_event_id=?",
+                (event.project_id, event.event_id),
+            ).fetchone():
+                return {"status": "duplicate", "provider_event_id": event.event_id}
+            if not db.execute("SELECT 1 FROM projects WHERE id=?", (event.project_id,)).fetchone():
+                raise ValueError("Ledger project does not exist")
+            db.execute("INSERT INTO ledger_transactions VALUES(?,?,?,?,?,?,?,?,?)", (
+                transaction_id, event.project_id, event.event_id, event.order_id,
+                event.event_type, currency, event.source_hash, event.verification_method, stamp,
+            ))
+            entries = []
+            if event.event_type == "payment_succeeded":
+                net_cash = event.amount_minor - event.fee_minor
+                if net_cash:
+                    entries.append(("cash", "asset", net_cash, 0))
+                if event.fee_minor:
+                    entries.append(("processing_fees", "expense", event.fee_minor, 0))
+                entries.append(("revenue", "income", 0, event.amount_minor))
+            elif event.event_type == "refund_succeeded":
+                entries.extend([
+                    ("refunds", "contra_income", event.amount_minor, 0),
+                    ("cash", "asset", 0, event.amount_minor),
+                ])
+            elif event.event_type == "dispute_opened":
+                entries.extend([
+                    ("chargebacks", "expense", event.amount_minor, 0),
+                    ("cash", "asset", 0, event.amount_minor),
+                ])
+            elif event.event_type == "dispute_won":
+                entries.extend([
+                    ("cash", "asset", event.amount_minor, 0),
+                    ("chargebacks", "expense", 0, event.amount_minor),
+                ])
+            else:
+                code = "expense:" + event.expense_category.strip().lower().replace(" ", "_")[:80]
+                entries.extend([
+                    (code, "expense", event.amount_minor, 0),
+                    ("cash", "asset", 0, event.amount_minor),
+                ])
+            if sum(row[2] for row in entries) != sum(row[3] for row in entries):
+                raise ValueError("Double-entry ledger transaction is not balanced")
+            for code, account_type, debit, credit in entries:
+                account_id = self._account(db, event.project_id, code, account_type, currency)
+                db.execute("INSERT INTO ledger_entries VALUES(?,?,?,?,?)", (
+                    str(uuid.uuid4()), transaction_id, account_id, debit, credit,
+                ))
+        return {"status": "posted", "transaction_id": transaction_id,
+                "provider_event_id": event.event_id, "source_hash": event.source_hash}
+
+    def summary(self, project_id, currency="USD"):
+        currency = str(currency).upper()
+        with self.db() as db:
+            rows = db.execute("""
+                SELECT a.account_code,a.account_type,
+                       COALESCE(SUM(e.debit_minor),0) AS debits,
+                       COALESCE(SUM(e.credit_minor),0) AS credits,
+                       MAX(t.posted_at) AS last_posted
+                FROM ledger_accounts a
+                LEFT JOIN ledger_entries e ON e.account_id=a.id
+                LEFT JOIN ledger_transactions t ON t.id=e.transaction_id
+                WHERE a.project_id=? AND a.currency=?
+                GROUP BY a.id
+            """, (project_id, currency)).fetchall()
+            tx_count = db.execute(
+                "SELECT COUNT(*) FROM ledger_transactions WHERE project_id=? AND currency=?",
+                (project_id, currency),
+            ).fetchone()[0]
+        totals = {row["account_code"]: dict(row) for row in rows}
+        def amount(code):
+            row = totals.get(code, {})
+            return (row.get("debits", 0) - row.get("credits", 0)) / 100
+        revenue = sum((row["credits"] - row["debits"]) / 100 for row in rows if row["account_type"] == "income")
+        contra = sum((row["debits"] - row["credits"]) / 100 for row in rows if row["account_type"] == "contra_income")
+        expenses = sum((row["debits"] - row["credits"]) / 100 for row in rows if row["account_type"] == "expense")
+        cash = amount("cash")
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=90)).isoformat()
+        with self.db() as db:
+            burn = db.execute("""
+                SELECT COALESCE(SUM(e.debit_minor-e.credit_minor),0)
+                FROM ledger_entries e JOIN ledger_accounts a ON a.id=e.account_id
+                JOIN ledger_transactions t ON t.id=e.transaction_id
+                WHERE t.project_id=? AND t.currency=? AND t.posted_at>=?
+                  AND a.account_type='expense'
+            """, (project_id, currency, cutoff)).fetchone()[0] / 100
+        monthly_burn = burn / 3
+        net_profit = revenue - contra - expenses
+        return {
+            "project_id": project_id, "currency": currency, "verified_transaction_count": tx_count,
+            "gross_revenue": round(revenue, 2), "refunds": round(contra, 2),
+            "verified_expenses_and_fees": round(expenses, 2),
+            "net_profit": round(net_profit, 2), "net_margin_pct": round((net_profit / revenue * 100), 2) if revenue else None,
+            "cash_balance": round(cash, 2),
+            "average_monthly_verified_expense_90d": round(monthly_burn, 2),
+            "cash_runway_months": round(cash / monthly_burn, 2) if monthly_burn > 0 else None,
+            "status": "verified_ledger" if tx_count else "no_verified_transactions",
+        }
+
+
+class _Connection:
+    def __init__(self, connection):
+        self.connection = connection
+    def __enter__(self):
+        return self.connection
+    def __exit__(self, kind, value, traceback):
+        if kind:
+            self.connection.rollback()
+        else:
+            self.connection.commit()
+        self.connection.close()
