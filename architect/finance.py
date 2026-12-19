@@ -1,4 +1,5 @@
 """Deterministic unit economics. Inputs must carry source-backed evidence references."""
+import hashlib
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 
@@ -94,8 +95,8 @@ class FinanceService:
         db=self._db()
         try:
             row=db.execute("""
-                SELECT v.id,f.id AS fetch_id,f.status,f.result_json,f.fetched_at,
-                       v.content_sha256,b.project_id
+                SELECT v.id,f.id AS fetch_id,f.evidence_id,f.opportunity_id,
+                       f.status,f.result_json,f.fetched_at,v.content_sha256,b.project_id
                 FROM evidence_claim_verifications v
                 JOIN source_fetches f ON f.id=v.source_fetch_id
                 JOIN venture_businesses b ON b.opportunity_id=v.opportunity_id
@@ -104,11 +105,12 @@ class FinanceService:
             if not row or row["status"]!="reachable_dataset":
                 raise ValueError(name+" evidence is not a verified structured dataset in this project")
             latest=db.execute(
-                "SELECT id FROM source_fetches WHERE id=? ORDER BY fetched_at DESC LIMIT 1",
-                (row["fetch_id"],),
+                "SELECT id FROM source_fetches WHERE evidence_id=? AND opportunity_id=? "
+                "ORDER BY fetched_at DESC,id DESC LIMIT 1",
+                (row["evidence_id"],row["opportunity_id"]),
             ).fetchone()
             result=json.loads(row["result_json"])
-            if not latest or len(row["content_sha256"] or "")!=64:
+            if not latest or latest["id"]!=row["fetch_id"] or len(row["content_sha256"] or "")!=64:
                 raise ValueError(name+" source provenance is incomplete")
             records=result.get("structured_records") or []
             field=reference["field"]
