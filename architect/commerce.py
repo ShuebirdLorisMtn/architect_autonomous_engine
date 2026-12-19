@@ -98,6 +98,16 @@ class CommerceRepository:
                 );
                 CREATE INDEX IF NOT EXISTS idx_commerce_orders_project
                     ON commerce_orders(project_id,state,created_at);
+                CREATE TABLE IF NOT EXISTS commerce_order_supply(
+                    id TEXT PRIMARY KEY, project_id TEXT NOT NULL, order_id TEXT NOT NULL UNIQUE,
+                    supplier_quote_id TEXT NOT NULL, quantity INTEGER NOT NULL,
+                    unit_cost_minor INTEGER NOT NULL, total_cost_minor INTEGER NOT NULL,
+                    currency TEXT NOT NULL, source_hash TEXT NOT NULL, created_at TEXT NOT NULL
+                );
+                CREATE TRIGGER IF NOT EXISTS prevent_order_supply_update
+                BEFORE UPDATE ON commerce_order_supply BEGIN SELECT RAISE(ABORT,'Order supplier quote linkage is immutable'); END;
+                CREATE TRIGGER IF NOT EXISTS prevent_order_supply_delete
+                BEFORE DELETE ON commerce_order_supply BEGIN SELECT RAISE(ABORT,'Order supplier quote linkage is immutable'); END;
                 CREATE TABLE IF NOT EXISTS digital_assets(
                     id TEXT PRIMARY KEY, project_id TEXT NOT NULL, sku TEXT NOT NULL,
                     file_path TEXT NOT NULL, file_name TEXT NOT NULL, sha256 TEXT NOT NULL,
@@ -217,6 +227,63 @@ class CommerceRepository:
     def get_order(self, order_id):
         with self.db() as db:
             row = db.execute("SELECT * FROM commerce_orders WHERE id=?", (order_id,)).fetchone()
+        return dict(row) if row else None
+
+    def validate_supplier_quote_for_order(self, project_id, supplier_quote_id, quantity, currency):
+        if isinstance(quantity,bool) or not isinstance(quantity,int) or quantity<1 or quantity>10000:
+            raise ValueError("Supplier purchase quantity must be between 1 and 10,000")
+        with self.db() as db:
+            quote=db.execute("""
+                SELECT q.*,v.created_at AS verified_at
+                FROM supplier_quotes q JOIN supplier_quote_verifications v ON v.quote_id=q.id
+                WHERE q.id=? AND q.project_id=? ORDER BY v.created_at DESC LIMIT 1
+            """,(supplier_quote_id,project_id)).fetchone()
+        if not quote:
+            raise ValueError("Physical/hybrid fulfillment requires an owner-verified supplier quote")
+        if quote["currency"]!="USD" or str(currency).upper()!="USD":
+            raise ValueError("Physical supplier purchase orders currently require verified USD quotes")
+        if quantity<int(quote["moq"]):
+            raise ValueError("Supplier order quantity is below the verified quote MOQ")
+        unit_minor=int((Decimal(str(quote["unit_cost"]))*Decimal("100")).quantize(
+            Decimal("1"),rounding=ROUND_HALF_UP))
+        if unit_minor<=0:
+            raise ValueError("Verified supplier quote must have a positive unit cost")
+        digest=str(quote["source_hash"] or "").lower()
+        if len(digest)!=64 or any(ch not in "0123456789abcdef" for ch in digest):
+            raise ValueError("Supplier quote source hash is invalid")
+        return {"supplier_quote_id":supplier_quote_id,"supplier_name":quote["supplier_name"],
+                "supplier_domain":quote["supplier_domain"],"quantity":quantity,
+                "unit_cost_minor":unit_minor,"total_cost_minor":unit_minor*quantity,
+                "currency":"USD","source_hash":digest,"lead_time_days":quote["lead_time_days"],
+                "sla":quote["sla"]}
+
+    def attach_supplier_quote_to_order(self, project_id, order_id, supplier_quote_id, quantity):
+        order=self.get_order(order_id)
+        if not order or order["project_id"]!=project_id or order["fulfillment_kind"] not in ("physical","hybrid"):
+            raise ValueError("Supplier quotes may only be attached to physical/hybrid orders in this project")
+        supply=self.validate_supplier_quote_for_order(
+            project_id,supplier_quote_id,quantity,order["currency"])
+        with self.db() as db:
+            existing=db.execute(
+                "SELECT * FROM commerce_order_supply WHERE order_id=?",(order_id,)
+            ).fetchone()
+            if existing:
+                if existing["supplier_quote_id"]!=supplier_quote_id or existing["quantity"]!=quantity:
+                    raise ValueError("An order's verified supplier quote linkage is immutable")
+                return dict(existing)
+            supply_id=str(uuid.uuid4())
+            db.execute("INSERT INTO commerce_order_supply VALUES(?,?,?,?,?,?,?,?,?,?)",(
+                supply_id,project_id,order_id,supplier_quote_id,quantity,
+                supply["unit_cost_minor"],supply["total_cost_minor"],
+                supply["currency"],supply["source_hash"],_now(),
+            ))
+        return self.supplier_quote_for_order(order_id)
+
+    def supplier_quote_for_order(self, order_id):
+        with self.db() as db:
+            row=db.execute(
+                "SELECT * FROM commerce_order_supply WHERE order_id=?",(order_id,)
+            ).fetchone()
         return dict(row) if row else None
 
     def register_digital_asset(self, project_id, sku, file_path, file_name,
