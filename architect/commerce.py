@@ -168,8 +168,8 @@ class CommerceRepository:
                     raise ValueError("Provider receipt event ID was replayed with conflicting content")
                 return {"status":"duplicate"}
             db.execute("INSERT INTO commerce_events VALUES(?,?,?,?,?,?,?,?,?)", (
-                str(uuid.uuid4()),project_id,"","", "provider.receipt",None,
-                source_hash,"provider_receipt_hmac_sha256",_now(),
+                str(uuid.uuid4()),project_id,"receipt:"+provider_event_id,provider_event_id,
+                "provider.receipt",None,source_hash,"provider_receipt_hmac_sha256",_now(),
             ))
         return {"status":"processed"}
 
@@ -185,6 +185,7 @@ class CommerceService:
         self.crm = crm
         self.stripe_secret = stripe_secret if stripe_secret is not None else os.getenv("ARCHITECT_STRIPE_WEBHOOK_SECRET", "")
         self.fulfillment_secret = fulfillment_secret if fulfillment_secret is not None else os.getenv("ARCHITECT_FULFILLMENT_WEBHOOK_SECRET", "")
+        self.provider_receipt_secret = os.getenv("ARCHITECT_PROVIDER_RECEIPT_SECRET", self.fulfillment_secret)
 
     def create_order(self, **kwargs):
         if self.store and not self.store.project(kwargs.get("project_id")):
@@ -319,7 +320,7 @@ class CommerceService:
         return self._process_event(event, source_hash, "stripe_hmac_sha256")
 
     def handle_provider_receipt_webhook(self, raw_body, signature_header):
-        source_hash = verify_hmac_signature(raw_body,signature_header,self.fulfillment_secret)
+        source_hash = verify_hmac_signature(raw_body,signature_header,self.provider_receipt_secret)
         try:
             event = json.loads(raw_body.decode("utf-8"))
         except (UnicodeDecodeError,ValueError):
