@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import sqlite3
 import uuid
 from datetime import datetime, timezone
@@ -440,6 +441,27 @@ class VentureRepository:
             BEFORE DELETE ON evidence_claim_verifications BEGIN
               SELECT RAISE(ABORT, 'Claim verification records are immutable');
             END;
+            CREATE TABLE IF NOT EXISTS dataset_promotion_decisions(
+              id TEXT PRIMARY KEY, project_id TEXT NOT NULL, opportunity_id TEXT NOT NULL,
+              evidence_id TEXT NOT NULL, source_fetch_id TEXT NOT NULL,
+              policy_version TEXT NOT NULL, allowed INTEGER NOT NULL CHECK(allowed IN (0,1)),
+              reason TEXT NOT NULL, content_sha256 TEXT NOT NULL, metrics_json TEXT NOT NULL,
+              created_at TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS dataset_promotions(
+              id TEXT PRIMARY KEY, project_id TEXT NOT NULL, opportunity_id TEXT NOT NULL,
+              evidence_id TEXT NOT NULL, source_fetch_id TEXT NOT NULL,
+              policy_version TEXT NOT NULL, schema_sha256 TEXT NOT NULL,
+              record_count INTEGER NOT NULL, missing_ratio REAL NOT NULL,
+              outlier_ratio REAL NOT NULL, content_sha256 TEXT NOT NULL,
+              promoted_at TEXT NOT NULL, UNIQUE(opportunity_id,evidence_id,source_fetch_id));
+            CREATE TRIGGER IF NOT EXISTS prevent_dataset_promotion_decision_update
+            BEFORE UPDATE ON dataset_promotion_decisions BEGIN SELECT RAISE(ABORT,'Dataset promotion decisions are immutable'); END;
+            CREATE TRIGGER IF NOT EXISTS prevent_dataset_promotion_decision_delete
+            BEFORE DELETE ON dataset_promotion_decisions BEGIN SELECT RAISE(ABORT,'Dataset promotion decisions are immutable'); END;
+            CREATE TRIGGER IF NOT EXISTS prevent_dataset_promotion_update
+            BEFORE UPDATE ON dataset_promotions BEGIN SELECT RAISE(ABORT,'Dataset promotions are immutable'); END;
+            CREATE TRIGGER IF NOT EXISTS prevent_dataset_promotion_delete
+            BEFORE DELETE ON dataset_promotions BEGIN SELECT RAISE(ABORT,'Dataset promotions are immutable'); END;
             CREATE TABLE IF NOT EXISTS venture_assessments(
               id TEXT PRIMARY KEY, opportunity_id TEXT NOT NULL, assessment_json TEXT NOT NULL,
               created_at TEXT NOT NULL,
@@ -869,6 +891,133 @@ class VentureRepository:
             "verifier": verifier, "verification_note": note,
             "content_sha256": digest, "evidence_class": "verified_fact",
         }
+
+    def promote_dataset(self, project_id, opportunity_id, evidence_id, source_fetch_id,
+                        expected_fields, claim_fields, min_records=None,
+                        max_missing_ratio=None, max_outlier_ratio=None):
+        """Auto-promote only structured, current, anomalously clean datasets in Trusted workspaces."""
+        from .config import SETTINGS
+        policy_version = "trusted_dataset_auto_promotion_v1"
+        fields = list(dict.fromkeys(str(x).strip() for x in (expected_fields or []) if str(x).strip()))
+        claim_fields = list(dict.fromkeys(str(x).strip() for x in (claim_fields or []) if str(x).strip()))
+        if not fields or not claim_fields or not set(claim_fields).issubset(set(fields)):
+            raise ValueError("Expected schema fields and a non-empty claim-field mapping are required")
+        min_records = SETTINGS.policy_dataset_min_records if min_records is None else int(min_records)
+        max_missing_ratio = SETTINGS.policy_dataset_max_missing_ratio if max_missing_ratio is None else float(max_missing_ratio)
+        max_outlier_ratio = SETTINGS.policy_dataset_max_outlier_ratio if max_outlier_ratio is None else float(max_outlier_ratio)
+        if min_records < 1 or not 0 <= max_missing_ratio <= 1 or not 0 <= max_outlier_ratio <= 1:
+            raise ValueError("Dataset policy thresholds are invalid")
+        with self.db() as c:
+            project = c.execute("SELECT trust_level FROM projects WHERE id=?", (project_id,)).fetchone()
+            linked = c.execute(
+                "SELECT 1 FROM venture_businesses WHERE opportunity_id=? AND project_id=?",
+                (opportunity_id,project_id),
+            ).fetchone()
+            evidence = c.execute(
+                "SELECT 1 FROM opportunity_evidence WHERE id=? AND opportunity_id=?",
+                (evidence_id,opportunity_id),
+            ).fetchone()
+            fetch = c.execute(
+                "SELECT * FROM source_fetches WHERE id=? AND opportunity_id=? AND evidence_id=?",
+                (source_fetch_id,opportunity_id,evidence_id),
+            ).fetchone()
+            reason = "eligible"
+            result = json.loads(fetch["result_json"]) if fetch else {}
+            records = result.get("structured_records") or []
+            source_hash = str(result.get("content_sha256") or "")
+            fields_available = set(result.get("field_names") or [])
+            if not SETTINGS.policy_autonomy_enabled or not SETTINGS.policy_dataset_auto_promote_enabled:
+                reason = "dataset_auto_promotion_policy_disabled"
+            elif not project or project["trust_level"] != "TRUSTED":
+                reason = "trusted_project_required"
+            elif not linked:
+                reason = "opportunity_not_linked_to_trusted_project"
+            elif not evidence or not fetch:
+                reason = "source_evidence_not_found"
+            elif fetch["status"] != "reachable_dataset":
+                reason = "latest_source_is_not_a_structured_dataset"
+            elif len(source_hash) != 64:
+                reason = "source_hash_missing"
+            elif int(result.get("record_count") or 0) < min_records or len(records) < min_records:
+                reason = "minimum_record_count_not_met"
+            elif not set(fields).issubset(fields_available):
+                reason = "required_schema_fields_missing"
+            missing_ratio = 1.0
+            outlier_ratio = 1.0
+            if reason == "eligible":
+                total_cells = len(records) * len(fields)
+                missing = 0
+                numeric_by_field = {field: [] for field in fields}
+                for record in records:
+                    for field in fields:
+                        value = record.get(field) if isinstance(record,dict) else None
+                        if value is None or (isinstance(value,str) and not value.strip()):
+                            missing += 1
+                            continue
+                        if isinstance(value,bool):
+                            continue
+                        try:
+                            number = float(value)
+                            if math.isfinite(number):
+                                numeric_by_field[field].append(number)
+                        except (TypeError,ValueError):
+                            continue
+                missing_ratio = missing / total_cells if total_cells else 1.0
+                numeric_total = 0
+                outlier_total = 0
+                for values in numeric_by_field.values():
+                    if len(values) < 3:
+                        continue
+                    ordered = sorted(values)
+                    middle = len(ordered)//2
+                    median = ordered[middle] if len(ordered)%2 else (ordered[middle-1]+ordered[middle])/2
+                    deviations = sorted(abs(value-median) for value in values)
+                    dm = len(deviations)//2
+                    mad = deviations[dm] if len(deviations)%2 else (deviations[dm-1]+deviations[dm])/2
+                    for value in values:
+                        numeric_total += 1
+                        if abs(value-median) > (6*mad if mad else 0):
+                            outlier_total += 1
+                outlier_ratio = outlier_total/numeric_total if numeric_total else 0.0
+                if missing_ratio > max_missing_ratio:
+                    reason = "missing_value_ratio_exceeded"
+                elif outlier_ratio > max_outlier_ratio:
+                    reason = "numeric_outlier_ratio_exceeded"
+            schema_hash = str(result.get("schema_sha256") or hashlib.sha256("|".join(sorted(fields_available)).encode()).hexdigest())
+            metrics = {"record_count":len(records),"reported_record_count":result.get("record_count"),
+                       "missing_ratio":missing_ratio,"outlier_ratio":outlier_ratio,
+                       "required_fields":fields,"claim_fields":claim_fields,
+                       "schema_sha256":schema_hash}
+            allowed = reason == "eligible"
+            decision_id = str(uuid.uuid4())
+            c.execute("INSERT INTO dataset_promotion_decisions VALUES(?,?,?,?,?,?,?,?,?,?,?)", (
+                decision_id,project_id,opportunity_id,evidence_id,source_fetch_id,
+                policy_version,1 if allowed else 0,reason,source_hash or "missing",
+                json.dumps(metrics,sort_keys=True),_now(),
+            ))
+            if not allowed:
+                return {"status":"not_promoted","reason":reason,"decision_id":decision_id,"metrics":metrics}
+            promotion_id = str(uuid.uuid4())
+            c.execute("INSERT INTO dataset_promotions VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", (
+                promotion_id,project_id,opportunity_id,evidence_id,source_fetch_id,
+                policy_version,schema_hash,len(records),missing_ratio,outlier_ratio,
+                source_hash,_now(),
+            ))
+            verification_id = str(uuid.uuid4())
+            note = (
+                "Trusted dataset policy promoted this claim using configured schema mapping "
+                + ",".join(claim_fields) + "; source SHA-256 " + source_hash
+                + "; missing ratio " + str(missing_ratio) + "; outlier ratio " + str(outlier_ratio)
+                + ". Semantic field-to-claim mapping is policy configuration, not an LLM judgment."
+            )
+            c.execute("INSERT INTO evidence_claim_verifications VALUES(?,?,?,?,?,?,?,?)", (
+                verification_id,opportunity_id,evidence_id,source_fetch_id,
+                "policy:"+policy_version,note,source_hash,_now(),
+            ))
+        return {"status":"promoted","promotion_id":promotion_id,
+                "verification_id":verification_id,"decision_id":decision_id,
+                "policy_version":policy_version,"metrics":metrics,
+                "evidence_class":"verified_fact"}
 
     def source_fetches(self, opportunity_id, evidence_id=None):
         with self.db() as c:
