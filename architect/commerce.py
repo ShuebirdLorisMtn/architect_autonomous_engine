@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .ledger import LedgerRepository, VerifiedProviderEvent
+from .source_verification import SourceVerifier
 
 
 ORDER_TRANSITIONS = {
