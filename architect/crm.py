@@ -348,6 +348,12 @@ class CRMRepository:
             """,(ledger_transaction_id,)).fetchone()[0]
             if cost <= 0:
                 raise ValueError("Provider receipt does not contain a verified ad-spend expense")
+            attribution = db.execute(
+                "SELECT source,medium FROM attribution_touchpoints WHERE project_id=? AND campaign=? "
+                "ORDER BY created_at DESC LIMIT 1",(project_id,campaign)
+            ).fetchone()
+            if attribution:
+                source,medium = attribution["source"],attribution["medium"]
             customer_hash = hashlib.sha256(("campaign:"+str(campaign)).encode()).hexdigest()
         self.record_touchpoint(
             project_id,customer_hash,source,medium,campaign,"ad_spend",
