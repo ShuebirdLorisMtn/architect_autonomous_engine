@@ -58,20 +58,29 @@ class PinnedProviderTransport:
         ip = SourceVerifier._resolve_public_ip(host)
         if parsed.query:
             path += "?" + parsed.query
+        idempotency_key = str(payload.get("idempotency_key") or "")
+        provider_payload = {
+            key:value for key,value in payload.items()
+            if key not in {"api_path","operation","idempotency_key","approved_cost_amount",
+                           "approved_cost_currency","project_id"}
+        }
         if content_type == "application/x-www-form-urlencoded":
-            body = urlencode(_form_fields(payload), doseq=True).encode("utf-8")
+            body = urlencode(_form_fields(provider_payload), doseq=True).encode("utf-8")
         else:
-            body = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
-        connection = _PinnedHTTPSConnection(host, ip, timeout=8)
-        try:
-            connection.request(method, path, body=body, headers={
+            body = json.dumps(provider_payload, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
+        headers = {
                 "Host": host,
                 "Authorization": "Bearer " + token,
                 "Content-Type": content_type,
                 "Accept": "application/json",
                 "User-Agent": "TheArchitect-Provider/1.0",
                 "Connection": "close",
-            })
+            }
+        if idempotency_key:
+            headers["Idempotency-Key"] = idempotency_key
+        connection = _PinnedHTTPSConnection(host, ip, timeout=8)
+        try:
+            connection.request(method, path, body=body, headers=headers)
             response = connection.getresponse()
             raw = response.read(1_500_001)
             if len(raw) > 1_500_000:
