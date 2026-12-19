@@ -201,6 +201,18 @@ class ExitReadinessRepository:
                 raise ValueError("Asset not found")
             if db.execute("SELECT 1 FROM asset_verifications WHERE asset_id=?", (asset_id,)).fetchone():
                 raise ValueError("Asset is already verified")
+            project_id = self._business(row["business_id"])["project_id"]
+            evidence = db.execute(
+                "SELECT 1 FROM ledger_transactions WHERE id=? AND project_id=?",
+                (row["evidence_ref"],project_id),
+            ).fetchone()
+            if not evidence:
+                evidence = db.execute(
+                    "SELECT 1 FROM action_audit WHERE id=? AND project_id=? AND outcome='completed'",
+                    (row["evidence_ref"],project_id),
+                ).fetchone()
+            if not evidence:
+                raise ValueError("Asset ownership evidence must resolve to a verified ledger receipt or completed action")
             db.execute("INSERT INTO asset_verifications VALUES(?,?,?,?,?)", (
                 str(uuid.uuid4()), asset_id, verifier, str(verification_note).strip(), _now(),
             ))
@@ -272,6 +284,7 @@ class ExitReadinessRepository:
 
     def build_data_room(self, business_id):
         business = self._business(business_id)
+        assessment = self.assess(business_id)
         with self.db() as db:
             opportunity = db.execute(
                 "SELECT * FROM opportunities WHERE id=?", (business["opportunity_id"],)
@@ -295,7 +308,7 @@ class ExitReadinessRepository:
             "ledger_transactions":transactions,"ledger_entries":entries,
             "verified_sops":self.sops(business_id, verified_only=True),
             "verified_assets":self.assets(business_id, verified_only=True),
-            "ledger_hash":ledger_hash,"generated_at":_now(),
+            "ledger_hash":ledger_hash,"exit_readiness":assessment,"generated_at":_now(),
             "limitations":["No unverified claims are promoted to facts.",
                            "No credentials or secret values are included.",
                            "A data-room bundle is not a valuation or legal due-diligence opinion."],
