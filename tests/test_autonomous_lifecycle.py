@@ -241,7 +241,7 @@ class AutonomousLifecycleTests(unittest.TestCase):
                 (self.project_id,),
             ).fetchall()]
         draft=self.exit.generate_sop_from_action_history(
-            "business-lifecycle","operations","Order-to-fulfillment SOP",action_ids
+            "business-lifecycle","fulfillment","Order-to-fulfillment SOP",action_ids
         )
         self.exit.verify_sop(draft["id"],"Reviewed sandbox execution history and transition evidence")
         asset=self.exit.add_asset(
