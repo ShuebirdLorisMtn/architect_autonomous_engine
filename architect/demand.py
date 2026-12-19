@@ -170,6 +170,12 @@ class DemandRepository:
             ).fetchone()[0]
             if recent>=120:
                 raise PermissionError("Public demand tracking session rate limit exceeded")
+            experiment_recent=db.execute(
+                "SELECT COUNT(*) FROM demand_events WHERE experiment_id=? AND created_at>=?",
+                (experiment_id,cutoff),
+            ).fetchone()[0]
+            if experiment_recent>=1000:
+                raise PermissionError("Public demand experiment rate limit exceeded")
             body={"experiment_id":experiment_id,"event_id":str(event_id),
                   "event_type":event_type,"source":str(source or "unknown")[:200],
                   "utm":clean_utm,"session_hash":session_hash}
