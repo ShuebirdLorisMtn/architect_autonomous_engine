@@ -59,6 +59,16 @@ class InfrastructureProviderTests(unittest.TestCase):
         self.assertEqual(StripeProvider(transport=SandboxTransport()).content_type,
                          "application/x-www-form-urlencoded")
 
+    def test_digital_fulfillment_rejects_direct_execution(self):
+        class FakeCommerce:
+            def issue_digital_fulfillment(self, *args):
+                return {"status": "issued"}
+
+        from architect.providers import DigitalFulfillmentProvider
+        provider = DigitalFulfillmentProvider(FakeCommerce(), "x" * 32)
+        with self.assertRaisesRegex(PermissionError, "ActionGateway"):
+            provider.execute({"project_id": self.project["id"], "order_id": "order-1"})
+
     def test_provider_api_path_rejects_traversal(self):
         provider=GitHubRepositoryProvider(transport=SandboxTransport())
         self.gateway.register("create_repository",provider)
