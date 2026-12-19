@@ -155,6 +155,21 @@ class DeploymentService:
         finally:
             connection.close()
 
+    INFRASTRUCTURE_ACTIONS = {
+        "create_repository","push_repository","provision_dns_record","delete_dns_record",
+        "deploy_static_site","deploy_container","create_checkout_session",
+        "create_stripe_product","configure_stripe_webhook","setup_payment_account",
+    }
+
+    def infrastructure_action(self, project_id, action_name, approval_id, payload):
+        if action_name not in self.INFRASTRUCTURE_ACTIONS:
+            raise ValueError("Infrastructure action is not registered")
+        if not isinstance(payload,dict):
+            raise ValueError("Infrastructure action payload must be an object")
+        payload = dict(payload)
+        payload["operation"] = action_name
+        return self.gateway.execute(project_id,action_name,approval_id,payload)
+
     def deploy(self, project_id, approval_id, payload):
         if not isinstance(payload, dict):
             raise ValueError("Deployment payload must be an object")
