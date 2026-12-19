@@ -86,7 +86,7 @@ class CommerceTests(unittest.TestCase):
             stripe_secret="stripe-test-secret",fulfillment_secret="fulfillment-test-secret",
             store=self.store,
         )
-        with patch("architect.actions.SETTINGS",policy),patch("architect.autonomy.SETTINGS",policy):
+        with patch("architect.actions.SETTINGS",policy):
             result=service.create_checkout_session(
                 self.project["id"],None,order_reference="checkout-order-1",
                 amount_minor=2500,currency="USD",customer_ref="provider-contact-1",
@@ -146,10 +146,10 @@ class CommerceTests(unittest.TestCase):
         body = self.stripe_event("evt-forged", "order.authorized", {
             "metadata":{"project_id":self.project["id"],"order_id":self.order["id"]},
         })
-        with self.assertRaisesRegex(ValueError, "Invalid Stripe"):
+        with self.assertRaisesRegex(PermissionError, "signature is invalid"):
             self.send_stripe(body, "t=" + str(int(time.time())) + ",v1=bad")
         stale = int(time.time()) - 1000
-        with self.assertRaisesRegex(ValueError, "replay window"):
+        with self.assertRaisesRegex(PermissionError, "outside the permitted tolerance"):
             self.send_stripe(body, stripe_signed(body, timestamp=stale))
         self.assertEqual(self.service.repository.get_order(self.order["id"])["state"], "created")
 
