@@ -967,6 +967,8 @@ class VentureRepository:
                             number = float(value)
                             if math.isfinite(number):
                                 numeric_by_field[field].append(number)
+                            else:
+                                missing += 1
                         except (TypeError,ValueError):
                             continue
                 missing_ratio = missing / total_cells if total_cells else 1.0
