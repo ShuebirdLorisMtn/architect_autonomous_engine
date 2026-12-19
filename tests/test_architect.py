@@ -1237,7 +1237,7 @@ class ArchitectPlatformTests(unittest.TestCase):
 
     def test_integrations_are_honest_about_missing_credentials(self):
         rows=IntegrationRegistry().statuses()
-        supplier=next(x for x in rows if x.name=="Supplier verification")
+        supplier=next(x for x in rows if x.name=="Supplier RFQ / quotes")
         self.assertEqual(supplier.status,"not_configured")
 
 
