@@ -774,7 +774,7 @@ class CommerceService:
                 "purchase_order_total_minor":supply["total_cost_minor"],
                 "lead_time_days":supply["lead_time_days"],"sla":supply["sla"],
                 "quote_source_hash":supply["source_hash"],"currency":supply["currency"],
-                "idempotency_key":str(idempotency_key)+":physical",
+                "idempotency_key":"supplier-po:"+order_id,
                 "approved_cost_amount":str(Decimal(supply["total_cost_minor"])/Decimal("100")),
                 "approved_cost_currency":supply["currency"],
             }
