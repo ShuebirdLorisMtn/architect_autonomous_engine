@@ -140,7 +140,7 @@ class AutonomousLifecycleTests(unittest.TestCase):
             digital_license_secret="digital-license-secret-32-characters",
         )
         self.commerce.register_digital_asset(
-            self.project_id,"template-pack","template-pack.pdf",max_downloads=3
+            self.project_id,"template-pack","template-pack.pdf",max_downloads=1
         )
         self.gateway.register("fulfill_digital",DigitalFulfillmentProvider(
             self.commerce.repository,"digital-license-secret-32-characters"
@@ -203,6 +203,8 @@ class AutonomousLifecycleTests(unittest.TestCase):
         downloaded,download_name=self.commerce.download_digital_asset(download_token)
         self.assertEqual(downloaded,b"verified digital asset payload")
         self.assertEqual(download_name,"template-pack.pdf")
+        with self.assertRaises(PermissionError):
+            self.commerce.download_digital_asset(download_token)
         self.assertEqual(
             [item["to_state"] for item in self.commerce.repository.order_transitions(order_id)],
             ["created","authorized","paid","fulfilling","fulfilled"],
