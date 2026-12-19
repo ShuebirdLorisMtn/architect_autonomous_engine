@@ -134,7 +134,7 @@ class AutonomousLifecycleTests(unittest.TestCase):
         self.commerce=CommerceService(
             self.path,action_gateway=self.gateway,ledger=self.ledger,
             stripe_secret="stripe-secret",fulfillment_secret="fulfillment-secret",
-            store=self.store,crm=self.crm,
+            store=self.store,crm=self.crm,demand=self.demand,
         )
         self.deployment=DeploymentService(
             self.path,self.gateway,source_verifier=FakeSourceVerifier(),
@@ -167,7 +167,7 @@ class AutonomousLifecycleTests(unittest.TestCase):
                 product_name="Industrial template pack",
                 success_url="https://venture.example/success?session={CHECKOUT_SESSION_ID}",
                 cancel_url="https://venture.example/cancel",
-                idempotency_key="checkout-lifecycle-1",
+                idempotency_key="checkout-lifecycle-1",experiment_id=self.experiment["id"],
             )
         order_id=checkout["order"]["id"]
         payment_body=json.dumps({
@@ -219,7 +219,7 @@ class AutonomousLifecycleTests(unittest.TestCase):
         )
         snapshot=self.crm.repository.snapshot_channel_performance(self.project_id)[0]
         self.assertEqual(snapshot["roas"],5.0)
-        self.assertEqual(self.demand.summary(self.experiment["id"])["verified_conversions"],1)
+        self.assertEqual(self.demand.summary(self.experiment["id"])["verified_conversions"],2)
 
         economics=self.finance.calculate_for_project(
             self.project_id,selling_price=100,variable_cost=20,monthly_fixed_cost=10,
