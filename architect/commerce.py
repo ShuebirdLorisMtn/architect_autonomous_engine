@@ -652,7 +652,7 @@ class CommerceService:
             if not supply:
                 raise ValueError("Physical/hybrid fulfillment requires a verified supplier quote linked to the order")
             payload = {
-                "order_id":order_id,"sku":order["sku"],"fulfillment_kind":order["fulfillment_kind"],
+                "project_id":project_id,"order_id":order_id,"sku":order["sku"],"fulfillment_kind":order["fulfillment_kind"],
                 "supplier_quote_id":supply["supplier_quote_id"],"supplier_name":supply["supplier_name"],
                 "supplier_domain":supply["supplier_domain"],"quantity":supply["quantity"],
                 "unit_cost_minor":supply["unit_cost_minor"],
@@ -665,7 +665,7 @@ class CommerceService:
             }
         else:
             payload = {
-                "order_id": order_id, "sku": order["sku"], "amount_minor": order["amount_minor"],
+                "project_id":project_id,"order_id": order_id, "sku": order["sku"], "amount_minor": order["amount_minor"],
                 "currency": order["currency"], "fulfillment_kind": order["fulfillment_kind"],
                 "idempotency_key": idempotency_key,
                 "approved_cost_amount": 0, "approved_cost_currency": "USD",
