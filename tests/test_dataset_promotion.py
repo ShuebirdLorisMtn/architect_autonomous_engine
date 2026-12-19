@@ -61,10 +61,10 @@ class DatasetPromotionTests(unittest.TestCase):
             policy_dataset_max_outlier_ratio=0.05,
         )
 
-    def promote(self):
+    def promote(self, fetch_id=None):
         return self.repo.promote_dataset(
             self.project["id"],self.opportunity["id"],self.evidence_id,
-            self.fetch_id,["price","count"],["price"],
+            fetch_id or self.fetch_id,["price","count"],["price"],
         )
 
     def test_trusted_clean_dataset_is_auto_promoted_and_claim_linked(self):
@@ -91,17 +91,16 @@ class DatasetPromotionTests(unittest.TestCase):
         bad[0]["price"]=None
         bad[1]["price"]=10000
         with self.repo.db() as db:
-            db.execute("DELETE FROM source_fetches WHERE id=?",(self.fetch_id,))
-            self.insert_fetch(db,self.fetch_id,bad)
+            self.insert_fetch(db,"fetch-2",bad)
         with patch("architect.config.SETTINGS",self.settings()):
-            result=self.promote()
+            result=self.promote("fetch-2")
         self.assertIn(result["reason"],("missing_value_ratio_exceeded","numeric_outlier_ratio_exceeded"))
 
     def test_metadata_only_source_cannot_be_promoted(self):
         with self.repo.db() as db:
-            db.execute("UPDATE source_fetches SET status='reachable_metadata_only' WHERE id=?",(self.fetch_id,))
+            self.insert_fetch(db,"fetch-2",self.records(),status="reachable_metadata_only")
         with patch("architect.config.SETTINGS",self.settings()):
-            result=self.promote()
+            result=self.promote("fetch-2")
         self.assertEqual(result["reason"],"latest_source_is_not_a_structured_dataset")
 
 
