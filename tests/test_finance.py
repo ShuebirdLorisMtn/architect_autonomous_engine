@@ -8,7 +8,9 @@ class FinanceTests(unittest.TestCase):
             selling_price="100", variable_cost="25", monthly_fixed_cost="750",
             customer_acquisition_cost="150", monthly_contribution_per_customer="50",
             evidence_refs={"selling_price":"price-proof", "variable_cost":"quote-proof",
-                           "monthly_fixed_cost":"expense-proof"},
+                           "monthly_fixed_cost":"expense-proof",
+                           "customer_acquisition_cost":"cac-proof",
+                           "monthly_contribution_per_customer":"contribution-proof"},
         )
         self.assertEqual(result["gross_margin_pct"], "75.00")
         self.assertEqual(result["cac_ceiling"], "75.00")
