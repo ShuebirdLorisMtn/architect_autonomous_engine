@@ -2,7 +2,7 @@
 import json
 import sqlite3
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .source_verification import SourceVerifier
@@ -22,7 +22,8 @@ class DeploymentRepository:
                     id TEXT PRIMARY KEY, project_id TEXT NOT NULL, provider TEXT NOT NULL,
                     environment TEXT NOT NULL, release_id TEXT NOT NULL, target_url TEXT NOT NULL,
                     provider_deployment_id TEXT, status TEXT NOT NULL, rollback_target TEXT,
-                    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+                    created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+                    next_check_at TEXT, health_interval_seconds INTEGER NOT NULL DEFAULT 300
                 );
                 CREATE INDEX IF NOT EXISTS idx_deployments_project
                     ON deployments(project_id,created_at);
@@ -44,6 +45,11 @@ class DeploymentRepository:
                     SELECT RAISE(ABORT,'Deployment health history is immutable');
                 END;
             """)
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(deployments)")}
+            if "next_check_at" not in columns:
+                db.execute("ALTER TABLE deployments ADD COLUMN next_check_at TEXT")
+            if "health_interval_seconds" not in columns:
+                db.execute("ALTER TABLE deployments ADD COLUMN health_interval_seconds INTEGER NOT NULL DEFAULT 300")
 
     def db(self):
         db = sqlite3.connect(self.path, timeout=30)
@@ -59,11 +65,16 @@ class DeploymentRepository:
         if not project_id or not provider or not release_id or not target_url:
             raise ValueError("Project, provider, release and target URL are required")
         deployment_id, stamp = str(uuid.uuid4()), _now()
+        next_check = (datetime.now(timezone.utc) + timedelta(seconds=30)).isoformat()
         with self.db() as db:
-            db.execute("INSERT INTO deployments VALUES(?,?,?,?,?,?,?,?,?,?,?)", (
+            db.execute("""INSERT INTO deployments(
+                id,project_id,provider,environment,release_id,target_url,
+                provider_deployment_id,status,rollback_target,created_at,updated_at,
+                next_check_at,health_interval_seconds
+            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""", (
                 deployment_id, project_id, provider, environment, release_id,
                 target_url, provider_deployment_id, "pending_verification",
-                rollback_target, stamp, stamp,
+                rollback_target, stamp, stamp, next_check, 300,
             ))
         return self.get(deployment_id)
 
@@ -80,6 +91,15 @@ class DeploymentRepository:
             ).fetchone()
         return dict(row) if row else None
 
+    def due_health_checks(self, limit=10):
+        with self.db() as db:
+            rows = db.execute(
+                "SELECT * FROM deployments WHERE next_check_at IS NOT NULL AND next_check_at<=? "
+                "AND status IN ('pending_verification','healthy','degraded') ORDER BY next_check_at LIMIT ?",
+                (_now(), max(1, min(int(limit), 50))),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
     def record_health(self, deployment_id, result):
         if not self.get(deployment_id):
             raise ValueError("Deployment not found")
@@ -93,9 +113,15 @@ class DeploymentRepository:
                 result.get("smoke_status", "not_configured"), result["overall_status"],
                 failures, json.dumps(result, sort_keys=True, default=str), stamp,
             ))
-            db.execute("UPDATE deployments SET status=?,updated_at=? WHERE id=?", (
+            deployment = db.execute(
+                "SELECT health_interval_seconds FROM deployments WHERE id=?", (deployment_id,)
+            ).fetchone()
+            next_check = (datetime.now(timezone.utc) + timedelta(
+                seconds=max(30, int(deployment["health_interval_seconds"]))
+            )).isoformat()
+            db.execute("UPDATE deployments SET status=?,updated_at=?,next_check_at=? WHERE id=?", (
                 "healthy" if result["overall_status"] == "healthy" else "degraded",
-                stamp, deployment_id,
+                stamp, next_check, deployment_id,
             ))
         return {"id": check_id, "consecutive_failures": failures, **result}
 
@@ -146,6 +172,16 @@ class DeploymentService:
             payload.get("rollback_target"),
         )
         return {"deployment": deployment, "provider_result": result}
+
+    def check_due_health(self, limit=10):
+        results = []
+        for deployment in self.repository.due_health_checks(limit):
+            try:
+                results.append(self.check_health(deployment["id"]))
+            except Exception as exc:
+                results.append({"deployment_id":deployment["id"],"overall_status":"check_error",
+                                "error":str(exc)[:500]})
+        return results
 
     def check_health(self, deployment_id, smoke_url=None, rollback_approval_id=None):
         deployment = self.repository.get(deployment_id)
