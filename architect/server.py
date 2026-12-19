@@ -91,6 +91,7 @@ def make_handler(manager):
     manager.observability = ObservabilityRepository(manager.store.path)
     manager.exit_readiness = ExitReadinessRepository(manager.store.path)
     manager.demand = DemandRepository(manager.store.path, manager.store, manager.action_gateway)
+    manager.commerce.demand = manager.demand
     manager.sourcing = SourcingRepository(
         manager.store.path, source_verifier=SourceVerifier(),
         action_gateway=manager.action_gateway,
