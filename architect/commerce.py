@@ -281,7 +281,9 @@ class CommerceRepository:
     def supplier_quote_for_order(self, order_id):
         with self.db() as db:
             row=db.execute(
-                "SELECT * FROM commerce_order_supply WHERE order_id=?",(order_id,)
+                "SELECT s.*,q.supplier_name,q.supplier_domain,q.lead_time_days,q.sla "
+                "FROM commerce_order_supply s JOIN supplier_quotes q ON q.id=s.supplier_quote_id "
+                "WHERE s.order_id=?",(order_id,)
             ).fetchone()
         return dict(row) if row else None
 
@@ -556,13 +558,28 @@ class CommerceService:
     def create_order(self, **kwargs):
         if self.store and not self.store.project(kwargs.get("project_id")):
             raise ValueError("Project not found")
-        return self.repository.create_order(**kwargs)
+        supplier_quote_id=kwargs.pop("supplier_quote_id",None)
+        quantity=kwargs.pop("quantity",1)
+        fulfillment_kind=kwargs.get("fulfillment_kind","digital")
+        if fulfillment_kind in ("physical","hybrid"):
+            if not supplier_quote_id:
+                raise ValueError("Physical/hybrid orders require an owner-verified supplier quote")
+            self.repository.validate_supplier_quote_for_order(
+                kwargs["project_id"],supplier_quote_id,quantity,kwargs.get("currency"))
+        elif supplier_quote_id:
+            raise ValueError("Digital-only orders do not accept supplier purchase quotes")
+        order=self.repository.create_order(**kwargs)
+        if supplier_quote_id:
+            self.repository.attach_supplier_quote_to_order(
+                order["project_id"],order["id"],supplier_quote_id,quantity)
+        return order
 
     def create_checkout_session(self, project_id, approval_id, *,
                                 order_reference, amount_minor, currency, customer_ref,
                                 sku, product_name, success_url, cancel_url,
                                 idempotency_key, fulfillment_kind="digital",
-                                stripe_customer_id=None, experiment_id=None):
+                                stripe_customer_id=None, experiment_id=None,
+                                supplier_quote_id=None, quantity=1):
         if not self.action_gateway:
             raise RuntimeError("Checkout creation requires ActionGateway")
         for value,name in ((success_url,"success_url"),(cancel_url,"cancel_url")):
@@ -584,6 +601,7 @@ class CommerceService:
             project_id=project_id,order_reference=order_reference,
             amount_minor=amount_minor,currency=currency,customer_ref=customer_ref,
             sku=sku,fulfillment_kind=fulfillment_kind,
+            supplier_quote_id=supplier_quote_id,quantity=quantity,
         )
         metadata={"project_id":project_id,"order_id":order["id"]}
         if experiment_id:
@@ -629,12 +647,29 @@ class CommerceService:
         if not self.action_gateway:
             raise RuntimeError("Fulfillment requires ActionGateway")
         action = "fulfill_digital" if order["fulfillment_kind"] == "digital" else "supplier_purchase_order"
-        payload = {
-            "order_id": order_id, "sku": order["sku"], "amount_minor": order["amount_minor"],
-            "currency": order["currency"], "fulfillment_kind": order["fulfillment_kind"],
-            "idempotency_key": idempotency_key,
-            "approved_cost_amount": 0, "approved_cost_currency": "USD",
-        }
+        if order["fulfillment_kind"] in ("physical","hybrid"):
+            supply=self.repository.supplier_quote_for_order(order_id)
+            if not supply:
+                raise ValueError("Physical/hybrid fulfillment requires a verified supplier quote linked to the order")
+            payload = {
+                "order_id":order_id,"sku":order["sku"],"fulfillment_kind":order["fulfillment_kind"],
+                "supplier_quote_id":supply["supplier_quote_id"],"supplier_name":supply["supplier_name"],
+                "supplier_domain":supply["supplier_domain"],"quantity":supply["quantity"],
+                "unit_cost_minor":supply["unit_cost_minor"],
+                "purchase_order_total_minor":supply["total_cost_minor"],
+                "lead_time_days":supply["lead_time_days"],"sla":supply["sla"],
+                "quote_source_hash":supply["source_hash"],"currency":supply["currency"],
+                "idempotency_key":idempotency_key,
+                "approved_cost_amount":str(Decimal(supply["total_cost_minor"])/Decimal("100")),
+                "approved_cost_currency":supply["currency"],
+            }
+        else:
+            payload = {
+                "order_id": order_id, "sku": order["sku"], "amount_minor": order["amount_minor"],
+                "currency": order["currency"], "fulfillment_kind": order["fulfillment_kind"],
+                "idempotency_key": idempotency_key,
+                "approved_cost_amount": 0, "approved_cost_currency": "USD",
+            }
         result=self.action_gateway.execute(project_id, action, approval_id, payload)
         if order["fulfillment_kind"]=="digital" and isinstance(result,dict) and result.get("status")=="digital_license_issued":
             transition=self.repository.record_local_digital_fulfillment(
