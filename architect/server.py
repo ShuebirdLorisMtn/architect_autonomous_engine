@@ -19,6 +19,7 @@ from .commerce import CommerceService
 from .ledger import LedgerRepository
 from .deployment import DeploymentService
 from .observability import ObservabilityRepository
+from .exit_readiness import ExitReadinessRepository
 from urllib.parse import urlparse, parse_qs
 
 LOG=logging.getLogger("architect.server")
@@ -53,6 +54,7 @@ def make_handler(manager):
         failure_threshold=SETTINGS.policy_health_failures_before_rollback,
     )
     manager.observability = ObservabilityRepository(manager.store.path)
+    manager.exit_readiness = ExitReadinessRepository(manager.store.path)
     class Handler(BaseHTTPRequestHandler):
         def __init__(self, *args, **kwargs):
             self._request_started = time.monotonic()
@@ -136,7 +138,27 @@ def make_handler(manager):
                 if len(parts) != 6 or parts[3] != "evidence":
                     return self.send_json({"error":"Invalid evidence fetch history path"},400)
                 return self.send_json(manager.venture.source_fetches(parts[2], parts[4]))
-            if path=="/api/business-continuity": return self.send_json(manager.business_continuity.list())
+            if path=="/api/business-continuity":
+                items=manager.business_continuity.list()
+                for item in items:
+                    business=manager.venture.business(item["business_id"])
+                    if business and business.get("project_id"):
+                        item["financials"]=manager.ledger.summary(business["project_id"])
+                    else:
+                        item["financials"]={"status":"no_isolated_workspace"}
+                return self.send_json(items)
+            if path.startswith("/api/business-continuity/") and path.endswith("/data-room"):
+                bid=path.split("/")[-2]
+                return self.send_json(manager.exit_readiness.build_data_room(bid))
+            if path.startswith("/api/business-continuity/") and path.endswith("/exit-readiness"):
+                bid=path.split("/")[-2]
+                return self.send_json(manager.exit_readiness.assess(bid))
+            if path.startswith("/api/business-continuity/") and path.endswith("/sops"):
+                bid=path.split("/")[-2]
+                return self.send_json(manager.exit_readiness.sops(bid))
+            if path.startswith("/api/business-continuity/") and path.endswith("/assets"):
+                bid=path.split("/")[-2]
+                return self.send_json(manager.exit_readiness.assets(bid))
             if path.startswith("/api/business-continuity/") and path.endswith("/financial-allocations"):
                 bid=path.split("/")[-2]
                 return self.send_json(manager.business_continuity.period_allocations(bid))
@@ -234,6 +256,29 @@ def make_handler(manager):
                     result=manager.commerce.handle_fulfillment_webhook(raw,signature)
                     return self.send_json(result,200)
                 data=self.read_body()
+                if request_path.startswith("/api/business-continuity/") and request_path.endswith("/sops"):
+                    bid=request_path.split("/")[-2]
+                    item=manager.exit_readiness.create_sop(
+                        bid,data.get("title"),data.get("function_key"),
+                        data.get("steps"),data.get("evidence_refs"))
+                    return self.send_json(item,201)
+                if request_path.startswith("/api/business-continuity/") and request_path.endswith("/sops/verify"):
+                    parts=request_path.strip("/").split("/")
+                    if len(parts)!=6: return self.send_json({"error":"Invalid SOP verification path"},400)
+                    return self.send_json(manager.exit_readiness.verify_sop(
+                        parts[4],data.get("verification_note"),verifier="owner"))
+                if request_path.startswith("/api/business-continuity/") and request_path.endswith("/assets"):
+                    bid=request_path.split("/")[-2]
+                    item=manager.exit_readiness.add_asset(
+                        bid,data.get("asset_type"),data.get("name"),data.get("identifier"),
+                        data.get("evidence_ref"),data.get("ownership_status","unknown"),
+                        data.get("secret_reference"))
+                    return self.send_json(item,201)
+                if request_path.startswith("/api/business-continuity/") and request_path.endswith("/assets/verify"):
+                    parts=request_path.strip("/").split("/")
+                    if len(parts)!=6: return self.send_json({"error":"Invalid asset verification path"},400)
+                    return self.send_json(manager.exit_readiness.verify_asset(
+                        parts[4],data.get("verification_note"),verifier="owner"))
                 if request_path=="/api/orders":
                     item=manager.commerce.create_order(
                         project_id=data.get("project_id"), order_reference=data.get("order_reference"),
