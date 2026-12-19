@@ -497,9 +497,10 @@ class CommerceService:
                     )
             if ledger_result.get("status") == "posted" and self.store:
                 is_revenue = ledger_type == "payment_succeeded"
+                is_receipt = ledger_type == "provider_receipt"
                 self.store.record_learning(
                     scope="project", project_id=project_id,
-                    event_type="success" if is_revenue else "failure",
+                    event_type="success" if (is_revenue or is_receipt) else "failure",
                     trigger="Signed provider webhook " + event_type,
                     action_taken="Reconciled verified provider event into the double-entry ledger",
                     observed_result=(
@@ -509,6 +510,8 @@ class CommerceService:
                     lesson=(
                         "A signed provider payment was reconciled as collected revenue."
                         if is_revenue else
+                        "A signed provider expense receipt was reconciled into operating costs."
+                        if is_receipt else
                         "A signed refund or dispute was reconciled separately from collected revenue; preserve the reason and resolution evidence before changing operating strategy."
                     ),
                     evidence_ref=ledger_result["transaction_id"],
