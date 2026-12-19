@@ -432,6 +432,28 @@ def make_handler(manager):
                     result=manager.commerce.handle_provider_receipt_webhook(raw,signature)
                     return self.send_json(result,200)
                 data=self.read_body()
+                if request_path=="/api/agent-performance/evaluations":
+                    item=manager.performance.record_evaluation(
+                        agent=data.get("agent"), reviewer=data.get("reviewer"),
+                        period=data.get("period"), evidence_ref=data.get("evidence_ref"),
+                        notes=data.get("notes"), scores=data.get("scores"),
+                        outcome_verified=data.get("outcome_verified",False),
+                        integrity_flag=data.get("integrity_flag",False))
+                    return self.send_json(item,201)
+                if request_path=="/api/agent-performance/recognitions":
+                    recognition_id=manager.performance.record_recognition(
+                        agent=data.get("agent"), category=data.get("category"),
+                        description=data.get("description"),
+                        evidence_ref=data.get("evidence_ref"),
+                        awarded_by=data.get("awarded_by"))
+                    return self.send_json({"id":recognition_id,"status":"recorded"},201)
+                if request_path=="/api/agent-performance/shared-recognitions":
+                    recognition_ids=manager.performance.record_shared_recognition(
+                        agents=data.get("agents"), category=data.get("category"),
+                        description=data.get("description"),
+                        evidence_ref=data.get("evidence_ref"),
+                        awarded_by=data.get("awarded_by"))
+                    return self.send_json({"ids":recognition_ids,"status":"recorded"},201)
                 if request_path=="/api/crm/contacts":
                     item=manager.crm.repository.register_contact(
                         data.get("project_id"),data.get("provider_contact_id"),
