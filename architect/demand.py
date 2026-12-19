@@ -117,7 +117,7 @@ class DemandRepository:
                 "customer_hash":customer_hash}
         digest = hashlib.sha256(json.dumps(body,sort_keys=True,separators=(",",":")).encode()).hexdigest()
         with self.db() as db:
-            db.execute("INSERT INTO demand_events VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (
+            db.execute("INSERT INTO demand_events VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", (
                 str(uuid.uuid4()), experiment["project_id"], experiment_id, event_id,
                 event_type, str(source)[:200], json.dumps(utm or {},sort_keys=True),
                 session_hash, customer_hash, 0, None, digest, _now(),
@@ -176,7 +176,9 @@ class DemandRepository:
             raise ValueError("Campaign payload must be an object")
         approved_budget = experiment["approved_test_budget_minor"] / 100
         amount = payload.get("approved_cost_amount")
-        if amount is None or amount > approved_budget:
+        if isinstance(amount,bool) or not isinstance(amount,(int,float)) or amount < 0:
+            raise ValueError("Campaign cost must be a non-negative numeric amount")
+        if amount > approved_budget:
             raise ValueError("Campaign cost exceeds the experiment's owner-approved test budget")
         payload = dict(payload)
         payload["experiment_id"] = experiment_id
