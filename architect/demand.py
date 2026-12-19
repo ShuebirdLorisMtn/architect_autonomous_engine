@@ -1,6 +1,8 @@
 """Direct demand experiments with conservative conversion verification."""
 import hashlib
+import hmac
 import json
+import secrets
 import sqlite3
 import uuid
 from datetime import datetime, timezone
@@ -26,6 +28,7 @@ class DemandRepository:
                     target_price_minor INTEGER, currency TEXT NOT NULL,
                     approved_test_budget_minor INTEGER NOT NULL DEFAULT 0,
                     status TEXT NOT NULL, created_at TEXT NOT NULL,
+                    tracking_token_hash TEXT,
                     FOREIGN KEY(project_id) REFERENCES projects(id)
                 );
                 CREATE INDEX IF NOT EXISTS idx_demand_experiments_project
@@ -86,26 +89,83 @@ class DemandRepository:
         if len(currency) != 3 or not currency.isalpha():
             raise ValueError("Currency must be a three-letter code")
         experiment_id = str(uuid.uuid4())
+        tracking_token=secrets.token_urlsafe(32)
+        tracking_hash=hashlib.sha256(tracking_token.encode()).hexdigest()
         with self.db() as db:
-            db.execute("INSERT INTO demand_experiments VALUES(?,?,?,?,?,?,?,?,?,?)", (
+            db.execute("INSERT INTO demand_experiments VALUES(?,?,?,?,?,?,?,?,?,?,?)", (
                 experiment_id, project_id, opportunity_id, experiment_type,
                 landing_page_url, target_price_minor, currency,
-                approved_test_budget_minor, "draft", _now(),
+                approved_test_budget_minor, "draft", _now(),tracking_hash,
             ))
-        return self.get_experiment(experiment_id)
+        return {**self.get_experiment(experiment_id),"tracking_token":tracking_token}
 
     def get_experiment(self, experiment_id):
         with self.db() as db:
-            row = db.execute("SELECT * FROM demand_experiments WHERE id=?", (experiment_id,)).fetchone()
+            row = db.execute(
+                "SELECT id,project_id,opportunity_id,experiment_type,landing_page_url,"
+                "target_price_minor,currency,approved_test_budget_minor,status,created_at "
+                "FROM demand_experiments WHERE id=?",(experiment_id,),
+            ).fetchone()
         return dict(row) if row else None
 
     def list_experiments(self, project_id):
         with self.db() as db:
             rows = db.execute(
-                "SELECT * FROM demand_experiments WHERE project_id=? ORDER BY created_at DESC",
+                "SELECT id,project_id,opportunity_id,experiment_type,landing_page_url,"
+                "target_price_minor,currency,approved_test_budget_minor,status,created_at "
+                "FROM demand_experiments WHERE project_id=? ORDER BY created_at DESC",
                 (project_id,),
             ).fetchall()
         return [dict(row) for row in rows]
+
+    def rotate_tracking_token(self, experiment_id):
+        token=secrets.token_urlsafe(32)
+        digest=hashlib.sha256(token.encode()).hexdigest()
+        with self.db() as db:
+            cursor=db.execute(
+                "UPDATE demand_experiments SET tracking_token_hash=? WHERE id=?",
+                (digest,experiment_id),
+            )
+            if cursor.rowcount!=1:
+                raise ValueError("Demand experiment not found")
+        return token
+
+    def record_public_event(self, experiment_id, tracking_token, event_id,
+                            event_type, source, utm=None, session_id=None):
+        if event_type not in ("page_view","waitlist_submitted","pre_sale_interest"):
+            raise ValueError("Public tracking accepts only unverified page and interest events")
+        if not event_id or len(str(event_id))>200:
+            raise ValueError("A bounded client event ID is required")
+        with self.db() as db:
+            experiment=db.execute(
+                "SELECT project_id,tracking_token_hash FROM demand_experiments WHERE id=?",
+                (experiment_id,),
+            ).fetchone()
+            supplied=hashlib.sha256(str(tracking_token or "").encode()).hexdigest()
+            if not experiment or not experiment["tracking_token_hash"] or not hmac.compare_digest(
+                supplied,experiment["tracking_token_hash"]
+            ):
+                raise PermissionError("Demand tracking token is invalid")
+            clean_utm={}
+            if isinstance(utm,dict):
+                for key in ("source","medium","campaign","content","term"):
+                    value=str(utm.get(key) or "").strip()
+                    if value:
+                        clean_utm[key]=value[:100]
+            session_hash=hashlib.sha256(str(session_id).encode()).hexdigest() if session_id else None
+            body={"experiment_id":experiment_id,"event_id":str(event_id),
+                  "event_type":event_type,"source":str(source or "unknown")[:200],
+                  "utm":clean_utm,"session_hash":session_hash}
+            source_hash=hashlib.sha256(
+                json.dumps(body,sort_keys=True,separators=(",",":")).encode()
+            ).hexdigest()
+            db.execute("INSERT INTO demand_events VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", (
+                str(uuid.uuid4()),experiment["project_id"],experiment_id,
+                str(event_id),event_type,body["source"],json.dumps(clean_utm,sort_keys=True),
+                session_hash,None,0,None,source_hash,_now(),
+            ))
+        return {"status":"unverified_event_recorded","event_id":str(event_id),
+                "source_hash":source_hash,"verified":False}
 
     def record_event(self, experiment_id, event_id, event_type, source,
                      utm=None, session_hash=None, customer_hash=None):
