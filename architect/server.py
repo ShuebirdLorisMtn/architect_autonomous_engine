@@ -302,7 +302,7 @@ def make_handler(manager):
                         data.get("project_id"),contact_id,data.get("message_type"),
                         data.get("template_id"),data.get("variables",{}),
                         data.get("approval_id"),data.get("idempotency_key"),
-                        data.get("approved_cost_amount",0))
+                        data.get("approved_cost_amount",0),data.get("unsubscribe_token"))
                     return self.send_json(result,202)
                 if request_path=="/api/attribution":
                     manager.crm.repository.record_touchpoint(
