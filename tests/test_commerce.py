@@ -73,6 +73,10 @@ class CommerceTests(unittest.TestCase):
         self.assertEqual(replay["status"], "duplicate")
         self.assertEqual(replay["ledger"]["status"], "duplicate")
         self.assertEqual(self.service.ledger.summary(self.project["id"])["verified_transaction_count"], 1)
+        lessons=self.store.learning_records(project_id=self.project["id"],include_agency=False)
+        self.assertTrue(any(item["evidence_class"]=="verified_fact" and
+                            item["evidence_ref"]==result["ledger"]["transaction_id"]
+                            for item in lessons))
 
     def test_forged_signature_and_stale_timestamp_are_rejected(self):
         body = self.stripe_event("evt-forged", "order.authorized", {
@@ -117,6 +121,23 @@ class CommerceTests(unittest.TestCase):
             self.service.handle_fulfillment_webhook(body, fulfillment_signed(body))
         with self.assertRaisesRegex(ValueError, "Invalid fulfillment"):
             self.service.handle_fulfillment_webhook(body, "sha256=bad")
+
+
+    def test_signed_provider_receipt_reconciles_expense_only(self):
+        body=json.dumps({
+            "id":"receipt-event-1","project_id":self.project["id"],
+            "data":{"object":{
+                "amount_minor":1250,"currency":"usd",
+                "expense_category":"hosting",
+            }},
+        },sort_keys=True).encode()
+        result=self.service.handle_provider_receipt_webhook(
+            body,fulfillment_signed(body)
+        )
+        self.assertEqual(result["ledger"]["status"],"posted")
+        summary=self.service.ledger.summary(self.project["id"])
+        self.assertEqual(summary["verified_expenses_and_fees"],12.5)
+        self.assertEqual(summary["gross_revenue"],0)
 
     def test_ledger_entries_are_immutable(self):
         self.authorize()
