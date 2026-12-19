@@ -193,3 +193,7 @@ class HostingProvider(ProviderAdapter):
 class StripeProvider(ProviderAdapter):
     key = "stripe"
     content_type = "application/x-www-form-urlencoded"
+
+
+class SearchIntentProvider(ProviderAdapter):
+    key = "search_intent"
