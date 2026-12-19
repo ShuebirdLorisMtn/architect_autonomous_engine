@@ -179,7 +179,7 @@ def make_handler(manager):
 
         def log_message(self, format, *args):
             message=format % args
-            message=re.sub(r"(/api/(?:digital-download|unsubscribe|verify-email)/)[^/?\\s]+",r"\\1[REDACTED]",message)
+            message=re.sub(r"(/api/(?:digital-download|unsubscribe|verify-email)/)[^/?\s]+",r"\1[REDACTED]",message)
             LOG.info(message,extra={"request_id":getattr(self,"request_id",None)})
 
         def do_GET(self):
