@@ -342,8 +342,19 @@ class Store:
                     if table_exists else None
                 )
                 if not verified_ref:
+                    ledger_exists = c.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='ledger_transactions'"
+                    ).fetchone()
+                    verified_ref = (
+                        c.execute(
+                            "SELECT 1 FROM ledger_transactions WHERE id=? AND project_id=? LIMIT 1",
+                            (evidence_ref, project_id),
+                        ).fetchone()
+                        if ledger_exists and project_id else None
+                    )
+                if not verified_ref:
                     raise ValueError(
-                        "Verified-fact learning requires an immutable owner-verified claim or source-fetch reference"
+                        "Verified-fact learning requires an immutable owner-verified claim, source-fetch or reconciled ledger transaction reference"
                     )
             if scope == "project" and not c.execute(
                 "SELECT 1 FROM projects WHERE id=?", (project_id,)
