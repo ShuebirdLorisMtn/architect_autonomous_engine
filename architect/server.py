@@ -22,6 +22,9 @@ from .observability import ObservabilityRepository
 from .exit_readiness import ExitReadinessRepository
 from .demand import DemandRepository
 from .crm import CRMService
+from .sourcing import SourcingRepository
+from .finance import calculate_unit_economics
+from .source_verification import SourceVerifier
 from urllib.parse import urlparse, parse_qs
 
 LOG=logging.getLogger("architect.server")
@@ -64,6 +67,10 @@ def make_handler(manager):
     manager.observability = ObservabilityRepository(manager.store.path)
     manager.exit_readiness = ExitReadinessRepository(manager.store.path)
     manager.demand = DemandRepository(manager.store.path, manager.store, manager.action_gateway)
+    manager.sourcing = SourcingRepository(
+        manager.store.path, source_verifier=SourceVerifier(),
+        action_gateway=manager.action_gateway,
+    )
     class Handler(BaseHTTPRequestHandler):
         def __init__(self, *args, **kwargs):
             self._request_started = time.monotonic()
@@ -114,6 +121,11 @@ def make_handler(manager):
             if path.startswith("/api/") and not self.require_owner(): return
             if path=="/api/status": return self.send_json(manager.dashboard())
             if path=="/api/observability": return self.send_json(manager.observability.summary())
+            if path=="/api/suppliers/quotes":
+                project_id=parse_qs(urlparse(self.path).query).get("project_id",[None])[0]
+                if not project_id or not manager.store.project(project_id):
+                    return self.send_json({"error":"A valid project_id is required"},400)
+                return self.send_json(manager.sourcing.list_quotes(project_id))
             if path=="/api/crm/channel-performance":
                 project_id=parse_qs(urlparse(self.path).query).get("project_id",[None])[0]
                 if not project_id or not manager.store.project(project_id):
@@ -340,6 +352,35 @@ def make_handler(manager):
                     if len(parts)!=6: return self.send_json({"error":"Invalid asset verification path"},400)
                     return self.send_json(manager.exit_readiness.verify_asset(
                         parts[4],data.get("verification_note"),verifier="owner"))
+                if request_path=="/api/suppliers/quotes":
+                    item=manager.sourcing.ingest_quote(
+                        project_id=data.get("project_id"),supplier_name=data.get("supplier_name"),
+                        supplier_domain=data.get("supplier_domain"),source_url=data.get("source_url"),
+                        quote_reference=data.get("quote_reference"),unit_cost=data.get("unit_cost"),
+                        currency=data.get("currency","USD"),moq=data.get("moq"),
+                        lead_time_days=data.get("lead_time_days"),sla=data.get("sla"),
+                        quote_document=data.get("quote_document"),
+                        quote_expires_at=data.get("quote_expires_at"))
+                    return self.send_json(item,201)
+                if request_path.startswith("/api/suppliers/quotes/") and request_path.endswith("/verify"):
+                    quote_id=request_path.split("/")[-2]
+                    return self.send_json(manager.sourcing.verify_quote(
+                        quote_id,data.get("verification_note"),verifier="owner"))
+                if request_path=="/api/suppliers/compare":
+                    return self.send_json(manager.sourcing.compare_quotes(
+                        data.get("project_id"),data.get("quote_ids")))
+                if request_path=="/api/suppliers/rfq":
+                    return self.send_json(manager.sourcing.dispatch_rfq(
+                        data.get("project_id"),data.get("approval_id"),data.get("payload")),202)
+                if request_path=="/api/finance/unit-economics":
+                    return self.send_json(calculate_unit_economics(
+                        selling_price=data.get("selling_price"),
+                        variable_cost=data.get("variable_cost"),
+                        monthly_fixed_cost=data.get("monthly_fixed_cost"),
+                        customer_acquisition_cost=data.get("customer_acquisition_cost",0),
+                        monthly_contribution_per_customer=data.get("monthly_contribution_per_customer"),
+                        evidence_refs=data.get("evidence_refs"),
+                        target_cac_share=data.get("target_cac_share",1)))
                 if request_path.startswith("/api/opportunities/") and request_path.endswith("/promote"):
                     parts=request_path.strip("/").split("/")
                     if len(parts)!=6 or parts[3]!="evidence":
