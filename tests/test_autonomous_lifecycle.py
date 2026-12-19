@@ -34,7 +34,7 @@ class StaticTransport:
 
 class FakeSourceVerifier:
     def verify_url(self,url):
-        return {"status":"reachable_dataset","http_status":200,
+        return {"status":"reachable_dataset","http_status":200,"domain":"supplier.example",
                 "content_sha256":"a"*64,"field_names":["price"],
                 "record_count":10,"excerpt":"verified test source"}
 
