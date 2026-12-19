@@ -18,7 +18,7 @@ Its objective is not maximum company size. It is the right business, at the righ
 - **Recurring internal reviews:** optional schedules can rerun internal planning work. They do not perform external actions.
 - **Approval records and audit log:** owner decisions and consequential workflow events are recorded.
 - **Action Gateway:** future external adapters must be explicitly registered and present a matching owner-approved record before execution. No external adapter is active by default.
-- **Provider contracts:** supplier, commerce, social, deployment and CRM providers refuse execution until a real connector is implemented and configured.
+- **Provider adapters:** supplier, commerce, social, deployment, CRM, Stripe, DNS, hosting, GitHub and search-intent adapters are implemented behind the Action Gateway; live use remains disabled until real provider accounts, endpoints, credentials and owner policy are configured.
 - **Optional model provider:** any OpenAI-compatible chat-completions endpoint, including a local Ollama endpoint.
 - **Offline mode:** works without paid services using clearly labelled planning templates.
 - **Integration registry:** reports configured, available and not-configured connectors honestly.
@@ -112,19 +112,22 @@ Business creation is not a one-click opportunity promotion. The backend now requ
 - `GET /api/events`
 - `GET /api/schedules`; `POST /api/schedules`
 
-## What is not connected yet
+## Live activation requirements
 
-The foundation and current automated tests do not establish operational readiness. The following require implementation, real provider accounts, verified APIs, scoped credentials and end-to-end validation:
+Phases 1–8 have implementation coverage on the review branch and the current GitHub Actions run passes 207 unittest cases plus 207 pytest cases (including 17 subtests). These are automated code and deterministic sandbox checks; they do not establish that a live venture has been launched or transacted.
 
-- Primary-source research, direct buyer validation, full competitor/substitute analysis, market sizing, and independently verified demand. The current investigator only creates low-confidence research hypotheses from reachable secondary-source reporting.
-- Supplier directories, identity verification, quotes, samples and procurement.
-- Storefront creation, checkout, payments, tax, inventory and fulfillment.
-- Social network publishing, inboxes, email and CRM.
-- Cloud hosting deployment, staging, rollback and domain management.
-- Full identity provider, role management, encrypted secret vault and production hardening.
-- Outcome-driven automatic lesson scoring and evaluation across agent versions.
+The following owner-controlled activation work remains before real-world operation:
 
-No connector is marked live merely because a plan or adapter interface exists. No fake supplier, price, customer, revenue or deployment claims are produced. Approval records currently record review decisions; they are not a general-purpose execution engine for third-party actions.
+- Configure and verify the actual provider accounts, API endpoints and scoped credentials required by the chosen venture (supplier, commerce/Stripe, hosting, DNS, deployment, social, CRM and search-intent as applicable).
+- Configure production HTTPS, identity/access controls, secret storage, backups, database durability, monitoring and incident recovery for the selected hosting environment. The local owner-token gate is not a complete production identity platform.
+- Register and verify live webhook endpoints and signing secrets; verify actual SKU files and digital-license secrets; complete provider-specific checkout, tax, inventory, fulfillment and refund configuration.
+- Verify suppliers and quotes with the real supplier; physical and hybrid purchase orders remain owner-approved.
+- Configure consented CRM contacts and provider suppression/webhook behavior before any customer communications.
+- Run an owner-supervised end-to-end transaction using real provider test modes first, reconcile the provider events to the ledger, then authorize a limited live transaction.
+- Validate deployment, TLS, health checks, rollback and recovery in the actual hosting account.
+- Run the first real opportunity through discovery, independent buyer validation, sourcing, deterministic economics, build, launch, operations and transfer-readiness review. Research hypotheses, secondary-source reachability, sandbox events and synthetic checks are not proof of demand, revenue, operational uptime or sale readiness.
+
+The sandbox lifecycle is implemented and CI-verified. Live provider connectivity, real customer demand, live commerce, production deployment, actual revenue and a completed business exit are **not claimed** until they are demonstrated with independently verifiable evidence. No credentials are stored in the repository, and no live external action is enabled by default.
 
 ## Agent achievement, performance and advancement
 
