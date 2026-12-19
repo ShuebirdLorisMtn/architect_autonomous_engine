@@ -308,6 +308,14 @@ class CommerceRepository:
             row=db.execute("SELECT * FROM digital_assets WHERE id=?",(asset_id,)).fetchone()
         return dict(row) if row else None
 
+    def digital_asset_for_sku(self, project_id, sku):
+        with self.db() as db:
+            row=db.execute(
+                "SELECT * FROM digital_assets WHERE project_id=? AND sku=?",
+                (project_id,str(sku)),
+            ).fetchone()
+        return dict(row) if row else None
+
     def issue_digital_fulfillment(self, project_id, order_id, secret):
         if not secret or len(str(secret))<32:
             raise RuntimeError("Digital license signing secret must contain at least 32 characters")
@@ -625,6 +633,10 @@ class CommerceService:
         supplier_quote_id=kwargs.pop("supplier_quote_id",None)
         quantity=kwargs.pop("quantity",1)
         fulfillment_kind=kwargs.get("fulfillment_kind","digital")
+        if fulfillment_kind=="hybrid" and not self.repository.digital_asset_for_sku(
+            kwargs["project_id"],kwargs.get("sku")
+        ):
+            raise ValueError("Hybrid orders require a registered digital asset for the SKU")
         if fulfillment_kind in ("physical","hybrid"):
             if not supplier_quote_id:
                 raise ValueError("Physical/hybrid orders require an owner-verified supplier quote")
@@ -654,6 +666,8 @@ class CommerceService:
             raise ValueError("success_url must include Stripe's CHECKOUT_SESSION_ID placeholder")
         if not idempotency_key or len(str(idempotency_key))>200:
             raise ValueError("A stable checkout idempotency key is required")
+        if fulfillment_kind in ("digital","hybrid") and not self.repository.digital_asset_for_sku(project_id,sku):
+            raise ValueError("Checkout requires a registered, integrity-verified digital asset for the SKU")
         for value in (success_url,cancel_url):
             SourceVerifier._validate_url(value)
         experiment=None
