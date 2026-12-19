@@ -10,9 +10,9 @@ All tables are created with idempotent `CREATE TABLE IF NOT EXISTS` migrations i
 
 | Domain | Tables | Purpose |
 |---|---|---|
-| Demand | `demand_experiments`, `demand_events`, `demand_conversions` | Landing-page, waitlist, verified email, checkout and purchase events; deduplication and provenance hashes |
+| Demand | `demand_experiments` (hashed tracking token), `demand_events`, `demand_conversions` | Public landing-page events, waitlist, verified email, checkout and purchase events; deduplication and provenance hashes |
 | Sourcing | `supplier_quotes`, `supplier_quote_verifications` | RFQ intake, supplier/source identity, quote document hash, owner verification |
-| Dataset promotion | `dataset_promotion_decisions`, `dataset_promotions` | Versioned Trusted-project schema/anomaly decisions and immutable successful promotions |
+| Dataset promotion | `dataset_promotion_policies`, `dataset_promotion_decisions`, `dataset_promotions` | One-time field-to-claim schema policy, versioned Trusted-project anomaly decisions and immutable successful promotions |
 | Deployment | `deployments`, `deployment_health_checks` | Release/rollback target, scheduled health, TLS, smoke status and failure streak |
 | Commerce | `commerce_orders`, `commerce_events`, `commerce_checkout_sessions`, `commerce_order_transitions`, `commerce_order_supply`, `digital_assets`, `digital_fulfillments`, `digital_download_events` | Order state machine, signed event deduplication, Stripe session linkage, quote-bound purchase orders, signed download licenses and immutable transition/download history |
 | Ledger | `ledger_accounts`, `ledger_transactions`, `ledger_entries` | Double-entry, integer-minor-unit, source-hash-linked financial events |
