@@ -151,6 +151,40 @@ class DemandRepository:
             ))
         return {"status":"verified_conversion_recorded","source_hash":source_hash}
 
+    def fetch_search_intent(self, project_id, approval_id, payload):
+        if not self.store.project(project_id):
+            raise ValueError("Project not found")
+        if not self.action_gateway:
+            raise RuntimeError("Search intent API calls require ActionGateway")
+        if not isinstance(payload,dict) or not str(payload.get("keyword") or "").strip():
+            raise ValueError("Search intent request requires a keyword")
+        result = self.action_gateway.execute(
+            project_id,"fetch_search_intent",approval_id,payload
+        )
+        if not isinstance(result,dict) or not isinstance(result.get("keywords"),list):
+            raise ValueError("Search intent provider response must contain a keywords array")
+        source_url = str(result.get("source_url") or "").strip()
+        if not source_url.startswith("https://"):
+            raise ValueError("Search intent provider must return a public HTTPS source URL")
+        source_hash = hashlib.sha256(
+            json.dumps(result,sort_keys=True,separators=(",",":"),default=str).encode()
+        ).hexdigest()
+        if not 1 <= len(result["keywords"]) <= 100:
+            raise ValueError("Search intent provider returned an invalid keyword record count")
+        records=[]
+        for item in result["keywords"]:
+            if not isinstance(item,dict):
+                raise ValueError("Search intent keyword record must be an object")
+            records.append(self.record_search_intent(
+                project_id,item.get("keyword"),item.get("monthly_searches"),
+                item.get("cpc_minor"),item.get("currency","USD"),
+                source_url,source_hash,
+            ))
+        return {"status":"search_intent_snapshot_recorded",
+                "source_url":source_url,"source_hash":source_hash,
+                "record_count":len(records),"records":records,
+                "warning":"Search volume and CPC are intent/pricing signals, not validated customer demand."}
+
     def record_search_intent(self, project_id, keyword, monthly_searches, cpc_minor,
                              currency, source_url, source_hash):
         if not self.store.project(project_id):
