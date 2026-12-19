@@ -192,6 +192,11 @@ class AgentPerformanceRepository:
             if values:
                 averages[dimension] = round(sum(values) / len(values), 2)
         average = round(sum(row["total_score"] for row in recent) / len(recent), 2) if recent else None
+        last_three = recent[:3]
+        last_three_average = (
+            round(sum(row["total_score"] for row in last_three) / len(last_three), 2)
+            if last_three else None
+        )
         integrity_issues = sum(1 for row in evaluations if row["integrity_flag"])
         verified_outcomes = sum(1 for row in evaluations if row["outcome_verified"])
         level = "Apprentice"
@@ -206,18 +211,30 @@ class AgentPerformanceRepository:
             level = "Department Leader"
         strengths = [key for key, value in averages.items() if value >= 4.2]
         development = [key for key, value in averages.items() if value < 3.0]
+        if not evaluations:
+            management_action = "establish_baseline"
+            management_note = "Collect role-specific reviewed work before changing responsibility."
+        elif len(last_three) == 3 and last_three_average < 3.0:
+            management_action = "reduce_responsibility_and_coach"
+            management_note = "Three recent reviews are below the role standard; narrow assignments and require a documented improvement plan."
+        elif len(recent) >= 5 and average is not None and average >= 4.2 and integrity_issues == 0:
+            management_action = "consider_expanded_responsibility"
+            management_note = "Consistent high-quality work supports considering broader assignments; permissions remain separately governed."
+        else:
+            management_action = "maintain_current_scope"
+            management_note = "Continue current assignments and review the next evidence-backed deliverable."
         return {
             "agent": agent, "role_review_guide": ROLE_REVIEW_GUIDES.get(agent, "Evaluate only against this agent’s documented role charter."), "level": level, "evaluation_count": len(evaluations),
-            "recent_average": average, "dimension_averages": averages,
+            "recent_average": average, "last_three_average": last_three_average,\n            "dimension_averages": averages,
             "strengths": strengths, "development_areas": development,
             "verified_outcomes": verified_outcomes, "integrity_flags": integrity_issues,
             "recognition_count": len(recognitions),
-            "autonomy_permissions_changed": False,
+            "recommended_management_action": management_action,\n            "management_note": management_note,\n            "autonomy_permissions_changed": False,
             "permissions_note": "Recognition and advancement never grant action permissions or bypass owner approval.",
         }
 
     def profiles(self):
-        names = sorted({row["agent"] for row in self.evaluations()})
+        names = sorted(set(ROLE_REVIEW_GUIDES) | {row["agent"] for row in self.evaluations()})
         return [self.profile(name) for name in names]
 
     def recognitions(self, agent=None, limit=500):
