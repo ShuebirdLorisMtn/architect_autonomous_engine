@@ -214,6 +214,7 @@ class DNSProvider(ProviderAdapter):
 
 class HostingProvider(ProviderAdapter):
     key = "hosting"
+    verify_path = "v1/services"
 
 
 class StripeProvider(ProviderAdapter):
