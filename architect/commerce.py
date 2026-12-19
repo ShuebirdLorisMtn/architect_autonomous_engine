@@ -328,6 +328,15 @@ class CommerceService:
                 raise ValueError(name+" must be a public HTTPS URL")
         if "{CHECKOUT_SESSION_ID}" not in success_url:
             raise ValueError("success_url must include Stripe's CHECKOUT_SESSION_ID placeholder")
+        if not idempotency_key or len(str(idempotency_key))>200:
+            raise ValueError("A stable checkout idempotency key is required")
+        for value in (success_url,cancel_url):
+            SourceVerifier._validate_url(value)
+        experiment=None
+        if experiment_id:
+            experiment=self.demand.get_experiment(experiment_id) if self.demand else None
+            if not experiment or experiment["project_id"]!=project_id:
+                raise ValueError("Checkout experiment must belong to the same project workspace")
         order=self.create_order(
             project_id=project_id,order_reference=order_reference,
             amount_minor=amount_minor,currency=currency,customer_ref=customer_ref,
@@ -335,9 +344,6 @@ class CommerceService:
         )
         metadata={"project_id":project_id,"order_id":order["id"]}
         if experiment_id:
-            experiment=self.demand.get_experiment(experiment_id) if self.demand else None
-            if not experiment or experiment["project_id"]!=project_id:
-                raise ValueError("Checkout experiment must belong to the same project workspace")
             metadata["experiment_id"]=experiment_id
         line_item={
             "price_data":{
