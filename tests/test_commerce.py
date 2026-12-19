@@ -206,13 +206,25 @@ class CommerceTests(unittest.TestCase):
         asset_root.mkdir()
         (asset_root/"guide.pdf").write_bytes(b"hybrid digital companion")
         class HybridGateway:
-            def __init__(self,provider): self.provider=provider; self.calls=[]
+            def __init__(self,provider,store,project_id):
+                self.provider=provider
+                self.calls=[]
+                store.set_trust(project_id,"TRUSTED")
+                store.configure_action_budget(project_id,100,50,"USD")
+                store.set_emergency_stop(False)
+                self.gateway=ActionGateway(store)
+                self.gateway.register("fulfill_digital",provider)
+                self.store=store
+                self.project_id=project_id
             def execute(self,project_id,action,approval_id,payload):
                 self.calls.append((action,approval_id,payload))
                 if action=="fulfill_digital":
-                    return self.provider.execute(payload)
+                    approval=self.store.request_action_approval(
+                        project_id,action,payload,"Test digital fulfillment approval")
+                    self.store.decide_approval(approval,"approved")
+                    return self.gateway.execute(project_id,action,approval,payload)
                 return {"status":"purchase_order_accepted","purchase_order_id":"po-hybrid-1"}
-        gateway=HybridGateway(None)
+        gateway=HybridGateway(None,self.store,self.project["id"])
         service=CommerceService(
             self.path,action_gateway=gateway,stripe_secret="stripe-test-secret",
             fulfillment_secret="fulfillment-test-secret",store=self.store,
