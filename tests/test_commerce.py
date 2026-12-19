@@ -8,7 +8,7 @@ from pathlib import Path
 
 from architect.commerce import CommerceService
 from architect.actions import ActionGateway
-from architect.providers import StripeProvider
+from architect.providers import StripeProvider, DigitalFulfillmentProvider
 from architect.store import Store
 from architect.sourcing import SourcingRepository
 
@@ -180,6 +180,76 @@ class CommerceTests(unittest.TestCase):
                 amount_minor=9000,currency="USD",customer_ref="provider-contact",
                 sku="physical-widget",fulfillment_kind="physical",
             )
+
+
+    def test_hybrid_order_requires_both_supplier_dispatch_and_digital_license_before_completion(self):
+        class Verifier:
+            def verify_url(self,url):
+                return {"status":"reachable_metadata_only","domain":"hybrid-supplier.example",
+                        "http_status":200,"content_sha256":"b"*64}
+        sourcing=SourcingRepository(self.path,source_verifier=Verifier())
+        quote=sourcing.ingest_quote(
+            project_id=self.project["id"],supplier_name="Hybrid Supplier",
+            supplier_domain="hybrid-supplier.example",
+            source_url="https://hybrid-supplier.example/quote",
+            quote_reference="HYBRID-QUOTE-1",unit_cost="8.00",currency="USD",
+            moq=1,lead_time_days=5,sla="Tracked physical delivery",
+            quote_document="Verified hybrid supplier quote. "*5,
+        )
+        sourcing.verify_quote(quote["id"],"Owner verified hybrid supplier quote")
+        asset_root=Path(self.tmp.name)/"hybrid-assets"
+        asset_root.mkdir()
+        (asset_root/"guide.pdf").write_bytes(b"hybrid digital companion")
+        class HybridGateway:
+            def __init__(self,provider): self.provider=provider; self.calls=[]
+            def execute(self,project_id,action,approval_id,payload):
+                self.calls.append((action,approval_id,payload))
+                if action=="fulfill_digital":
+                    return self.provider.execute(payload)
+                return {"status":"purchase_order_accepted","purchase_order_id":"po-hybrid-1"}
+        gateway=HybridGateway(None)
+        service=CommerceService(
+            self.path,action_gateway=gateway,stripe_secret="stripe-test-secret",
+            fulfillment_secret="fulfillment-test-secret",store=self.store,
+            digital_asset_root=asset_root,
+            digital_license_secret="hybrid-license-secret-32-characters",
+        )
+        service.register_digital_asset(
+            self.project["id"],"hybrid-pack","guide.pdf",max_downloads=2
+        )
+        gateway.provider=DigitalFulfillmentProvider(
+            service.repository,"hybrid-license-secret-32-characters"
+        )
+        order=service.create_order(
+            project_id=self.project["id"],order_reference="hybrid-order-1",
+            amount_minor=7500,currency="USD",customer_ref="hybrid-customer",
+            sku="hybrid-pack",fulfillment_kind="hybrid",
+            supplier_quote_id=quote["id"],quantity=2,
+        )
+        payment=self.stripe_event("evt-hybrid-paid","payment_intent.succeeded",{
+            "metadata":{"project_id":self.project["id"],"order_id":order["id"]},
+            "amount_received":7500,"currency":"usd",
+        })
+        service.handle_stripe_webhook(payment,stripe_signed(payment))
+        result=service.dispatch_fulfillment(
+            self.project["id"],"supplier-owner-approval",order["id"],"hybrid-dispatch-1"
+        )
+        self.assertEqual(result["status"],"hybrid_fulfillment_started")
+        self.assertEqual(result["order"]["state"],"fulfilling")
+        self.assertEqual([call[0] for call in gateway.calls],
+                         ["supplier_purchase_order","fulfill_digital"])
+        completion=json.dumps({
+            "id":"evt-hybrid-physical-complete","type":"fulfillment.completed",
+            "project_id":self.project["id"],"order_id":order["id"],
+        },sort_keys=True).encode()
+        completed=service.handle_fulfillment_webhook(
+            completion,hmac_signature(completion,"fulfillment-test-secret")
+        )
+        self.assertEqual(completed["order"]["state"],"fulfilled")
+        token=result["download_url"].rsplit("/",1)[-1]
+        content,name=service.download_digital_asset(token)
+        self.assertEqual(content,b"hybrid digital companion")
+        self.assertEqual(name,"guide.pdf")
 
     def test_signed_payment_posts_balanced_ledger_and_replay_is_idempotent(self):
         self.authorize()
