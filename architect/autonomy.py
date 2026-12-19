@@ -56,11 +56,12 @@ def evaluate_policy_action(action_name, trust_level, payload, settings):
     approval_threshold = float(getattr(settings, "policy_approval_required_above_usd", 0))
     if amount > max_single or amount > approval_threshold:
         return {"allowed": False, "reason": "owner_approval_threshold_exceeded"}
-    if action_name in {"deploy_staging", "deploy_preview"} and payload.get("environment") != "staging":
+    if action_name in {"deploy_staging", "deploy_preview", "deploy_static_site", "deploy_container"} and payload.get("environment") != "staging":
         return {"allowed": False, "reason": "only_staging_deployments_are_policy_eligible"}
     if action_name in {"purchase", "supplier_purchase_order", "domain_purchase",
                        "payout_bank_link", "exit_transfer", "send_marketing_email",
-                       "supplier_rfq", "production_deploy", "change_billing",
+                       "supplier_rfq", "supplier_purchase_order", "production_deploy",
+                       "delete_dns_record", "configure_stripe_webhook", "change_billing",
                        "setup_payment_account"}:
         return {"allowed": False, "reason": "high_risk_action_requires_owner_approval"}
     return {
