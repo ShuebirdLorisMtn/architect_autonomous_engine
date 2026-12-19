@@ -1,6 +1,7 @@
 """Supplier RFQ and quote evidence lifecycle. All outreach is delegated to ActionGateway."""
 import hashlib
 import json
+import math
 import sqlite3
 import uuid
 from datetime import datetime, timezone
@@ -42,6 +43,14 @@ class SourcingRepository:
                 BEFORE DELETE ON supplier_quotes BEGIN
                     SELECT RAISE(ABORT,'Supplier quote evidence is immutable');
                 END;
+                CREATE TABLE IF NOT EXISTS supplier_quote_verifications(
+                    id TEXT PRIMARY KEY, quote_id TEXT NOT NULL, verification_note TEXT NOT NULL,
+                    verifier TEXT NOT NULL, created_at TEXT NOT NULL,
+                    FOREIGN KEY(quote_id) REFERENCES supplier_quotes(id)
+                );
+                CREATE INDEX IF NOT EXISTS idx_supplier_quote_verifications ON supplier_quote_verifications(quote_id,created_at);
+                CREATE TRIGGER IF NOT EXISTS prevent_supplier_quote_verification_update BEFORE UPDATE ON supplier_quote_verifications BEGIN SELECT RAISE(ABORT,'Supplier quote verification events are immutable'); END;
+                CREATE TRIGGER IF NOT EXISTS prevent_supplier_quote_verification_delete BEFORE DELETE ON supplier_quote_verifications BEGIN SELECT RAISE(ABORT,'Supplier quote verification events are immutable'); END;
                 CREATE TABLE IF NOT EXISTS supplier_comparisons(
                     id TEXT PRIMARY KEY, project_id TEXT NOT NULL, quote_ids_json TEXT NOT NULL,
                     result_json TEXT NOT NULL, result_hash TEXT NOT NULL, created_at TEXT NOT NULL
@@ -82,7 +91,7 @@ class SourcingRepository:
             cost = float(unit_cost)
         except (TypeError, ValueError):
             raise ValueError("Unit cost, MOQ and lead time must be valid numbers")
-        if moq < 1 or lead_time_days < 0 or cost < 0 or cost != cost or cost == float("inf"):
+        if moq < 1 or lead_time_days < 0 or not math.isfinite(cost) or cost < 0:
             raise ValueError("Unit cost must be finite and non-negative; MOQ positive; lead time non-negative")
         if len(str(currency)) != 3 or not str(currency).isalpha():
             raise ValueError("Currency must be a three-letter code")
@@ -108,7 +117,7 @@ class SourcingRepository:
         }, sort_keys=True, separators=(",", ":"))
         quote_id = str(uuid.uuid4())
         with self._db() as db:
-            db.execute("""INSERT INTO supplier_quotes VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", (
+            db.execute("""INSERT INTO supplier_quotes VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", (
                 quote_id, project_id, supplier_name.strip(), actual, source_url,
                 verification["status"], hashlib.sha256(canonical.encode()).hexdigest(),
                 quote_reference.strip(), str(cost), currency.upper(), moq, lead_time_days,
@@ -122,26 +131,32 @@ class SourcingRepository:
         if verifier != "owner" or not str(verification_note or "").strip():
             raise ValueError("Supplier quote verification requires an owner and a verification note")
         with self._db() as db:
-            cur = db.execute(
-                "UPDATE supplier_quotes SET verification_status='owner_verified',verification_note=? "
-                "WHERE id=? AND verification_status='pending_owner_verification'",
-                (str(verification_note).strip(), quote_id),
-            )
-            if cur.rowcount != 1:
-                raise ValueError("Quote not found or already verified")
+            exists = db.execute("SELECT 1 FROM supplier_quotes WHERE id=?", (quote_id,)).fetchone()
+            if not exists:
+                raise ValueError("Quote not found")
+            prior = db.execute("SELECT 1 FROM supplier_quote_verifications WHERE quote_id=? LIMIT 1", (quote_id,)).fetchone()
+            if prior:
+                raise ValueError("Quote is already owner-verified")
+            db.execute("INSERT INTO supplier_quote_verifications VALUES(?,?,?,?,?)",
+                       (str(uuid.uuid4()), quote_id, str(verification_note).strip(), verifier, _now()))
         return self.get_quote(quote_id)
 
     def get_quote(self, quote_id):
         with self._db() as db:
-            row = db.execute("SELECT * FROM supplier_quotes WHERE id=?", (quote_id,)).fetchone()
+            row = db.execute("""SELECT q.*,CASE WHEN v.id IS NULL THEN 'pending_owner_verification'
+                ELSE 'owner_verified' END AS verification_status,
+                COALESCE(v.verification_note,q.verification_note) AS verification_note
+                FROM supplier_quotes q LEFT JOIN supplier_quote_verifications v ON v.quote_id=q.id
+                WHERE q.id=? ORDER BY v.created_at DESC LIMIT 1""", (quote_id,)).fetchone()
         return dict(row) if row else None
 
     def list_quotes(self, project_id):
         with self._db() as db:
-            rows = db.execute(
-                "SELECT * FROM supplier_quotes WHERE project_id=? ORDER BY created_at DESC",
-                (project_id,),
-            ).fetchall()
+            rows = db.execute("""SELECT q.*,CASE WHEN v.id IS NULL THEN 'pending_owner_verification'
+                ELSE 'owner_verified' END AS verification_status,
+                COALESCE(v.verification_note,q.verification_note) AS verification_note
+                FROM supplier_quotes q LEFT JOIN supplier_quote_verifications v ON v.quote_id=q.id
+                WHERE q.project_id=? ORDER BY q.created_at DESC""", (project_id,)).fetchall()
         return [dict(row) for row in rows]
 
     def compare_quotes(self, project_id, quote_ids):
@@ -149,10 +164,9 @@ class SourcingRepository:
         if len(ids) < 2:
             raise ValueError("At least two supplier quotes are required for comparison")
         with self._db() as db:
-            rows = db.execute(
-                "SELECT * FROM supplier_quotes WHERE project_id=? AND verification_status='owner_verified'",
-                (project_id,),
-            ).fetchall()
+            rows = db.execute("""SELECT q.*,v.verification_note,'owner_verified' AS verification_status
+                FROM supplier_quotes q JOIN supplier_quote_verifications v ON v.quote_id=q.id
+                WHERE q.project_id=?""", (project_id,)).fetchall()
         by_id = {row["id"]: dict(row) for row in rows}
         if any(item not in by_id for item in ids):
             raise ValueError("Every compared quote must be owner-verified and belong to this project")
