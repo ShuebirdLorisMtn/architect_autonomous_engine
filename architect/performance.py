@@ -225,11 +225,14 @@ class AgentPerformanceRepository:
             management_note = "Continue current assignments and review the next evidence-backed deliverable."
         return {
             "agent": agent, "role_review_guide": ROLE_REVIEW_GUIDES.get(agent, "Evaluate only against this agent’s documented role charter."), "level": level, "evaluation_count": len(evaluations),
-            "recent_average": average, "last_three_average": last_three_average,\n            "dimension_averages": averages,
+            "recent_average": average, "last_three_average": last_three_average,
+            "dimension_averages": averages,
             "strengths": strengths, "development_areas": development,
             "verified_outcomes": verified_outcomes, "integrity_flags": integrity_issues,
             "recognition_count": len(recognitions),
-            "recommended_management_action": management_action,\n            "management_note": management_note,\n            "autonomy_permissions_changed": False,
+            "recommended_management_action": management_action,
+            "management_note": management_note,
+            "autonomy_permissions_changed": False,
             "permissions_note": "Recognition and advancement never grant action permissions or bypass owner approval.",
         }
 
