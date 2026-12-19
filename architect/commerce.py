@@ -96,6 +96,30 @@ class CommerceRepository:
                 );
                 CREATE INDEX IF NOT EXISTS idx_commerce_orders_project
                     ON commerce_orders(project_id,state,created_at);
+                CREATE TABLE IF NOT EXISTS digital_assets(
+                    id TEXT PRIMARY KEY, project_id TEXT NOT NULL, sku TEXT NOT NULL,
+                    file_path TEXT NOT NULL, file_name TEXT NOT NULL, sha256 TEXT NOT NULL,
+                    size_bytes INTEGER NOT NULL, max_downloads INTEGER NOT NULL,
+                    created_at TEXT NOT NULL, UNIQUE(project_id,sku)
+                );
+                CREATE TABLE IF NOT EXISTS digital_fulfillments(
+                    id TEXT PRIMARY KEY, project_id TEXT NOT NULL, order_id TEXT NOT NULL,
+                    asset_id TEXT NOT NULL, token_hash TEXT NOT NULL, expires_at TEXT NOT NULL,
+                    downloads_remaining INTEGER NOT NULL, created_at TEXT NOT NULL,
+                    UNIQUE(project_id,order_id)
+                );
+                CREATE TABLE IF NOT EXISTS digital_download_events(
+                    id TEXT PRIMARY KEY, fulfillment_id TEXT NOT NULL, event_hash TEXT NOT NULL,
+                    downloaded_at TEXT NOT NULL
+                );
+                CREATE TRIGGER IF NOT EXISTS prevent_digital_asset_update
+                BEFORE UPDATE ON digital_assets BEGIN SELECT RAISE(ABORT,'Digital asset records are immutable'); END;
+                CREATE TRIGGER IF NOT EXISTS prevent_digital_asset_delete
+                BEFORE DELETE ON digital_assets BEGIN SELECT RAISE(ABORT,'Digital asset records are immutable'); END;
+                CREATE TRIGGER IF NOT EXISTS prevent_digital_download_event_update
+                BEFORE UPDATE ON digital_download_events BEGIN SELECT RAISE(ABORT,'Digital download events are immutable'); END;
+                CREATE TRIGGER IF NOT EXISTS prevent_digital_download_event_delete
+                BEFORE DELETE ON digital_download_events BEGIN SELECT RAISE(ABORT,'Digital download events are immutable'); END;
                 CREATE TABLE IF NOT EXISTS commerce_order_transitions(
                     id TEXT PRIMARY KEY, project_id TEXT NOT NULL, order_id TEXT NOT NULL,
                     from_state TEXT, to_state TEXT NOT NULL, provider_event_id TEXT NOT NULL,
@@ -183,6 +207,105 @@ class CommerceRepository:
         with self.db() as db:
             row = db.execute("SELECT * FROM commerce_orders WHERE id=?", (order_id,)).fetchone()
         return dict(row) if row else None
+
+    def register_digital_asset(self, project_id, sku, file_path, file_name,
+                               sha256, size_bytes, max_downloads=3):
+        if len(str(sha256))!=64 or any(ch not in "0123456789abcdef" for ch in str(sha256).lower()):
+            raise ValueError("Digital asset requires a SHA-256 digest")
+        if int(size_bytes)<1 or int(size_bytes)>100*1024*1024:
+            raise ValueError("Digital asset size must be between 1 byte and 100 MB")
+        if int(max_downloads)<1 or int(max_downloads)>20:
+            raise ValueError("Digital asset download limit must be between 1 and 20")
+        asset_id=str(uuid.uuid4())
+        with self.db() as db:
+            db.execute("INSERT INTO digital_assets VALUES(?,?,?,?,?,?,?,?,?)",(
+                asset_id,project_id,str(sku),str(file_path),str(file_name),
+                str(sha256).lower(),int(size_bytes),int(max_downloads),_now(),
+            ))
+        return self.digital_asset(asset_id)
+
+    def digital_asset(self, asset_id):
+        with self.db() as db:
+            row=db.execute("SELECT * FROM digital_assets WHERE id=?",(asset_id,)).fetchone()
+        return dict(row) if row else None
+
+    def issue_digital_fulfillment(self, project_id, order_id, secret):
+        if not secret or len(str(secret))<32:
+            raise RuntimeError("Digital license signing secret must contain at least 32 characters")
+        order=self.get_order(order_id)
+        if not order or order["project_id"]!=project_id or order["state"]!="paid":
+            raise ValueError("Digital fulfillment requires a paid order in this project")
+        with self.db() as db:
+            existing=db.execute(
+                "SELECT * FROM digital_fulfillments WHERE project_id=? AND order_id=?",
+                (project_id,order_id),
+            ).fetchone()
+            if existing:
+                return {"status":"digital_license_issued","fulfillment_id":existing["id"]}
+            asset=db.execute(
+                "SELECT * FROM digital_assets WHERE project_id=? AND sku=?",
+                (project_id,order["sku"]),
+            ).fetchone()
+            if not asset:
+                raise ValueError("No verified digital asset is registered for this project SKU")
+            fulfillment_id=str(uuid.uuid4())
+            token=hmac.new(
+                str(secret).encode(),(fulfillment_id+":"+order_id).encode(),hashlib.sha256
+            ).hexdigest()
+            token_hash=hashlib.sha256(token.encode()).hexdigest()
+            expires=(datetime.now(timezone.utc)+timedelta(days=30)).isoformat()
+            db.execute("INSERT INTO digital_fulfillments VALUES(?,?,?,?,?,?,?,?)",(
+                fulfillment_id,project_id,order_id,asset["id"],token_hash,
+                expires,asset["max_downloads"],_now(),
+            ))
+        return {"status":"digital_license_issued","fulfillment_id":fulfillment_id}
+
+    def digital_download_token(self, fulfillment_id, secret):
+        if not secret or len(str(secret))<32:
+            raise RuntimeError("Digital license signing secret is not configured")
+        with self.db() as db:
+            row=db.execute(
+                "SELECT order_id FROM digital_fulfillments WHERE id=?",(fulfillment_id,)
+            ).fetchone()
+        if not row:
+            raise ValueError("Digital fulfillment not found")
+        return hmac.new(
+            str(secret).encode(),(fulfillment_id+":"+row["order_id"]).encode(),hashlib.sha256
+        ).hexdigest()
+
+    def resolve_digital_download(self, token, secret, consume=False):
+        if not token or len(str(token))!=64 or not secret or len(str(secret))<32:
+            raise PermissionError("Digital download token is invalid")
+        token_hash=hashlib.sha256(str(token).encode()).hexdigest()
+        with self.db() as db:
+            row=db.execute("""
+                SELECT f.*,a.file_path,a.file_name,a.sha256,a.size_bytes
+                FROM digital_fulfillments f JOIN digital_assets a ON a.id=f.asset_id
+                WHERE f.token_hash=?
+            """,(token_hash,)).fetchone()
+            if not row:
+                raise PermissionError("Digital download token is invalid")
+            expected=hmac.new(
+                str(secret).encode(),(row["id"]+":"+row["order_id"]).encode(),hashlib.sha256
+            ).hexdigest()
+            if not hmac.compare_digest(expected,str(token)):
+                raise PermissionError("Digital download token is invalid")
+            if row["expires_at"]<=_now() or row["downloads_remaining"]<1:
+                raise PermissionError("Digital download token has expired or reached its download limit")
+            result=dict(row)
+            if consume:
+                cursor=db.execute(
+                    "UPDATE digital_fulfillments SET downloads_remaining=downloads_remaining-1 "
+                    "WHERE id=? AND downloads_remaining>0",(row["id"],),
+                )
+                if cursor.rowcount!=1:
+                    raise PermissionError("Digital download limit has been reached")
+                event_hash=hashlib.sha256((row["id"]+":"+str(row["downloads_remaining"])).encode()).hexdigest()
+                db.execute("INSERT INTO digital_download_events VALUES(?,?,?,?)",(
+                    str(uuid.uuid4()),row["id"],event_hash,_now(),
+                ))
+                result["downloads_remaining"]=row["downloads_remaining"]-1
+        return result
 
     def record_checkout_session(self, project_id, order_id, provider_session_id,
                                 checkout_url, idempotency_key, response_hash):
