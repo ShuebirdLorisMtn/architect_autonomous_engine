@@ -32,5 +32,9 @@ class Settings:
     policy_supplier_min_verified_quotes: int = int(os.getenv("ARCHITECT_POLICY_SUPPLIER_MIN_VERIFIED_QUOTES", "2"))
     policy_min_roas: float = float(os.getenv("ARCHITECT_POLICY_MIN_ROAS", "1.5"))
     policy_max_cac_usd: float = float(os.getenv("ARCHITECT_POLICY_MAX_CAC_USD", "0"))
+    policy_dataset_auto_promote_enabled: bool = os.getenv("ARCHITECT_POLICY_DATASET_AUTO_PROMOTE_ENABLED", "false").lower() == "true"
+    policy_dataset_min_records: int = int(os.getenv("ARCHITECT_POLICY_DATASET_MIN_RECORDS", "10"))
+    policy_dataset_max_missing_ratio: float = float(os.getenv("ARCHITECT_POLICY_DATASET_MAX_MISSING_RATIO", "0.02"))
+    policy_dataset_max_outlier_ratio: float = float(os.getenv("ARCHITECT_POLICY_DATASET_MAX_OUTLIER_RATIO", "0.05"))
 
 SETTINGS = Settings()
