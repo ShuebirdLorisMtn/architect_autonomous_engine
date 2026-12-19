@@ -77,6 +77,12 @@ class AutonomousLifecycleTests(unittest.TestCase):
             policy_min_roas=1.5,policy_max_cac_usd=0,
         )
         self.venture=VentureRepository(self.path)
+        self.signals=self.venture.record_market_signals([{
+            "topic":"Industrial operators report repeated manual reporting burden",
+            "source":"sandbox_industry_signal","signal_type":"industry_news",
+            "approx_traffic":None,"source_url":"https://signals.example/industry",
+        }],geography="US")
+        self.assertEqual(len(self.signals),1)
         self.opportunity=self.venture.create_opportunity(
             "Verified industrial templates","Repeated manual reporting pain",
             "Small industrial operators","United States",
