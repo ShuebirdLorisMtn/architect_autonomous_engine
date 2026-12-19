@@ -31,6 +31,8 @@ from .source_verification import SourceVerifier
 from .logging_config import configure_json_logging
 from urllib.parse import urlparse, parse_qs
 
+LOG = logging.getLogger(__name__)
+
 LOG=logging.getLogger("architect.server")
 
 class ArchitectHTTPServer(ThreadingHTTPServer):
