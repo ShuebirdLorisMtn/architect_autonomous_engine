@@ -143,13 +143,24 @@ class DemandRepository:
             raise ValueError("Verified conversion requires event, customer, source hash and verification provenance")
         if len(source_hash) != 64 or len(customer_hash) != 64:
             raise ValueError("Source and customer hashes must be SHA-256")
+        evidence_ref=str(uuid.uuid4())
         with self.db() as db:
             db.execute("INSERT INTO demand_events VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", (
-                str(uuid.uuid4()), experiment["project_id"], experiment_id, event_id,
+                evidence_ref, experiment["project_id"], experiment_id, event_id,
                 event_type, str(source)[:200], json.dumps(utm or {},sort_keys=True),
                 None, customer_hash, 1, verification_method, source_hash, _now(),
             ))
-        return {"status":"verified_conversion_recorded","source_hash":source_hash}
+        if self.store:
+            self.store.record_learning(
+                scope="project",project_id=experiment["project_id"],
+                event_type="success",trigger="Verified demand conversion: "+event_type,
+                action_taken="Recorded a customer conversion from "+str(source),
+                observed_result="Verified conversion event "+event_id+" with SHA-256 "+source_hash,
+                lesson="This conversion is verified demand evidence for this experiment; do not generalize it beyond the recorded cohort or source.",
+                evidence_ref=evidence_ref,evidence_class="verified_fact",
+            )
+        return {"status":"verified_conversion_recorded","source_hash":source_hash,
+                "evidence_ref":evidence_ref}
 
     def fetch_search_intent(self, project_id, approval_id, payload):
         if not self.store.project(project_id):
