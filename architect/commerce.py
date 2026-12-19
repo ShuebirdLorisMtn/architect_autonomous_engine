@@ -48,6 +48,28 @@ def verify_stripe_signature(raw_body, signature_header, secret, tolerance=300, n
     return hashlib.sha256(raw_body).hexdigest()
 
 
+def verify_stripe_signature(raw_body, signature_header, secret, tolerance_seconds=300, now=None):
+    if not secret:
+        raise PermissionError("Stripe webhook secret is not configured")
+    values={}
+    for part in str(signature_header or "").split(","):
+        if "=" in part:
+            key,value=part.split("=",1)
+            values.setdefault(key.strip(),[]).append(value.strip())
+    try:
+        timestamp=int(values.get("t",[""])[0])
+    except (TypeError,ValueError):
+        raise PermissionError("Stripe signature timestamp is missing or invalid")
+    current=int(time.time() if now is None else now)
+    if abs(current-timestamp)>int(tolerance_seconds):
+        raise PermissionError("Stripe webhook signature timestamp is outside the permitted tolerance")
+    signed_payload=str(timestamp).encode("ascii")+b"."+raw_body
+    expected=hmac.new(secret.encode("utf-8"),signed_payload,hashlib.sha256).hexdigest()
+    if not any(hmac.compare_digest(expected,candidate) for candidate in values.get("v1",[])):
+        raise PermissionError("Stripe webhook signature is invalid")
+    return hashlib.sha256(raw_body).hexdigest()
+
+
 def verify_hmac_signature(raw_body, signature_header, secret):
     if not secret or not isinstance(raw_body, bytes) or not signature_header:
         raise ValueError("Webhook signing secret, raw body and signature are required")
