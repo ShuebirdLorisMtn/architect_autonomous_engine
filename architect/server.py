@@ -340,6 +340,16 @@ def make_handler(manager):
                     if len(parts)!=6: return self.send_json({"error":"Invalid asset verification path"},400)
                     return self.send_json(manager.exit_readiness.verify_asset(
                         parts[4],data.get("verification_note"),verifier="owner"))
+                if request_path.startswith("/api/opportunities/") and request_path.endswith("/promote"):
+                    parts=request_path.strip("/").split("/")
+                    if len(parts)!=6 or parts[3]!="evidence":
+                        return self.send_json({"error":"Invalid dataset promotion path"},400)
+                    result=manager.venture.promote_dataset(
+                        data.get("project_id"),parts[2],parts[4],
+                        data.get("source_fetch_id"),data.get("expected_fields"),
+                        data.get("claim_fields"),data.get("min_records"),
+                        data.get("max_missing_ratio"),data.get("max_outlier_ratio"))
+                    return self.send_json(result,200)
                 if request_path=="/api/demand/experiments":
                     item=manager.demand.create_experiment(
                         data.get("project_id"),data.get("experiment_type"),
