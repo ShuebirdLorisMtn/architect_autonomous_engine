@@ -285,7 +285,7 @@ class ExitReadinessRepository:
                 FROM ledger_entries e JOIN ledger_accounts a ON a.id=e.account_id
                 JOIN ledger_transactions t ON t.id=e.transaction_id
                 WHERE t.project_id=? ORDER BY t.posted_at,e.id
-            """, (business_id,))]
+            """, (business["project_id"],))]
         if not opportunity:
             raise ValueError("Opportunity provenance is missing for this business")
         ledger_hash = hashlib.sha256("|".join(row["source_hash"] for row in transactions).encode()).hexdigest()
