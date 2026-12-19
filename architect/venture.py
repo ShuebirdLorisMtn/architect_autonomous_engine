@@ -921,6 +921,11 @@ class VentureRepository:
                 "SELECT * FROM source_fetches WHERE id=? AND opportunity_id=? AND evidence_id=?",
                 (source_fetch_id,opportunity_id,evidence_id),
             ).fetchone()
+            latest_fetch = c.execute(
+                "SELECT id FROM source_fetches WHERE opportunity_id=? AND evidence_id=? "
+                "ORDER BY fetched_at DESC,id DESC LIMIT 1",
+                (opportunity_id,evidence_id),
+            ).fetchone()
             reason = "eligible"
             result = json.loads(fetch["result_json"]) if fetch else {}
             records = result.get("structured_records") or []
@@ -934,6 +939,8 @@ class VentureRepository:
                 reason = "opportunity_not_linked_to_trusted_project"
             elif not evidence or not fetch:
                 reason = "source_evidence_not_found"
+            elif not latest_fetch or latest_fetch["id"] != source_fetch_id:
+                reason = "source_fetch_is_not_latest"
             elif fetch["status"] != "reachable_dataset":
                 reason = "latest_source_is_not_a_structured_dataset"
             elif len(source_hash) != 64:
