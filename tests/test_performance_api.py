@@ -71,10 +71,19 @@ class AgentPerformanceAPITests(unittest.TestCase):
         })
         self.assertEqual(status, 201)
         self.assertEqual(recognition["status"], "recorded")
+        status, decision = self.request("/api/agent-performance/management-actions", {
+            "agent": "Content & Creative", "action": "expand_responsibility",
+            "reason": "Repeated high-quality creative delivery",
+            "evidence_ref": "review-series:creative-17", "decided_by": "Agency Manager",
+        })
+        self.assertEqual(status, 201)
+        self.assertEqual(decision["action"], "expand_responsibility")
         _, snapshot = self.request("/api/agent-performance")
         profile = next(x for x in snapshot["profiles"] if x["agent"] == "Content & Creative")
         self.assertEqual(profile["evaluation_count"], 1)
         self.assertEqual(profile["recognition_count"], 1)
+        self.assertEqual(profile["management_action_count"], 1)
+        self.assertEqual(snapshot["management_actions"][0]["id"], decision["id"])
         self.assertFalse(profile["autonomy_permissions_changed"])
 
     def test_review_endpoint_rejects_self_review_and_unverified_results(self):
