@@ -1,0 +1,128 @@
+import hashlib
+import json
+from contextvars import ContextVar
+
+from .autonomy import TrustLevel, evaluate_policy_action
+from .config import SETTINGS
+
+_GATEWAY_EXECUTION = ContextVar('architect_gateway_execution', default=False)
+
+
+def gateway_execution_active():
+    return _GATEWAY_EXECUTION.get()
+
+
+class ApprovalRequired(PermissionError):
+    pass
+
+
+class ActionGateway:
+    """Single choke point for outbound effects, policy approvals, budgets and audit hashes."""
+
+    def __init__(self, store):
+        self.store = store
+        self.adapters = {}
+
+    def register(self, action_name, adapter):
+        if not action_name or not callable(getattr(adapter, "execute", None)):
+            raise ValueError("Adapter must expose execute(payload)")
+        self.adapters[action_name] = adapter
+
+    def execute(self, project_id, action_name, approval_id, payload):
+        adapter = self.adapters.get(action_name)
+        if adapter is None:
+            raise RuntimeError("No verified integration adapter is registered for this action")
+        project = self.store.project(project_id)
+        if not project:
+            raise ValueError("Project not found")
+        controls = self.store.agency_controls()
+        if controls.get("emergency_stop", 1):
+            raise ApprovalRequired("Agency emergency stop is active; all external actions are blocked")
+        try:
+            trust = TrustLevel[project["trust_level"]]
+        except (KeyError, TypeError):
+            raise ApprovalRequired("Unknown trust level; external action is blocked")
+        if trust != TrustLevel.TRUSTED:
+            raise ApprovalRequired(
+                "External actions are disabled in Training and Proven; Trusted status is required"
+            )
+
+        policy_daily_limit = None
+        if approval_id is None:
+            decision = evaluate_policy_action(action_name, trust.name, payload, SETTINGS)
+            if not decision.get("allowed"):
+                self.store.record_policy_decision(
+                    project_id, action_name, payload,
+                    decision.get("policy_id","trusted_bounded_operations"),
+                    decision.get("policy_version","1"), False,
+                    decision.get("reason","policy_denied"),
+                    {"trust_level":trust.name},
+                )
+                raise ApprovalRequired(
+                    "A matching owner approval is required: " + str(decision.get("reason"))
+                )
+            budget = self.store.action_budget(project_id)
+            if not budget:
+                raise ApprovalRequired("Owner-configured project action budget is required")
+            policy_daily_limit = SETTINGS.policy_daily_action_budget_usd
+            if policy_daily_limit <= 0:
+                raise ApprovalRequired("A positive policy daily action ceiling must be configured")
+            if budget["currency"] != "USD":
+                raise ApprovalRequired("Policy-bounded actions currently require a USD project budget")
+            approval_id = self.store.create_policy_action_approval(
+                project_id, action_name, payload, decision["policy_id"],
+                decision["policy_version"], decision["reason"],
+                evidence={
+                    "trust_level": trust.name,
+                    "project_daily_budget": budget["daily_limit"],
+                    "policy_daily_ceiling": policy_daily_limit,
+                    "max_single_action": SETTINGS.policy_max_single_action_usd,
+                },
+            )
+
+        serialized_payload = json.dumps(
+            payload, sort_keys=True, separators=(",", ":"), default=str
+        )
+        payload_hash = hashlib.sha256(serialized_payload.encode()).hexdigest()
+        cost_amount = payload.get("approved_cost_amount") if isinstance(payload, dict) else None
+        cost_currency = payload.get("approved_cost_currency") if isinstance(payload, dict) else None
+        if not self.store.consume_action_approval(
+            project_id, approval_id, action_name, payload_hash,
+            cost_amount=cost_amount, cost_currency=cost_currency,
+            idempotency_key=payload.get("idempotency_key") if isinstance(payload, dict) else None,
+            policy_daily_limit=policy_daily_limit,
+        ):
+            raise ApprovalRequired(
+                "A matching, approved, unused owner or policy approval and budget reservation are required"
+            )
+        actor = self.store.approval_actor(approval_id)
+        self.store.event(project_id, "external_action.started", action_name)
+        token = _GATEWAY_EXECUTION.set(True)
+        try:
+            result = adapter.execute(payload)
+        except Exception:
+            self.store.record_action_audit(
+                project_id, approval_id, action_name, payload_hash, "failed",
+                actor=actor, trust_level=trust.name,
+                cost_amount=cost_amount, cost_currency=cost_currency,
+            )
+            self.store.event(project_id, "external_action.failed", action_name)
+            raise
+        finally:
+            _GATEWAY_EXECUTION.reset(token)
+        result_json = json.dumps(
+            result, sort_keys=True, separators=(",", ":"), default=str
+        )
+        result_hash = hashlib.sha256(result_json.encode()).hexdigest()
+        result_summary = json.dumps({
+            "result_type": type(result).__name__,
+            "result_keys": sorted(str(key) for key in result.keys()) if isinstance(result, dict) else [],
+        }, sort_keys=True)
+        self.store.record_action_audit(
+            project_id, approval_id, action_name, payload_hash,
+            "completed", result_hash, actor=actor,
+            trust_level=trust.name, result_summary=result_summary,
+            cost_amount=cost_amount, cost_currency=cost_currency,
+        )
+        self.store.event(project_id, "external_action.completed", action_name)
+        return result

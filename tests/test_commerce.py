@@ -1,0 +1,377 @@
+import hashlib
+import hmac
+import json
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+from architect.commerce import CommerceService
+from architect.actions import ActionGateway
+from architect.providers import StripeProvider, DigitalFulfillmentProvider
+from architect.store import Store
+from architect.sourcing import SourcingRepository
+
+
+def stripe_signed(body, secret="stripe-test-secret", timestamp=None):
+    timestamp = int(time.time()) if timestamp is None else int(timestamp)
+    signed = str(timestamp).encode() + b"." + body
+    signature = hmac.new(secret.encode(), signed, hashlib.sha256).hexdigest()
+    return "t=" + str(timestamp) + ",v1=" + signature
+
+
+def fulfillment_signed(body, secret="fulfillment-test-secret"):
+    return "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+
+
+class CommerceTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self.tmp.name) / "commerce.db"
+        self.store = Store(self.path)
+        self.project = self.store.create_project("Commerce sandbox", "verified payment test")
+        self.service = CommerceService(
+            self.path, stripe_secret="stripe-test-secret",
+            fulfillment_secret="fulfillment-test-secret", store=self.store,
+        )
+        self.order = self.service.create_order(
+            project_id=self.project["id"], order_reference="order-001",
+            amount_minor=5000, currency="USD", customer_ref="customer-hash",
+            sku="digital-license-1", fulfillment_kind="digital",
+        )
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def stripe_event(self, event_id, event_type, obj):
+        return json.dumps({"id":event_id, "type":event_type,
+                           "data":{"object":obj}}, sort_keys=True).encode()
+
+    def send_stripe(self, body, signature=None):
+        return self.service.handle_stripe_webhook(
+            body, signature or stripe_signed(body)
+        )
+
+    def authorize(self):
+        body = self.stripe_event("evt-auth-1", "payment_intent.amount_capturable_updated", {
+            "metadata":{"project_id":self.project["id"],"order_id":self.order["id"]},
+            "amount_capturable":5000,"currency":"usd",
+        })
+        self.send_stripe(body)
+
+
+    def test_stripe_checkout_session_is_created_through_trusted_gateway(self):
+        from dataclasses import replace
+        from unittest.mock import patch
+        class StripeTransport:
+            def __init__(self):
+                self.calls=[]
+            def request(self,method,url,token,payload,content_type="application/json"):
+                self.calls.append((method,url,payload,content_type))
+                return {"id":"cs_test_123","url":"https://checkout.stripe.com/c/pay/cs_test_123"}
+        self.store.set_trust(self.project["id"],"TRUSTED")
+        self.store.configure_action_budget(self.project["id"],100,20,"USD")
+        self.store.set_emergency_stop(False)
+        gateway=ActionGateway(self.store)
+        transport=StripeTransport()
+        gateway.register("create_checkout_session",StripeProvider(transport=transport))
+        from architect.config import SETTINGS
+        policy=replace(
+            SETTINGS,policy_autonomy_enabled=True,
+            policy_allowed_actions=("create_checkout_session",),
+            policy_max_single_action_usd=0,policy_daily_action_budget_usd=5,
+            policy_approval_required_above_usd=0,
+        )
+        digital_root=Path(self.tmp.name)/"checkout-assets"
+        digital_root.mkdir()
+        (digital_root/"license.pdf").write_bytes(b"license content")
+        service=CommerceService(
+            self.path,action_gateway=gateway,ledger=self.service.ledger,
+            stripe_secret="stripe-test-secret",fulfillment_secret="fulfillment-test-secret",
+            store=self.store,digital_asset_root=digital_root,
+            digital_license_secret="checkout-license-secret-32-characters",
+        )
+        service.register_digital_asset(self.project["id"],"digital-license","license.pdf")
+        with patch("architect.actions.SETTINGS",policy):
+            result=service.create_checkout_session(
+                self.project["id"],None,order_reference="checkout-order-1",
+                amount_minor=2500,currency="USD",customer_ref="provider-contact-1",
+                sku="digital-license",product_name="Digital license",
+                success_url="https://shop.example/success?session_id={CHECKOUT_SESSION_ID}",
+                cancel_url="https://shop.example/cancel",
+                idempotency_key="checkout-idem-1",
+            )
+        self.assertEqual(result["checkout_session"]["provider_session_id"],"cs_test_123")
+        self.assertEqual(transport.calls[0][0],"POST")
+        self.assertEqual(transport.calls[0][3],"application/x-www-form-urlencoded")
+        body=json.dumps({
+            "id":"evt-checkout-paid","type":"checkout.session.completed",
+            "data":{"object":{
+                "metadata":{"project_id":self.project["id"],"order_id":result["order"]["id"]},
+                "amount_total":2500,"currency":"usd","payment_status":"paid",
+            }},
+        },sort_keys=True).encode()
+        paid=service.handle_stripe_webhook(body,stripe_signed(body))
+        self.assertEqual(paid["order"]["state"],"paid")
+        self.assertEqual(
+            [row["to_state"] for row in service.repository.order_transitions(result["order"]["id"])],
+            ["created","authorized","paid"],
+        )
+        self.assertEqual(service.ledger.summary(self.project["id"])["gross_revenue"],25.0)
+
+    def test_stripe_signature_rejects_stale_timestamp_and_forgery(self):
+        body=self.stripe_event("evt-stale","payment_intent.succeeded",{
+            "metadata":{"project_id":self.project["id"],"order_id":self.order["id"]},
+            "amount_received":5000,"currency":"usd",
+        })
+        stale=stripe_signed(body,timestamp=int(time.time())-1000)
+        with self.assertRaisesRegex(PermissionError,"outside the permitted tolerance"):
+            self.service.handle_stripe_webhook(body,stale)
+        with self.assertRaisesRegex(PermissionError,"invalid"):
+            self.service.handle_stripe_webhook(body,"t="+str(int(time.time()))+",v1="+"0"*64)
+
+
+    def test_physical_purchase_order_requires_verified_quote_and_exact_budget(self):
+        class Verifier:
+            def verify_url(self,url):
+                return {"status":"reachable_metadata_only","domain":"supplier.example",
+                        "http_status":200,"content_sha256":"a"*64}
+        sourcing=SourcingRepository(self.path,source_verifier=Verifier())
+        quote=sourcing.ingest_quote(
+            project_id=self.project["id"],supplier_name="Physical Supplier",
+            supplier_domain="supplier.example",source_url="https://supplier.example/quote",
+            quote_reference="PO-QUOTE-1",unit_cost="12.50",currency="USD",
+            moq=2,lead_time_days=7,sla="Tracked delivery",
+            quote_document="Verified supplier quote evidence. "*5,
+        )
+        sourcing.verify_quote(quote["id"],"Owner verified supplier quote")
+        class CaptureGateway:
+            def __init__(self): self.calls=[]
+            def execute(self,project_id,action,approval_id,payload):
+                self.calls.append((project_id,action,approval_id,payload))
+                return {"status":"sandbox_accepted","purchase_order_id":"po-1"}
+        gateway=CaptureGateway()
+        service=CommerceService(
+            self.path,action_gateway=gateway,stripe_secret="stripe-test-secret",
+            fulfillment_secret="fulfillment-test-secret",store=self.store,
+        )
+        order=service.create_order(
+            project_id=self.project["id"],order_reference="physical-order-1",
+            amount_minor=9000,currency="USD",customer_ref="provider-contact-physical",
+            sku="physical-widget",fulfillment_kind="physical",
+            supplier_quote_id=quote["id"],quantity=3,
+        )
+        payment=self.stripe_event("evt-physical-paid","payment_intent.succeeded",{
+            "metadata":{"project_id":self.project["id"],"order_id":order["id"]},
+            "amount_received":9000,"currency":"usd",
+        })
+        service.handle_stripe_webhook(payment,stripe_signed(payment))
+        result=service.dispatch_fulfillment(
+            self.project["id"],"owner-approval-physical",order["id"],"po-idempotency-1"
+        )
+        self.assertEqual(result["status"],"sandbox_accepted")
+        call=gateway.calls[0]
+        self.assertEqual(call[1],"supplier_purchase_order")
+        self.assertEqual(call[2],"owner-approval-physical")
+        self.assertEqual(call[3]["purchase_order_total_minor"],3750)
+        self.assertEqual(call[3]["quantity"],3)
+        self.assertEqual(call[3]["approved_cost_amount"],"37.5")
+        self.assertEqual(call[3]["supplier_quote_id"],quote["id"])
+
+    def test_physical_order_cannot_be_created_without_verified_supplier_quote(self):
+        with self.assertRaisesRegex(ValueError,"owner-verified supplier quote"):
+            self.service.create_order(
+                project_id=self.project["id"],order_reference="physical-no-quote",
+                amount_minor=9000,currency="USD",customer_ref="provider-contact",
+                sku="physical-widget",fulfillment_kind="physical",
+            )
+
+
+    def test_hybrid_order_requires_both_supplier_dispatch_and_digital_license_before_completion(self):
+        class Verifier:
+            def verify_url(self,url):
+                return {"status":"reachable_metadata_only","domain":"hybrid-supplier.example",
+                        "http_status":200,"content_sha256":"b"*64}
+        sourcing=SourcingRepository(self.path,source_verifier=Verifier())
+        quote=sourcing.ingest_quote(
+            project_id=self.project["id"],supplier_name="Hybrid Supplier",
+            supplier_domain="hybrid-supplier.example",
+            source_url="https://hybrid-supplier.example/quote",
+            quote_reference="HYBRID-QUOTE-1",unit_cost="8.00",currency="USD",
+            moq=1,lead_time_days=5,sla="Tracked physical delivery",
+            quote_document="Verified hybrid supplier quote. "*5,
+        )
+        sourcing.verify_quote(quote["id"],"Owner verified hybrid supplier quote")
+        asset_root=Path(self.tmp.name)/"hybrid-assets"
+        asset_root.mkdir()
+        (asset_root/"guide.pdf").write_bytes(b"hybrid digital companion")
+        class HybridGateway:
+            def __init__(self,provider,store,project_id):
+                self.provider=provider
+                self.calls=[]
+                store.set_trust(project_id,"TRUSTED")
+                store.configure_action_budget(project_id,100,50,"USD")
+                store.set_emergency_stop(False)
+                self.gateway=ActionGateway(store)
+                outer=self
+                class DigitalAdapter:
+                    def execute(self,payload):
+                        return outer.provider.execute(payload)
+                self.gateway.register("fulfill_digital",DigitalAdapter())
+                self.store=store
+                self.project_id=project_id
+            def execute(self,project_id,action,approval_id,payload):
+                self.calls.append((action,approval_id,payload))
+                if action=="fulfill_digital":
+                    approval=self.store.request_action_approval(
+                        project_id,action,payload,"Test digital fulfillment approval")
+                    self.store.decide_approval(approval,"approved")
+                    return self.gateway.execute(project_id,action,approval,payload)
+                return {"status":"purchase_order_accepted","purchase_order_id":"po-hybrid-1"}
+        gateway=HybridGateway(None,self.store,self.project["id"])
+        service=CommerceService(
+            self.path,action_gateway=gateway,stripe_secret="stripe-test-secret",
+            fulfillment_secret="fulfillment-test-secret",store=self.store,
+            digital_asset_root=asset_root,
+            digital_license_secret="hybrid-license-secret-32-characters",
+        )
+        service.register_digital_asset(
+            self.project["id"],"hybrid-pack","guide.pdf",max_downloads=2
+        )
+        gateway.provider=DigitalFulfillmentProvider(
+            service.repository,"hybrid-license-secret-32-characters"
+        )
+        order=service.create_order(
+            project_id=self.project["id"],order_reference="hybrid-order-1",
+            amount_minor=7500,currency="USD",customer_ref="hybrid-customer",
+            sku="hybrid-pack",fulfillment_kind="hybrid",
+            supplier_quote_id=quote["id"],quantity=2,
+        )
+        payment=self.stripe_event("evt-hybrid-paid","payment_intent.succeeded",{
+            "metadata":{"project_id":self.project["id"],"order_id":order["id"]},
+            "amount_received":7500,"currency":"usd",
+        })
+        service.handle_stripe_webhook(payment,stripe_signed(payment))
+        result=service.dispatch_fulfillment(
+            self.project["id"],"supplier-owner-approval",order["id"],"hybrid-dispatch-1"
+        )
+        self.assertEqual(result["status"],"hybrid_fulfillment_started")
+        self.assertEqual(result["order"]["state"],"fulfilling")
+        self.assertEqual([call[0] for call in gateway.calls],
+                         ["supplier_purchase_order","fulfill_digital"])
+        completion=json.dumps({
+            "id":"evt-hybrid-physical-complete","type":"fulfillment.completed",
+            "project_id":self.project["id"],"order_id":order["id"],
+        },sort_keys=True).encode()
+        completed=service.handle_fulfillment_webhook(
+            completion,"sha256="+hmac.new(
+                b"fulfillment-test-secret",completion,hashlib.sha256
+            ).hexdigest()
+        )
+        self.assertEqual(completed["order"]["state"],"fulfilled")
+        token=result["download_url"].rsplit("/",1)[-1]
+        content,name=service.download_digital_asset(token)
+        self.assertEqual(content,b"hybrid digital companion")
+        self.assertEqual(name,"guide.pdf")
+
+    def test_signed_payment_posts_balanced_ledger_and_replay_is_idempotent(self):
+        self.authorize()
+        body = self.stripe_event("evt-pay-1", "payment_intent.succeeded", {
+            "metadata":{"project_id":self.project["id"],"order_id":self.order["id"]},
+            "amount_received":5000,"currency":"usd","fee_minor":200,
+        })
+        result = self.send_stripe(body)
+        self.assertEqual(result["order"]["state"], "paid")
+        self.assertEqual(result["ledger"]["status"], "posted")
+        summary = self.service.ledger.summary(self.project["id"])
+        self.assertEqual(summary["gross_revenue"], 50.0)
+        self.assertEqual(summary["verified_expenses_and_fees"], 2.0)
+        self.assertEqual(summary["cash_balance"], 48.0)
+        replay = self.send_stripe(body)
+        self.assertEqual(replay["status"], "duplicate")
+        self.assertEqual(replay["ledger"]["status"], "duplicate")
+        self.assertEqual(self.service.ledger.summary(self.project["id"])["verified_transaction_count"], 1)
+        self.assertEqual(
+            [row["to_state"] for row in self.service.repository.order_transitions(self.order["id"])],
+            ["created","authorized","paid"],
+        )
+        lessons=self.store.learning_records(project_id=self.project["id"],include_agency=False)
+        self.assertTrue(any(item["evidence_class"]=="verified_fact" and
+                            item["evidence_ref"]==result["ledger"]["transaction_id"]
+                            for item in lessons))
+
+    def test_forged_signature_and_stale_timestamp_are_rejected(self):
+        body = self.stripe_event("evt-forged", "order.authorized", {
+            "metadata":{"project_id":self.project["id"],"order_id":self.order["id"]},
+        })
+        with self.assertRaisesRegex(PermissionError, "signature is invalid"):
+            self.send_stripe(body, "t=" + str(int(time.time())) + ",v1=bad")
+        stale = int(time.time()) - 1000
+        with self.assertRaisesRegex(PermissionError, "outside the permitted tolerance"):
+            self.send_stripe(body, stripe_signed(body, timestamp=stale))
+        self.assertEqual(self.service.repository.get_order(self.order["id"])["state"], "created")
+
+    def test_amount_mismatch_does_not_advance_order(self):
+        self.authorize()
+        body = self.stripe_event("evt-wrong-amount", "payment_intent.succeeded", {
+            "metadata":{"project_id":self.project["id"],"order_id":self.order["id"]},
+            "amount_received":4999,"currency":"usd",
+        })
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            self.send_stripe(body)
+        self.assertEqual(self.service.repository.get_order(self.order["id"])["state"], "authorized")
+        self.assertEqual(self.service.ledger.summary(self.project["id"])["verified_transaction_count"], 0)
+
+    def test_fulfillment_requires_paid_then_moves_through_states(self):
+        self.authorize()
+        payment = self.stripe_event("evt-pay-2", "payment_intent.succeeded", {
+            "metadata":{"project_id":self.project["id"],"order_id":self.order["id"]},
+            "amount_received":5000,"currency":"usd",
+        })
+        self.send_stripe(payment)
+        for event_type, expected in (("fulfillment.started","fulfilling"),
+                                     ("fulfillment.completed","fulfilled")):
+            body = json.dumps({"id":"ful-"+expected,"type":event_type,
+                               "project_id":self.project["id"],"order_id":self.order["id"]}).encode()
+            result = self.service.handle_fulfillment_webhook(body, fulfillment_signed(body))
+            self.assertEqual(result["order"]["state"], expected)
+
+    def test_invalid_transition_and_forged_fulfillment_signature_are_rejected(self):
+        body = json.dumps({"id":"ful-bad","type":"fulfillment.completed",
+                           "project_id":self.project["id"],"order_id":self.order["id"]}).encode()
+        with self.assertRaisesRegex(ValueError, "Invalid order transition"):
+            self.service.handle_fulfillment_webhook(body, fulfillment_signed(body))
+        with self.assertRaisesRegex(ValueError, "Invalid fulfillment"):
+            self.service.handle_fulfillment_webhook(body, "sha256=bad")
+
+
+    def test_signed_provider_receipt_reconciles_expense_only(self):
+        body=json.dumps({
+            "id":"receipt-event-1","project_id":self.project["id"],
+            "data":{"object":{
+                "amount_minor":1250,"currency":"usd",
+                "expense_category":"hosting",
+            }},
+        },sort_keys=True).encode()
+        result=self.service.handle_provider_receipt_webhook(
+            body,fulfillment_signed(body)
+        )
+        self.assertEqual(result["ledger"]["status"],"posted")
+        summary=self.service.ledger.summary(self.project["id"])
+        self.assertEqual(summary["verified_expenses_and_fees"],12.5)
+        self.assertEqual(summary["gross_revenue"],0)
+
+    def test_ledger_entries_are_immutable(self):
+        self.authorize()
+        body = self.stripe_event("evt-pay-3", "payment_intent.succeeded", {
+            "metadata":{"project_id":self.project["id"],"order_id":self.order["id"]},
+            "amount_received":5000,"currency":"usd",
+        })
+        self.send_stripe(body)
+        with self.service.ledger.db() as db:
+            with self.assertRaises(Exception):
+                db.execute("UPDATE ledger_entries SET debit_minor=0")
+
+
+if __name__ == "__main__":
+    unittest.main()

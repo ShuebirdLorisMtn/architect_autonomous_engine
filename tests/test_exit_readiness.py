@@ -1,0 +1,101 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from architect.exit_readiness import ExitReadinessRepository
+from architect.ledger import LedgerRepository, VerifiedProviderEvent
+from architect.store import Store
+from architect.venture import VentureRepository
+
+
+class ExitReadinessTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self.tmp.name) / "exit.db"
+        self.store = Store(self.path)
+        self.project = self.store.create_project("Operating venture", "isolated workspace")
+        self.venture = VentureRepository(self.path)
+        opportunity = self.venture.create_opportunity(
+            "Maintenance service", "Recurring equipment downtime",
+            "Small industrial operators", "United States",
+        )
+        self.business_id = "business-test-1"
+        with self.venture.db() as db:
+            db.execute(
+                "INSERT INTO venture_businesses(id,opportunity_id,name,scale_type,stage,created_at,project_id) "
+                "VALUES(?,?,?,?,?,?,?)",
+                (self.business_id, opportunity["id"], "Maintenance Co",
+                 "micro", "operating", "2026-12-19T00:00:00+00:00", self.project["id"]),
+            )
+        self.ledger = LedgerRepository(self.path)
+        self.transaction_ids = []
+        for index in range(3):
+            result = self.ledger.post_verified_event(VerifiedProviderEvent(
+                event_id="payment-" + str(index), event_type="payment_succeeded",
+                project_id=self.project["id"], order_id="order-" + str(index),
+                amount_minor=10000, currency="USD", source_hash=(str(index) * 64),
+                verification_method="test_hmac",
+            ))
+            self.transaction_ids.append(result["transaction_id"])
+        self.exit = ExitReadinessRepository(self.path)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_exit_assessment_and_data_room_use_verified_ledger_and_sops(self):
+        for function in self.exit.REQUIRED_FUNCTIONS:
+            sop = self.exit.create_sop(
+                self.business_id, function.title() + " SOP", function,
+                ["Documented step one", "Documented step two"],
+                [self.transaction_ids[0]],
+            )
+            verified = self.exit.verify_sop(sop["id"], "Reviewed against executed ledger evidence")
+            self.assertEqual(verified["verification_status"], "verified")
+        asset = self.exit.add_asset(
+            self.business_id, "domain", "Business domain", "example-business.test",
+            self.transaction_ids[0], ownership_status="business_owned",
+            secret_reference="vault://business/domain-account",
+        )
+        self.assertEqual(self.exit.verify_asset(asset["id"], "Ownership checked")["status"], "verified")
+        assessment = self.exit.assess(self.business_id)
+        self.assertEqual(assessment["readiness_status"], "buyer_review_ready_not_sale_certified")
+        self.assertFalse(assessment["sale_ready"])
+        room = self.exit.build_data_room(self.business_id)
+        self.assertEqual(room["manifest"]["ledger_summary"]["gross_revenue"], 300.0)
+        self.assertEqual(len(room["manifest"]["ledger_transactions"]), 3)
+        self.assertTrue(room["manifest_hash"])
+        self.assertEqual(room["ledger_hash"], assessment["ledger_hash"])
+
+    def test_sop_verification_requires_real_action_or_ledger_evidence(self):
+        sop = self.exit.create_sop(
+            self.business_id, "Unsupported SOP", "finance",
+            ["Pretend step"], ["made-up-reference"],
+        )
+        with self.assertRaisesRegex(ValueError, "do not resolve"):
+            self.exit.verify_sop(sop["id"], "Looks fine")
+
+
+    def test_sop_draft_is_generated_from_completed_action_history(self):
+        action_id=self.store.record_action_audit(
+            self.project["id"],"approval-audit-1","deploy_staging",
+            "a"*64,"completed","b"*64,actor="owner",
+            trust_level="TRUSTED",result_summary='{"status":"sandbox_accepted"}',
+        )
+        draft=self.exit.generate_sop_from_action_history(
+            self.business_id,"infrastructure","Staging deployment SOP",[action_id]
+        )
+        self.assertEqual(draft["generation_method"],"completed_action_audit_history")
+        self.assertIn(action_id,draft["steps"][0])
+        verified=self.exit.verify_sop(draft["id"],"Reviewed deployment sequence and evidence")
+        self.assertEqual(verified["verification_status"],"verified")
+
+    def test_asset_inventory_rejects_secret_values(self):
+        with self.assertRaisesRegex(ValueError, "vault reference"):
+            self.exit.add_asset(
+                self.business_id, "account", "Hosting account", "host-account",
+                "evidence", secret_reference="password=not-a-vault-reference",
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()

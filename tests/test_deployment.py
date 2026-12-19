@@ -1,0 +1,86 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from architect.deployment import DeploymentService, DeploymentRepository
+
+
+class FakeGateway:
+    def __init__(self):
+        self.calls = []
+        self.store = self
+        self.stopped = False
+    def execute(self, project_id, action, approval_id, payload):
+        self.calls.append((project_id, action, approval_id, dict(payload)))
+        return {"deployment_id": "sandbox-deploy-1", "status": "sandbox_accepted"}
+    def set_emergency_stop(self, enabled, actor="owner"):
+        self.stopped = enabled
+
+
+class FakeVerifier:
+    def __init__(self, status=200):
+        self.status = status
+    def verify_url(self, url):
+        return {"http_status": self.status, "content_sha256": "b" * 64}
+
+
+class DeploymentTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.gateway = FakeGateway()
+        self.service = DeploymentService(
+            Path(self.tmp.name) / "db.sqlite", self.gateway,
+            source_verifier=FakeVerifier(), tls_checker=lambda url: (True, "2030-01-01T00:00:00+00:00"),
+            failure_threshold=2,
+        )
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def payload(self):
+        return {
+            "provider": "sandbox", "environment": "staging", "release_id": "git:abc123",
+            "target_url": "https://example.org/", "rollback_target": "git:previous",
+            "idempotency_key": "deploy-1", "approved_cost_amount": 0,
+            "approved_cost_currency": "USD",
+        }
+
+    def test_deployment_is_dispatched_through_gateway_and_recorded_pending_health(self):
+        result = self.service.deploy("project-1", "approval-1", self.payload())
+        self.assertEqual(self.gateway.calls[0][1], "deploy_staging")
+        self.assertEqual(result["deployment"]["status"], "pending_verification")
+        self.assertEqual(result["deployment"]["release_id"], "git:abc123")
+
+    def test_invalid_deployment_metadata_is_rejected_before_gateway(self):
+        payload = self.payload()
+        payload["rollback_target"] = ""
+        with self.assertRaises(ValueError):
+            self.service.deploy("project-1", "approval-1", payload)
+        self.assertEqual(self.gateway.calls, [])
+
+    def test_consecutive_health_failures_activate_emergency_stop(self):
+        self.service.verifier = FakeVerifier(status=503)
+        deployment = self.service.repository.create(
+            "project-1", "sandbox", "staging", "git:abc", "https://example.org/",
+            rollback_target="git:previous",
+        )
+        self.service.check_health(deployment["id"])
+        result = self.service.check_health(deployment["id"])
+        self.assertEqual(result["consecutive_failures"], 2)
+        self.assertEqual(result["rollback_status"], "emergency_stop_activated")
+        self.assertTrue(self.gateway.stopped)
+
+    def test_healthy_check_resets_consecutive_failure_count(self):
+        deployment = self.service.repository.create(
+            "project-1", "sandbox", "staging", "git:abc", "https://example.org/",
+            rollback_target="git:previous",
+        )
+        self.service.verifier = FakeVerifier(status=503)
+        self.service.check_health(deployment["id"])
+        self.service.verifier = FakeVerifier(status=200)
+        result = self.service.check_health(deployment["id"])
+        self.assertEqual(result["consecutive_failures"], 0)
+        self.assertEqual(result["overall_status"], "healthy")
+
+
+if __name__ == "__main__":
+    unittest.main()
