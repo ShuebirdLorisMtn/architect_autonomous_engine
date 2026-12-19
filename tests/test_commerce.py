@@ -10,6 +10,7 @@ from architect.commerce import CommerceService
 from architect.actions import ActionGateway
 from architect.providers import StripeProvider
 from architect.store import Store
+from architect.sourcing import SourcingRepository
 
 
 def stripe_signed(body, secret="stripe-test-secret", timestamp=None):
@@ -123,6 +124,62 @@ class CommerceTests(unittest.TestCase):
             self.service.handle_stripe_webhook(body,stale)
         with self.assertRaisesRegex(PermissionError,"invalid"):
             self.service.handle_stripe_webhook(body,"t="+str(int(time.time()))+",v1="+"0"*64)
+
+
+    def test_physical_purchase_order_requires_verified_quote_and_exact_budget(self):
+        class Verifier:
+            def verify_url(self,url):
+                return {"status":"reachable_metadata_only","domain":"supplier.example",
+                        "http_status":200,"content_sha256":"a"*64}
+        sourcing=SourcingRepository(self.path,source_verifier=Verifier())
+        quote=sourcing.ingest_quote(
+            project_id=self.project["id"],supplier_name="Physical Supplier",
+            supplier_domain="supplier.example",source_url="https://supplier.example/quote",
+            quote_reference="PO-QUOTE-1",unit_cost="12.50",currency="USD",
+            moq=2,lead_time_days=7,sla="Tracked delivery",
+            quote_document="Verified supplier quote evidence. "*5,
+        )
+        sourcing.verify_quote(quote["id"],"Owner verified supplier quote")
+        class CaptureGateway:
+            def __init__(self): self.calls=[]
+            def execute(self,project_id,action,approval_id,payload):
+                self.calls.append((project_id,action,approval_id,payload))
+                return {"status":"sandbox_accepted","purchase_order_id":"po-1"}
+        gateway=CaptureGateway()
+        service=CommerceService(
+            self.path,action_gateway=gateway,stripe_secret="stripe-test-secret",
+            fulfillment_secret="fulfillment-test-secret",store=self.store,
+        )
+        order=service.create_order(
+            project_id=self.project["id"],order_reference="physical-order-1",
+            amount_minor=9000,currency="USD",customer_ref="provider-contact-physical",
+            sku="physical-widget",fulfillment_kind="physical",
+            supplier_quote_id=quote["id"],quantity=3,
+        )
+        payment=self.stripe_event("evt-physical-paid","payment_intent.succeeded",{
+            "metadata":{"project_id":self.project["id"],"order_id":order["id"]},
+            "amount_received":9000,"currency":"usd",
+        })
+        service.handle_stripe_webhook(payment,stripe_signed(payment))
+        result=service.dispatch_fulfillment(
+            self.project["id"],"owner-approval-physical",order["id"],"po-idempotency-1"
+        )
+        self.assertEqual(result["status"],"sandbox_accepted")
+        call=gateway.calls[0]
+        self.assertEqual(call[1],"supplier_purchase_order")
+        self.assertEqual(call[2],"owner-approval-physical")
+        self.assertEqual(call[3]["purchase_order_total_minor"],3750)
+        self.assertEqual(call[3]["quantity"],3)
+        self.assertEqual(call[3]["approved_cost_amount"],"37.5")
+        self.assertEqual(call[3]["supplier_quote_id"],quote["id"])
+
+    def test_physical_order_cannot_be_created_without_verified_supplier_quote(self):
+        with self.assertRaisesRegex(ValueError,"owner-verified supplier quote"):
+            self.service.create_order(
+                project_id=self.project["id"],order_reference="physical-no-quote",
+                amount_minor=9000,currency="USD",customer_ref="provider-contact",
+                sku="physical-widget",fulfillment_kind="physical",
+            )
 
     def test_signed_payment_posts_balanced_ledger_and_replay_is_idempotent(self):
         self.authorize()
