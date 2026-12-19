@@ -12,10 +12,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 WEIGHTS = {
-    "accuracy": 0.25,
-    "work_quality": 0.25,
+    "accuracy": 0.20,
+    "work_quality": 0.20,
     "real_world_results": 0.20,
     "initiative": 0.15,
+    "creativity": 0.10,
     "teamwork": 0.10,
     "resource_discipline": 0.05,
 }
@@ -31,7 +32,7 @@ ROLE_REVIEW_GUIDES = {
     "Business Strategy": "Decision quality, right-sized scale, strategic coherence, downside analysis, evidence-linked trade-offs.",
     "Product & Offer": "Requirement clarity, supplier verification, sample/quality diligence, feasibility, specification completeness.",
     "Brand & Positioning": "Audience relevance, distinctiveness, proof-safe claims, consistency, naming/IP diligence.",
-    "Content & Creative": "Brief adherence, audience relevance, clarity, originality, factual and brand accuracy.",
+    "Content & Creative": "Brief adherence, audience relevance, clarity, originality, usefulness, factual and brand accuracy.",
     "Organic Growth & Distribution": "Channel fit, community-rule compliance, distribution design, measurable experiments, non-spam practices.",
     "Sales & Customer Journey": "Journey completeness, transparent claims, objection coverage, customer consent, conversion friction analysis.",
     "Unit Economics & Finance": "Traceable inputs, calculation accuracy, sensitivity analysis, cash discipline, clear unknowns.",
