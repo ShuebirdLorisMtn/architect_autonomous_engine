@@ -8,8 +8,7 @@ import json
 import sqlite3
 import time
 import uuid
-from datetime import datetime, timezone
-from pathlib import Path
+from decimal import Decimal, ROUND_HALF_UP
 
 from .ledger import LedgerRepository, VerifiedProviderEvent
 from .source_verification import SourceVerifier
