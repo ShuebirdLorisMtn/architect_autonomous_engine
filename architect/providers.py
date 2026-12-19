@@ -1,9 +1,9 @@
-"""Environment-configured provider clients. Outbound calls are gateway-context restricted."""
+"""Environment-configured provider clients. All write operations require ActionGateway context."""
 import hashlib
 import http.client
 import json
 import os
-from urllib.parse import urlparse
+from urllib.parse import urlencode, urlparse, urlunparse
 
 from .actions import gateway_execution_active
 from .source_verification import SourceVerifier, _PinnedHTTPSConnection
@@ -17,36 +17,57 @@ class ProviderTransportError(RuntimeError):
     pass
 
 
+def _form_fields(value, prefix=""):
+    fields = []
+    if isinstance(value, dict):
+        for key, item in value.items():
+            name = (prefix + "[" + str(key) + "]") if prefix else str(key)
+            fields.extend(_form_fields(item, name))
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            fields.extend(_form_fields(item, prefix + "[" + str(index) + "]"))
+    elif value is not None:
+        fields.append((prefix, str(value).lower() if isinstance(value,bool) else str(value)))
+    return fields
+
+
 class SandboxTransport:
     """Deterministic transport for CI; it never performs network or provider actions."""
     def __init__(self):
         self.calls = []
 
-    def post(self, url, token, payload):
+    def request(self, method, url, token, payload, content_type="application/json"):
         digest = hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()
         result = {
             "status": "sandbox_accepted",
+            "method": method,
             "request_hash": digest,
             "idempotency_key": payload.get("idempotency_key"),
         }
-        self.calls.append({"url": url, "request_hash": digest, "result": result})
+        self.calls.append({"method":method,"url":url,"request_hash":digest,"result":result})
         return result
+
+    def post(self, url, token, payload):
+        return self.request("POST",url,token,payload)
 
 
 class PinnedProviderTransport:
-    """POST JSON over HTTPS to a DNS-validated, pinned public provider IP; redirects are rejected."""
-    def post(self, url, token, payload):
+    """HTTPS provider transport pinned to a public DNS result; redirects are rejected."""
+    def request(self, method, url, token, payload, content_type="application/json"):
         host, path, parsed = SourceVerifier._validate_url(url)
         ip = SourceVerifier._resolve_public_ip(host)
         if parsed.query:
             path += "?" + parsed.query
-        body = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
+        if content_type == "application/x-www-form-urlencoded":
+            body = urlencode(_form_fields(payload), doseq=True).encode("utf-8")
+        else:
+            body = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
         connection = _PinnedHTTPSConnection(host, ip, timeout=8)
         try:
-            connection.request("POST", path, body=body, headers={
+            connection.request(method, path, body=body, headers={
                 "Host": host,
                 "Authorization": "Bearer " + token,
-                "Content-Type": "application/json",
+                "Content-Type": content_type,
                 "Accept": "application/json",
                 "User-Agent": "TheArchitect-Provider/1.0",
                 "Connection": "close",
@@ -64,9 +85,13 @@ class PinnedProviderTransport:
         finally:
             connection.close()
 
+    def post(self, url, token, payload):
+        return self.request("POST",url,token,payload)
+
 
 class ProviderAdapter:
     key = "provider"
+    content_type = "application/json"
 
     def __init__(self, transport=None, endpoint_env=None, token_env=None):
         self.transport = transport
@@ -74,29 +99,56 @@ class ProviderAdapter:
         self.endpoint_env = endpoint_env or prefix + "_API_URL"
         self.token_env = token_env or prefix + "_API_TOKEN"
 
+    def method_for_action(self, payload):
+        return "POST"
+
     def health(self):
         if isinstance(self.transport, SandboxTransport):
-            return {"status": "sandbox", "provider": self.key, "network_enabled": False}
+            return {"status":"sandbox","provider":self.key,"network_enabled":False}
         configured = bool(os.getenv(self.endpoint_env) and os.getenv(self.token_env))
         return {
-            "status": "configured" if configured else "not_configured",
-            "provider": self.key,
-            "endpoint_configured": bool(os.getenv(self.endpoint_env)),
-            "credential_configured": bool(os.getenv(self.token_env)),
-            "network_enabled": configured,
+            "status":"configured" if configured else "not_configured",
+            "provider":self.key,
+            "endpoint_configured":bool(os.getenv(self.endpoint_env)),
+            "credential_configured":bool(os.getenv(self.token_env)),
+            "network_enabled":configured,
         }
+
+    def _endpoint(self, base_url, api_path):
+        if not api_path:
+            return base_url
+        if not isinstance(api_path,str) or api_path.startswith("//") or "://" in api_path:
+            raise ValueError("Provider API path must be a relative path")
+        segments = api_path.strip("/").split("/")
+        if any(segment in (".","..") for segment in segments):
+            raise ValueError("Provider API path traversal is not permitted")
+        parsed = urlparse(base_url)
+        path = parsed.path.rstrip("/") + "/" + "/".join(segments)
+        return urlunparse((parsed.scheme,parsed.netloc,path,"","",""))
 
     def execute(self, payload):
         if not gateway_execution_active():
             raise PermissionError("Provider side effects must be invoked through ActionGateway")
-        if not isinstance(payload, dict):
+        if not isinstance(payload,dict):
             raise ValueError("Provider payload must be an object")
+        body = dict(payload)
+        api_path = body.pop("api_path",None)
+        endpoint = "sandbox://" + self.key
+        token = ""
+        if self.transport is None:
+            endpoint = os.getenv(self.endpoint_env,"").strip()
+            token = os.getenv(self.token_env,"")
+            if not endpoint or not token:
+                raise ProviderNotConfigured(self.key+" provider endpoint and token must be configured")
+            endpoint = self._endpoint(endpoint,api_path)
+        method = self.method_for_action(payload)
+        if method not in ("POST","PUT","PATCH","DELETE"):
+            raise ValueError("Provider HTTP method is not permitted")
         if self.transport is not None:
-            return self.transport.post("sandbox://" + self.key, "", payload)
-        endpoint, token = os.getenv(self.endpoint_env, "").strip(), os.getenv(self.token_env, "")
-        if not endpoint or not token:
-            raise ProviderNotConfigured(self.key + " provider endpoint and token must be configured")
-        return PinnedProviderTransport().post(endpoint, token, payload)
+            if hasattr(self.transport,"request"):
+                return self.transport.request(method,endpoint,token,body,self.content_type)
+            return self.transport.post(endpoint,token,body)
+        return PinnedProviderTransport().request(method,endpoint,token,body,self.content_type)
 
 
 class SupplierProvider(ProviderAdapter):
@@ -117,3 +169,24 @@ class DeploymentProvider(ProviderAdapter):
 
 class CRMProvider(ProviderAdapter):
     key = "crm"
+
+
+class GitHubRepositoryProvider(ProviderAdapter):
+    key = "github"
+    def method_for_action(self,payload):
+        return "PUT" if payload.get("operation") == "push_repository" else "POST"
+
+
+class DNSProvider(ProviderAdapter):
+    key = "dns"
+    def method_for_action(self,payload):
+        return "DELETE" if payload.get("operation") == "delete_dns_record" else "POST"
+
+
+class HostingProvider(ProviderAdapter):
+    key = "hosting"
+
+
+class StripeProvider(ProviderAdapter):
+    key = "stripe"
+    content_type = "application/x-www-form-urlencoded"
