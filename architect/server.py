@@ -146,7 +146,7 @@ def make_handler(manager):
                 return self.send_json(manager.crm.unsubscribe(token))
             if path.startswith("/api/verify-email/"):
                 token=path.split("/")[-1]
-                return self.send_json(manager.crm.repository.verify_email_token(token))
+                return self.send_json(manager.crm.verify_email(token))
             if path.startswith("/api/") and not self.require_owner(): return
             if path=="/api/status": return self.send_json(manager.dashboard())
             if path=="/api/observability": return self.send_json(manager.observability.summary())
