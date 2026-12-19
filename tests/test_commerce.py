@@ -102,11 +102,15 @@ class CommerceTests(unittest.TestCase):
             "id":"evt-checkout-paid","type":"checkout.session.completed",
             "data":{"object":{
                 "metadata":{"project_id":self.project["id"],"order_id":result["order"]["id"]},
-                "amount_total":2500,"currency":"usd",
+                "amount_total":2500,"currency":"usd","payment_status":"paid",
             }},
         },sort_keys=True).encode()
         paid=service.handle_stripe_webhook(body,stripe_signed(body))
         self.assertEqual(paid["order"]["state"],"paid")
+        self.assertEqual(
+            [row["to_state"] for row in service.repository.order_transitions(result["order"]["id"])],
+            ["created","authorized","paid"],
+        )
         self.assertEqual(service.ledger.summary(self.project["id"])["gross_revenue"],25.0)
 
     def test_stripe_signature_rejects_stale_timestamp_and_forgery(self):
@@ -137,6 +141,10 @@ class CommerceTests(unittest.TestCase):
         self.assertEqual(replay["status"], "duplicate")
         self.assertEqual(replay["ledger"]["status"], "duplicate")
         self.assertEqual(self.service.ledger.summary(self.project["id"])["verified_transaction_count"], 1)
+        self.assertEqual(
+            [row["to_state"] for row in self.service.repository.order_transitions(self.order["id"])],
+            ["created","authorized","paid"],
+        )
         lessons=self.store.learning_records(project_id=self.project["id"],include_agency=False)
         self.assertTrue(any(item["evidence_class"]=="verified_fact" and
                             item["evidence_ref"]==result["ledger"]["transaction_id"]
