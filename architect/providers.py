@@ -234,6 +234,8 @@ class DigitalFulfillmentProvider:
                 "provider":"digital_fulfillment","side_effects":"local_license_issuance"}
 
     def execute(self, payload):
+        if not gateway_execution_active():
+            raise PermissionError("Provider side effects must be invoked through ActionGateway")
         if len(self.signing_secret)<32:
             raise RuntimeError("ARCHITECT_DIGITAL_LICENSE_SECRET must contain at least 32 characters")
         return self.repository.issue_digital_fulfillment(
