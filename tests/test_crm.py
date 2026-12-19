@@ -145,8 +145,12 @@ class CRMTests(unittest.TestCase):
         token=self.crm.repository.create_email_verification_token(
             self.contact["id"],experiment["id"]
         )
-        result=self.crm.repository.verify_email_token(token)
+        result=self.crm.verify_email(token)
         self.assertEqual(result["status"],"email_verified")
+        self.assertTrue(any(
+            item["trigger"]=="Verified waitlist email conversion"
+            for item in self.store.learning_records(project_id=self.project["id"],include_agency=False)
+        ))
         self.assertEqual(self.demand.summary(experiment["id"])["verified_conversions"],1)
         replay=self.crm.repository.verify_email_token(token)
         self.assertEqual(replay["status"],"already_verified")
