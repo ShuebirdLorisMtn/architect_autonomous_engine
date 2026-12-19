@@ -99,6 +99,14 @@ class DemandRepository:
             row = db.execute("SELECT * FROM demand_experiments WHERE id=?", (experiment_id,)).fetchone()
         return dict(row) if row else None
 
+    def list_experiments(self, project_id):
+        with self.db() as db:
+            rows = db.execute(
+                "SELECT * FROM demand_experiments WHERE project_id=? ORDER BY created_at DESC",
+                (project_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
     def record_event(self, experiment_id, event_id, event_type, source,
                      utm=None, session_hash=None, customer_hash=None):
         experiment = self.get_experiment(experiment_id)
