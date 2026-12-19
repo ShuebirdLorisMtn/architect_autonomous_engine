@@ -97,6 +97,30 @@ class AgentPerformanceRepository:
               id TEXT PRIMARY KEY, agent TEXT NOT NULL, action TEXT NOT NULL,
               reason TEXT NOT NULL, evidence_ref TEXT NOT NULL,
               decided_by TEXT NOT NULL, created_at TEXT NOT NULL);
+            CREATE TRIGGER IF NOT EXISTS prevent_agent_evaluations_update
+            BEFORE UPDATE ON agent_evaluations BEGIN
+              SELECT RAISE(ABORT, 'Agent evaluations are immutable');
+            END;
+            CREATE TRIGGER IF NOT EXISTS prevent_agent_evaluations_delete
+            BEFORE DELETE ON agent_evaluations BEGIN
+              SELECT RAISE(ABORT, 'Agent evaluations are immutable');
+            END;
+            CREATE TRIGGER IF NOT EXISTS prevent_agent_recognitions_update
+            BEFORE UPDATE ON agent_recognitions BEGIN
+              SELECT RAISE(ABORT, 'Agent recognitions are immutable');
+            END;
+            CREATE TRIGGER IF NOT EXISTS prevent_agent_recognitions_delete
+            BEFORE DELETE ON agent_recognitions BEGIN
+              SELECT RAISE(ABORT, 'Agent recognitions are immutable');
+            END;
+            CREATE TRIGGER IF NOT EXISTS prevent_agent_management_update
+            BEFORE UPDATE ON agent_management_actions BEGIN
+              SELECT RAISE(ABORT, 'Agent management actions are immutable');
+            END;
+            CREATE TRIGGER IF NOT EXISTS prevent_agent_management_delete
+            BEFORE DELETE ON agent_management_actions BEGIN
+              SELECT RAISE(ABORT, 'Agent management actions are immutable');
+            END;
             """)
             conn.execute("CREATE INDEX IF NOT EXISTS idx_agent_eval ON agent_evaluations(agent,created_at)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_agent_recognition ON agent_recognitions(agent,created_at)")
