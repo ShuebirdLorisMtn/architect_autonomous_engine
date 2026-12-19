@@ -120,7 +120,8 @@ class DemandTests(unittest.TestCase):
         self.assertEqual(summary["verified_conversions"],0)
         with self.assertRaisesRegex(PermissionError,"tracking token is invalid"):
             self.repo.record_public_event(
-                experiment["id"],"wrong-token","public-view-2","page_view","direct"
+                experiment["id"],"wrong-token","public-view-2","page_view","direct",
+                session_id="session-2"
             )
 
     def test_tracking_token_rotation_invalidates_previous_token(self):
@@ -131,10 +132,11 @@ class DemandTests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             self.repo.record_public_event(
                 experiment["id"],experiment["tracking_token"],
-                "old-token-event","page_view","direct"
+                "old-token-event","page_view","direct",session_id="session-old"
             )
         result=self.repo.record_public_event(
-            experiment["id"],rotated,"new-token-event","page_view","direct"
+            experiment["id"],rotated,"new-token-event","page_view","direct",
+            session_id="session-new",
         )
         self.assertEqual(result["status"],"unverified_event_recorded")
 
