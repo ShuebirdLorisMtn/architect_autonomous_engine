@@ -34,6 +34,37 @@ class FakeConnection:
 
 
 class SourceVerificationTests(unittest.TestCase):
+
+    def test_authenticated_provider_verification_is_pinned_read_only_and_redacted(self):
+        connection=FakeConnection(FakeResponse(
+            headers={"Content-Type":"application/json"},body=b'{"ok":true}',
+        ))
+        verifier=SourceVerifier(
+            connection_factory=lambda host,ip,timeout:connection,
+            resolver=lambda host:"93.184.216.34",
+        )
+        result=verifier.verify_authenticated_endpoint(
+            "https://provider.example/health","sensitive-provider-token"
+        )
+        self.assertEqual(result["status"],"verified")
+        self.assertFalse(result["side_effects"])
+        self.assertEqual(connection.request_args[0],"GET")
+        self.assertEqual(connection.request_args[2]["Authorization"],
+                         "Bearer sensitive-provider-token")
+        self.assertNotIn("sensitive-provider-token",str(result))
+        self.assertTrue(connection.closed)
+
+    def test_authenticated_provider_verification_reports_invalid_credentials(self):
+        connection=FakeConnection(FakeResponse(status=401,body=b"unauthorized"))
+        verifier=SourceVerifier(
+            connection_factory=lambda host,ip,timeout:connection,
+            resolver=lambda host:"93.184.216.34",
+        )
+        result=verifier.verify_authenticated_endpoint(
+            "https://provider.example/health","invalid-token"
+        )
+        self.assertEqual(result["status"],"invalid_credentials")
+
     def test_reachable_html_records_metadata_hash_and_limited_excerpt(self):
         body = (
             b"<html><head><title>Example Source</title>"
