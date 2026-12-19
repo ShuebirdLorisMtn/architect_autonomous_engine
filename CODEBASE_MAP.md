@@ -103,7 +103,7 @@ Transferability: `/api/business-continuity/{id}/exit-readiness`, `/api/business-
 
 - Demand: `demand_experiments`, `demand_events`, `demand_conversions`.
 - Supplier: `supplier_quotes`, `supplier_quote_verifications`.
-- Dataset policy: `dataset_promotion_decisions`, `dataset_promotions`.
+- Dataset policy: `dataset_promotion_policies`, `dataset_promotion_decisions`, `dataset_promotions`.
 - Deployment: `deployments`, `deployment_health_checks`.
 - Commerce: `commerce_orders`, `commerce_events`, `commerce_checkout_sessions`, `commerce_order_transitions`, `commerce_order_supply`, `digital_assets`, `digital_fulfillments`, `digital_download_events`.
 - Ledger: `ledger_accounts`, `ledger_transactions`, `ledger_entries`.
