@@ -477,6 +477,16 @@ def make_handler(manager):
                         monthly_contribution_per_customer=data.get("monthly_contribution_per_customer"),
                         evidence_refs=data.get("evidence_refs"),
                         target_cac_share=data.get("target_cac_share",1)))
+                if request_path.startswith("/api/opportunities/") and request_path.endswith("/promotion-policy"):
+                    parts=request_path.strip("/").split("/")
+                    if len(parts)!=6 or parts[3]!="evidence":
+                        return self.send_json({"error":"Invalid dataset promotion policy path"},400)
+                    policy=manager.venture.configure_dataset_promotion_policy(
+                        data.get("project_id"),parts[2],parts[4],
+                        data.get("expected_fields"),data.get("claim_fields"),
+                        data.get("min_records"),data.get("max_missing_ratio"),
+                        data.get("max_outlier_ratio"),data.get("enabled",True))
+                    return self.send_json(policy,201)
                 if request_path.startswith("/api/opportunities/") and request_path.endswith("/promote"):
                     parts=request_path.strip("/").split("/")
                     if len(parts)!=6 or parts[3]!="evidence":
