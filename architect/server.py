@@ -1,6 +1,8 @@
 import json
 import logging
 import threading
+import time
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from .config import SETTINGS
@@ -11,6 +13,12 @@ from .store import Store
 from .scheduler import Scheduler
 from .performance import AgentPerformanceRepository
 from .business_lifecycle import calculate_profit_allocation
+from .actions import ActionGateway
+from .providers import SupplierProvider, CommerceProvider, SocialProvider, DeploymentProvider, CRMProvider
+from .commerce import CommerceService
+from .ledger import LedgerRepository
+from .deployment import DeploymentService
+from .observability import ObservabilityRepository
 from urllib.parse import urlparse, parse_qs
 
 LOG=logging.getLogger("architect.server")
@@ -21,8 +29,43 @@ class ArchitectHTTPServer(ThreadingHTTPServer):
 
 def make_handler(manager):
     manager.performance = AgentPerformanceRepository(manager.store.path)
+    manager.action_gateway = ActionGateway(manager.store)
+    supplier_provider = SupplierProvider()
+    commerce_provider = CommerceProvider()
+    deployment_provider = DeploymentProvider()
+    crm_provider = CRMProvider()
+    social_provider = SocialProvider()
+    manager.action_gateway.register("supplier_rfq", supplier_provider)
+    manager.action_gateway.register("supplier_purchase_order", supplier_provider)
+    manager.action_gateway.register("fulfill_digital", commerce_provider)
+    manager.action_gateway.register("deploy_staging", deployment_provider)
+    manager.action_gateway.register("production_deploy", deployment_provider)
+    manager.action_gateway.register("rollback_deployment", deployment_provider)
+    manager.action_gateway.register("send_transactional_email", crm_provider)
+    manager.action_gateway.register("publish_content", social_provider)
+    manager.ledger = LedgerRepository(manager.store.path)
+    manager.commerce = CommerceService(
+        manager.store.path, action_gateway=manager.action_gateway,
+        ledger=manager.ledger, store=manager.store,
+    )
+    manager.deployment = DeploymentService(
+        manager.store.path, manager.action_gateway,
+        failure_threshold=SETTINGS.policy_health_failures_before_rollback,
+    )
+    manager.observability = ObservabilityRepository(manager.store.path)
     class Handler(BaseHTTPRequestHandler):
+        def __init__(self, *args, **kwargs):
+            self._request_started = time.monotonic()
+            self.request_id = uuid.uuid4().hex
+            super().__init__(*args, **kwargs)
         def send_json(self,data,status=200):
+            try:
+                manager.observability.record_request(
+                    urlparse(self.path).path, self.command, status,
+                    max(0.0, (time.monotonic() - self._request_started) * 1000),
+                )
+            except Exception:
+                LOG.exception("Could not persist request telemetry")
             body=json.dumps(data,default=str).encode()
             self.send_response(status)
             self.send_header("Content-Type","application/json; charset=utf-8")
@@ -36,6 +79,11 @@ def make_handler(manager):
                 self.send_json({"error":"Owner authorization required"},401)
                 return False
             return True
+
+        def read_raw_body(self):
+            size=int(self.headers.get("Content-Length","0"))
+            if size<=0 or size>1_000_000: raise ValueError("Webhook body must be between 1 byte and 1 MB")
+            return self.rfile.read(size)
 
         def read_body(self):
             size=int(self.headers.get("Content-Length","0"))
@@ -51,6 +99,20 @@ def make_handler(manager):
                 self.send_header("Content-Length",str(len(data))); self.end_headers(); self.wfile.write(data); return
             if path.startswith("/api/") and not self.require_owner(): return
             if path=="/api/status": return self.send_json(manager.dashboard())
+            if path=="/api/observability": return self.send_json(manager.observability.summary())
+            if path=="/api/ledger":
+                project_id=parse_qs(urlparse(self.path).query).get("project_id",[None])[0]
+                if not project_id or not manager.store.project(project_id):
+                    return self.send_json({"error":"A valid project_id is required"},400)
+                return self.send_json(manager.ledger.summary(project_id))
+            if path=="/api/orders":
+                project_id=parse_qs(urlparse(self.path).query).get("project_id",[None])[0]
+                if not project_id or not manager.store.project(project_id):
+                    return self.send_json({"error":"A valid project_id is required"},400)
+                return self.send_json(manager.commerce.repository.list_orders(project_id))
+            if path.startswith("/api/deployments/") and path.endswith("/health"):
+                deployment_id=path.split("/")[-2]
+                return self.send_json(manager.deployment.repository.latest_health(deployment_id) or {"status":"no_health_checks"})
             if path=="/api/controls": return self.send_json(manager.store.agency_controls())
             if path=="/api/action-audit":
                 project_id=parse_qs(urlparse(self.path).query).get("project_id",[None])[0]
@@ -159,9 +221,41 @@ def make_handler(manager):
             return self.send_json({"error":"Not found"},404)
 
         def do_POST(self):
-            if not self.require_owner(): return
+            request_path=urlparse(self.path).path
+            if request_path not in ("/api/webhooks/stripe", "/api/webhooks/fulfillment") and not self.require_owner(): return
             try:
+                if request_path=="/api/webhooks/stripe":
+                    raw=self.read_raw_body()
+                    result=manager.commerce.handle_stripe_webhook(raw,self.headers.get("Stripe-Signature",""))
+                    return self.send_json(result,200)
+                if request_path=="/api/webhooks/fulfillment":
+                    raw=self.read_raw_body()
+                    signature=self.headers.get("X-Fulfillment-Signature","")
+                    result=manager.commerce.handle_fulfillment_webhook(raw,signature)
+                    return self.send_json(result,200)
                 data=self.read_body()
+                if request_path=="/api/orders":
+                    item=manager.commerce.create_order(
+                        project_id=data.get("project_id"), order_reference=data.get("order_reference"),
+                        amount_minor=data.get("amount_minor"), currency=data.get("currency"),
+                        customer_ref=data.get("customer_ref"), sku=data.get("sku"),
+                        fulfillment_kind=data.get("fulfillment_kind","digital"))
+                    return self.send_json(item,201)
+                if request_path.startswith("/api/orders/") and request_path.endswith("/fulfill"):
+                    order_id=request_path.split("/")[-2]
+                    result=manager.commerce.dispatch_fulfillment(
+                        data.get("project_id"),data.get("approval_id"),order_id,
+                        data.get("idempotency_key"))
+                    return self.send_json(result,202)
+                if request_path=="/api/deployments":
+                    result=manager.deployment.deploy(
+                        data.get("project_id"),data.get("approval_id"),data.get("payload"))
+                    return self.send_json(result,201)
+                if request_path.startswith("/api/deployments/") and request_path.endswith("/health-check"):
+                    deployment_id=request_path.split("/")[-2]
+                    result=manager.deployment.check_health(
+                        deployment_id,data.get("smoke_url"),data.get("rollback_approval_id"))
+                    return self.send_json(result,200)
                 if self.path=="/api/opportunities/intake":
                     result=manager.venture.intake_opportunity(data)
                     return self.send_json(result,201)
@@ -355,7 +449,11 @@ def make_handler(manager):
                 return self.send_json({"error":"Internal server error; see server log"},500)
 
         def log_message(self,fmt,*args):
-            LOG.info("%s - %s",self.address_string(),fmt%args)
+            LOG.info(json.dumps({
+                "event":"http_access", "request_id":self.request_id,
+                "method":self.command, "path":urlparse(self.path).path,
+                "message":fmt%args,
+            },sort_keys=True))
     return Handler
 
 def main():
