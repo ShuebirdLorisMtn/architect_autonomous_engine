@@ -16,7 +16,7 @@ from architect.deployment import DeploymentService
 from architect.exit_readiness import ExitReadinessRepository
 from architect.finance import FinanceService
 from architect.ledger import LedgerRepository
-from architect.providers import CommerceProvider, DeploymentProvider, StripeProvider
+from architect.providers import DigitalFulfillmentProvider, DeploymentProvider, StripeProvider
 from architect.sourcing import SourcingRepository
 from architect.store import Store
 from architect.venture import VentureRepository
@@ -65,10 +65,8 @@ class AutonomousLifecycleTests(unittest.TestCase):
         self.stripe_transport=StaticTransport({
             "id":"cs_test_lifecycle","url":"https://checkout.stripe.com/c/pay/cs_test_lifecycle"
         })
-        self.fulfillment_transport=StaticTransport({"status":"sandbox_accepted","fulfillment_id":"ful-1"})
         self.gateway.register("deploy_staging",DeploymentProvider(transport=self.deploy_transport))
         self.gateway.register("create_checkout_session",StripeProvider(transport=self.stripe_transport))
-        self.gateway.register("fulfill_digital",CommerceProvider(transport=self.fulfillment_transport))
         self.policy=replace(
             SETTINGS,policy_autonomy_enabled=True,
             policy_allowed_actions=("deploy_staging","create_checkout_session","fulfill_digital"),
@@ -131,11 +129,22 @@ class AutonomousLifecycleTests(unittest.TestCase):
         )
         self.sourcing.verify_quote(self.quote["id"],"Owner reviewed quote and supplier identity")
         self.ledger=LedgerRepository(self.path)
+        self.digital_root=Path(self.tmp.name)/"digital-assets"
+        self.digital_root.mkdir()
+        (self.digital_root/"template-pack.pdf").write_bytes(b"verified digital asset payload")
         self.commerce=CommerceService(
             self.path,action_gateway=self.gateway,ledger=self.ledger,
             stripe_secret="stripe-secret",fulfillment_secret="fulfillment-secret",
             store=self.store,crm=self.crm,demand=self.demand,
+            digital_asset_root=self.digital_root,
+            digital_license_secret="digital-license-secret-32-characters",
         )
+        self.commerce.register_digital_asset(
+            self.project_id,"template-pack","template-pack.pdf",max_downloads=3
+        )
+        self.gateway.register("fulfill_digital",DigitalFulfillmentProvider(
+            self.commerce.repository,"digital-license-secret-32-characters"
+        ))
         self.deployment=DeploymentService(
             self.path,self.gateway,source_verifier=FakeSourceVerifier(),
             tls_checker=lambda url:(True,"2027-12-31T00:00:00+00:00"),
@@ -188,15 +197,12 @@ class AutonomousLifecycleTests(unittest.TestCase):
             fulfillment=self.commerce.dispatch_fulfillment(
                 self.project_id,None,order_id,"fulfill-lifecycle-1"
             )
-        self.assertEqual(fulfillment["status"],"sandbox_accepted")
-        fulfillment_body=json.dumps({
-            "id":"evt-lifecycle-fulfillment","type":"fulfillment.completed",
-            "project_id":self.project_id,"order_id":order_id,
-        },sort_keys=True).encode()
-        fulfilled=self.commerce.handle_fulfillment_webhook(
-            fulfillment_body,hmac_signature(fulfillment_body,"fulfillment-secret")
-        )
-        self.assertEqual(fulfilled["order"]["state"],"fulfilled")
+        self.assertEqual(fulfillment["status"],"digital_license_issued")
+        self.assertEqual(fulfillment["order"]["state"],"fulfilled")
+        download_token=fulfillment["download_url"].rsplit("/",1)[-1]
+        downloaded,download_name=self.commerce.download_digital_asset(download_token)
+        self.assertEqual(downloaded,b"verified digital asset payload")
+        self.assertEqual(download_name,"template-pack.pdf")
         self.assertEqual(
             [item["to_state"] for item in self.commerce.repository.order_transitions(order_id)],
             ["created","authorized","paid","fulfilling","fulfilled"],
