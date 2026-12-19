@@ -245,7 +245,7 @@ class AutonomousLifecycleTests(unittest.TestCase):
         )
         self.exit.verify_sop(draft["id"],"Reviewed sandbox execution history and transition evidence")
         asset=self.exit.add_asset(
-            "business-lifecycle","domain","venture.example",
+            "business-lifecycle","domain","venture.example","domain registration record",
             evidence_ref=fixed_receipt["ledger"]["transaction_id"],
             ownership_status="business_owned",
         )
