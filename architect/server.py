@@ -20,6 +20,7 @@ from .ledger import LedgerRepository
 from .deployment import DeploymentService
 from .observability import ObservabilityRepository
 from .exit_readiness import ExitReadinessRepository
+from .demand import DemandRepository
 from urllib.parse import urlparse, parse_qs
 
 LOG=logging.getLogger("architect.server")
@@ -44,6 +45,7 @@ def make_handler(manager):
     manager.action_gateway.register("rollback_deployment", deployment_provider)
     manager.action_gateway.register("send_transactional_email", crm_provider)
     manager.action_gateway.register("publish_content", social_provider)
+    manager.action_gateway.register("paid_micro_test", social_provider)
     manager.ledger = LedgerRepository(manager.store.path)
     manager.commerce = CommerceService(
         manager.store.path, action_gateway=manager.action_gateway,
@@ -55,6 +57,7 @@ def make_handler(manager):
     )
     manager.observability = ObservabilityRepository(manager.store.path)
     manager.exit_readiness = ExitReadinessRepository(manager.store.path)
+    manager.demand = DemandRepository(manager.store.path, manager.store, manager.action_gateway)
     class Handler(BaseHTTPRequestHandler):
         def __init__(self, *args, **kwargs):
             self._request_started = time.monotonic()
@@ -102,6 +105,14 @@ def make_handler(manager):
             if path.startswith("/api/") and not self.require_owner(): return
             if path=="/api/status": return self.send_json(manager.dashboard())
             if path=="/api/observability": return self.send_json(manager.observability.summary())
+            if path=="/api/demand/experiments":
+                project_id=parse_qs(urlparse(self.path).query).get("project_id",[None])[0]
+                if not project_id or not manager.store.project(project_id):
+                    return self.send_json({"error":"A valid project_id is required"},400)
+                return self.send_json(manager.demand.list_experiments(project_id))
+            if path.startswith("/api/demand/experiments/") and path.endswith("/summary"):
+                experiment_id=path.split("/")[-2]
+                return self.send_json(manager.demand.summary(experiment_id))
             if path=="/api/ledger":
                 project_id=parse_qs(urlparse(self.path).query).get("project_id",[None])[0]
                 if not project_id or not manager.store.project(project_id):
@@ -279,6 +290,32 @@ def make_handler(manager):
                     if len(parts)!=6: return self.send_json({"error":"Invalid asset verification path"},400)
                     return self.send_json(manager.exit_readiness.verify_asset(
                         parts[4],data.get("verification_note"),verifier="owner"))
+                if request_path=="/api/demand/experiments":
+                    item=manager.demand.create_experiment(
+                        data.get("project_id"),data.get("experiment_type"),
+                        data.get("landing_page_url"),data.get("opportunity_id"),
+                        data.get("target_price_minor"),data.get("currency","USD"),
+                        data.get("approved_test_budget_minor",0))
+                    return self.send_json(item,201)
+                if request_path.startswith("/api/demand/experiments/") and request_path.endswith("/events"):
+                    experiment_id=request_path.split("/")[-2]
+                    result=manager.demand.record_event(
+                        experiment_id,data.get("event_id"),data.get("event_type"),
+                        data.get("source"),data.get("utm"),data.get("session_hash"),
+                        data.get("customer_hash"))
+                    return self.send_json(result,201)
+                if request_path.startswith("/api/demand/experiments/") and request_path.endswith("/launch"):
+                    experiment_id=request_path.split("/")[-2]
+                    result=manager.demand.launch_paid_test(
+                        experiment_id,data.get("approval_id"),data.get("payload"))
+                    return self.send_json(result,202)
+                if request_path=="/api/search-intent":
+                    result=manager.demand.record_search_intent(
+                        data.get("project_id"),data.get("keyword"),
+                        data.get("monthly_searches"),data.get("cpc_minor"),
+                        data.get("currency","USD"),data.get("source_url"),
+                        data.get("source_hash"))
+                    return self.send_json(result,201)
                 if request_path=="/api/orders":
                     item=manager.commerce.create_order(
                         project_id=data.get("project_id"), order_reference=data.get("order_reference"),
