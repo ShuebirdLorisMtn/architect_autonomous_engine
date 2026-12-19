@@ -353,8 +353,31 @@ class Store:
                         if ledger_exists and project_id else None
                     )
                 if not verified_ref:
+                    deployment_table = c.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='deployment_health_checks'"
+                    ).fetchone()
+                    verified_ref = (
+                        c.execute(
+                            "SELECT 1 FROM deployment_health_checks h JOIN deployments d ON d.id=h.deployment_id "
+                            "WHERE h.id=? AND d.project_id=? LIMIT 1",
+                            (evidence_ref,project_id),
+                        ).fetchone()
+                        if deployment_table and project_id else None
+                    )
+                if not verified_ref:
+                    channel_table = c.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='channel_metric_snapshots'"
+                    ).fetchone()
+                    verified_ref = (
+                        c.execute(
+                            "SELECT 1 FROM channel_metric_snapshots WHERE id=? AND project_id=? LIMIT 1",
+                            (evidence_ref,project_id),
+                        ).fetchone()
+                        if channel_table and project_id else None
+                    )
+                if not verified_ref:
                     raise ValueError(
-                        "Verified-fact learning requires an immutable owner-verified claim, source-fetch or reconciled ledger transaction reference"
+                        "Verified-fact learning requires an immutable owner-verified claim, source-fetch, reconciled ledger, deployment health or channel-metric reference"
                     )
             if scope == "project" and not c.execute(
                 "SELECT 1 FROM projects WHERE id=?", (project_id,)
