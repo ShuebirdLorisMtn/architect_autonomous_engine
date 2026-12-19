@@ -66,6 +66,7 @@ class AgentPerformanceTests(unittest.TestCase):
         profile = self.repo.profile("Operations")
         self.assertEqual(profile["level"], "Apprentice")
         self.assertIn("accuracy", profile["development_areas"])
+        self.assertEqual(profile["recommended_management_action"], "reduce_responsibility_and_coach")
 
     def test_creativity_is_a_supported_recognition_category(self):
         self.repo.record_recognition(
@@ -96,6 +97,12 @@ class AgentPerformanceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             calculate_score(bad)
 
+
+    def test_all_specialists_have_a_baseline_profile_before_their_first_review(self):
+        profiles = self.repo.profiles()
+        self.assertEqual(len(profiles), len(AGENT_TYPES))
+        self.assertTrue(all(item["evaluation_count"] == 0 for item in profiles))
+        self.assertTrue(all(item["recommended_management_action"] == "establish_baseline" for item in profiles))
 
     def test_agent_reviews_are_role_specific_and_profiles_are_not_ranked(self):
         research = self.repo.profile("Market Research")
