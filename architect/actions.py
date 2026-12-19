@@ -51,6 +51,13 @@ class ActionGateway:
         if approval_id is None:
             decision = evaluate_policy_action(action_name, trust.name, payload, SETTINGS)
             if not decision.get("allowed"):
+                self.store.record_policy_decision(
+                    project_id, action_name, payload,
+                    decision.get("policy_id","trusted_bounded_operations"),
+                    decision.get("policy_version","1"), False,
+                    decision.get("reason","policy_denied"),
+                    {"trust_level":trust.name},
+                )
                 raise ApprovalRequired(
                     "A matching owner approval is required: " + str(decision.get("reason"))
                 )
