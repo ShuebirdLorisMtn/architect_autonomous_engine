@@ -362,6 +362,13 @@ def make_handler(manager):
                         data.get("order_id"),data.get("ledger_transaction_id"),
                         data.get("net_revenue_minor",0),data.get("cost_minor",0))
                     return self.send_json({"status":"attribution_recorded"},201)
+                if request_path.startswith("/api/business-continuity/") and request_path.endswith("/sops/generate"):
+                    parts=request_path.strip("/").split("/")
+                    if len(parts)!=5: return self.send_json({"error":"Invalid SOP generation path"},400)
+                    item=manager.exit_readiness.generate_sop_from_action_history(
+                        parts[2],data.get("function_key"),data.get("title"),
+                        data.get("action_ids"))
+                    return self.send_json(item,201)
                 if request_path.startswith("/api/business-continuity/") and request_path.endswith("/sops"):
                     bid=request_path.split("/")[-2]
                     item=manager.exit_readiness.create_sop(
