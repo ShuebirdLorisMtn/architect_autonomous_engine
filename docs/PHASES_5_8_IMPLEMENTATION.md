@@ -74,8 +74,8 @@ The search-intent provider contract returns `source_url` and a `keywords` array 
 
 - Demand and research: `POST /api/opportunities/intake`, `POST /api/search-intent/fetch`, demand experiment/event/conversion routes, public `POST /api/public/demand/{id}/events` with experiment-specific token and exact-origin CORS.
 - Supplier and finance: `POST /api/suppliers/quotes`, `POST /api/suppliers/quotes/{id}/verify`, `POST /api/suppliers/compare`, `POST /api/suppliers/rfq`, `POST /api/finance/unit-economics`.
-- Dataset policy: `POST /api/opportunities/{opportunity_id}/evidence/{evidence_id}/promote`.
-- Infrastructure: `POST /api/infrastructure/actions`, deployment/health routes, `GET /api/providers`, `GET /api/observability`.
+- Dataset policy: `POST /api/opportunities/{opportunity_id}/evidence/{evidence_id}/promotion-policy` configures one schema/claim map; later structured fetches auto-promote under Trusted policy. `POST /api/opportunities/{opportunity_id}/evidence/{evidence_id}/promote` remains the explicit one-off path.
+- Infrastructure: `POST /api/infrastructure/actions`, deployment/health routes, `GET /api/providers`, `GET /api/providers/{name}/verify`, `GET /api/observability`.
 - Commerce: `POST /api/checkout-sessions`, `POST /api/digital-assets`, public token-based `GET /api/digital-download/{token}`, order/session/transition reads, `POST /api/webhooks/stripe`, `POST /api/webhooks/fulfillment`, `POST /api/webhooks/provider-receipt`.
 - CRM: `POST /api/crm/contacts`, contact send/token routes, `POST /api/webhooks/crm`, `GET /api/unsubscribe/{token}`, `GET /api/verify-email/{token}`, `POST /api/attribution`, channel performance reads.
 - Exit readiness: business continuity, `GET /api/business-continuity/{id}/exit-readiness`, `GET /api/business-continuity/{id}/data-room`, `POST /api/business-continuity/{id}/sops/generate`.
