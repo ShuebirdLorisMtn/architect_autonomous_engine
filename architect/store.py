@@ -590,7 +590,8 @@ class Store:
         return [dict(row) for row in rows]
 
     def consume_action_approval(self, project_id, approval_id, action_name, payload_hash,
-                                cost_amount=None, cost_currency=None, idempotency_key=None):
+                                cost_amount=None, cost_currency=None, idempotency_key=None,
+                                policy_daily_limit=None):
         with self.db() as c:
             approval = c.execute(
                 """SELECT a.status,a.action,a.details,e.expires_at
@@ -635,7 +636,14 @@ class Store:
                 "WHERE project_id=? AND budget_day=? AND currency=?",
                 (project_id, day, currency),
             ).fetchone()["total"]
-            if spent + cost_amount > budget["daily_limit"]:
+            effective_daily_limit = budget["daily_limit"]
+            if policy_daily_limit is not None:
+                if (isinstance(policy_daily_limit, bool)
+                        or not isinstance(policy_daily_limit, (int, float))
+                        or not math.isfinite(policy_daily_limit) or policy_daily_limit < 0):
+                    return False
+                effective_daily_limit = min(effective_daily_limit, float(policy_daily_limit))
+            if spent + cost_amount > effective_daily_limit:
                 return False
             c.execute("SAVEPOINT action_authorization")
             try:
