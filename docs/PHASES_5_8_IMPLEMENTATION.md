@@ -93,3 +93,31 @@ Webhook and one-click token endpoints are public by design but authenticate usin
 - Supplier purchase orders, payout setup, domain purchase, exit transfer and production deployment remain approval-gated.
 - Buyer data rooms are JSON manifests with verified ledger hashes, verified SOPs/assets and explicit limitations; they are not valuations or legal due-diligence opinions.
 - CI runs compile checks, unittest discovery and the full pytest suite. Passing sandbox tests do not prove that a live provider account, domain, payment account, or business is operational.
+
+
+## Gap-by-gap implementation map
+
+| Gap | Implemented files | Primary routes / durable tables | Main tests |
+|---|---|---|---|
+| 1. Customer discovery and demand | `integrations.py`, `demand.py`, `venture.py`, `source_verification.py`, `server.py` | `POST /api/opportunities/intake`, `POST /api/public/demand/{id}/events`, search-intent and experiment routes; market signals, source fetches, demand experiments/events/conversions | `test_demand.py`, `test_dataset_promotion.py`, `test_source_verification.py`, `test_autonomous_lifecycle.py` |
+| 2. Supplier qualification and deterministic economics | `sourcing.py`, `finance.py`, `market_participants.py`, `commerce.py` | Supplier quote/RFQ/compare routes and `POST /api/finance/unit-economics`; supplier quotes/verifications and immutable order-supply links | `test_sourcing.py`, `test_finance_service.py`, `test_commerce.py` |
+| 3. Build, deployment and observability | `providers.py`, `deployment.py`, `scheduler.py`, `observability.py`, `server.py`, `dashboard.html` | Infrastructure/deployment/health/provider verification/observability routes; deployments and health checks | `test_deployment.py`, `test_infrastructure_providers.py`, `test_observability.py` |
+| 4. Commerce and fulfillment | `commerce.py`, `providers.py`, `server.py` | Checkout, digital asset/download, order fulfillment, Stripe and fulfillment webhooks; orders, signed events, state transitions, order-supply, digital asset/license/download tables | `test_commerce.py`, `test_autonomous_lifecycle.py` |
+| 5. Reconciled finance | `ledger.py`, `finance.py`, `business_lifecycle.py`, `server.py` | Business-continuity finance views; ledger accounts, transactions and entries | `test_ledger.py`, `test_finance_service.py`, `test_commerce.py` |
+| 6. CRM and acquisition lifecycle | `crm.py`, `providers.py`, `server.py` | Contact/send, attribution, unsubscribe, verification and signed CRM webhook routes; contacts, suppressions, tokens, messages, touchpoints and channel snapshots | `test_crm.py`, `test_autonomous_lifecycle.py` |
+| 7. Transferability and learning | `exit_readiness.py`, `performance.py`, `orchestrator.py`, `store.py` | Exit-readiness, SOP and data-room routes; asset/SOP verification, assessments, data-room exports and scoped learning | `test_exit_readiness.py`, `test_architect.py`, `test_autonomous_lifecycle.py` |
+| 8. End-to-end/adversarial verification | `tests/` | Sandbox lifecycle and security regression suite | `test_autonomous_lifecycle.py`, `test_actions.py`, `test_source_verification.py`, `test_commerce.py`, `test_deployment.py`, `test_crm.py` |
+
+## Production activation boundary
+
+The sandbox lifecycle is verified; live production operation is not claimed. Before a venture can transact with real customers:
+
+1. Configure the relevant provider endpoint and credential in the deployment environment, then use the read-only provider verification route.
+2. Configure Stripe webhook signing secrets and register the actual webhook endpoint in the Stripe account through an owner-approved setup action.
+3. Register and hash-verify every digital SKU asset under `ARCHITECT_DIGITAL_ASSET_ROOT`; configure a strong `ARCHITECT_DIGITAL_LICENSE_SECRET`.
+4. Configure the supplier API and verify supplier quotes. Physical/hybrid purchase orders require an owner approval whose payload matches the exact quote, quantity and budget.
+5. Configure a CRM provider, transactional templates and consented contacts. Automatic delivery requires the `send_transactional_email` action to be explicitly policy-allowed; otherwise the owner receives the download link for manual delivery.
+6. Configure the deployment, DNS and TLS providers; add a smoke URL for checkout/form validation. Health failures trigger the configured rollback approval or emergency stop.
+7. Configure search-intent and social/ad providers; CPC/traffic feeds remain intent signals and never become demand proof without verified conversions.
+
+Provider adapters use a common pinned-HTTPS client for configurable endpoints; several vendor-specific workflows still require the relevant provider account, endpoint contract and credential. The tests use deterministic transports and do not make real purchases, deploy real infrastructure, email customers or create revenue. Data-room exports are JSON manifests with evidence hashes, not a ZIP archive or legal/valuation opinion.
