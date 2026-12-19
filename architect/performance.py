@@ -93,6 +93,10 @@ class AgentPerformanceRepository:
               id TEXT PRIMARY KEY, agent TEXT NOT NULL, category TEXT NOT NULL,
               description TEXT NOT NULL, evidence_ref TEXT NOT NULL,
               awarded_by TEXT NOT NULL, created_at TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS agent_management_actions(
+              id TEXT PRIMARY KEY, agent TEXT NOT NULL, action TEXT NOT NULL,
+              reason TEXT NOT NULL, evidence_ref TEXT NOT NULL,
+              decided_by TEXT NOT NULL, created_at TEXT NOT NULL);
             """)
             conn.execute("CREATE INDEX IF NOT EXISTS idx_agent_eval ON agent_evaluations(agent,created_at)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_agent_recognition ON agent_recognitions(agent,created_at)")
@@ -181,10 +185,51 @@ class AgentPerformanceRepository:
             for name in names
         ]
 
+    def record_management_action(self, agent, action, reason, evidence_ref, decided_by):
+        agent = _required(agent, "agent")
+        allowed = {
+            "coach", "reduce_responsibility", "restore_responsibility",
+            "expand_responsibility", "reassign", "retire",
+        }
+        if action not in allowed:
+            raise ValueError("Unknown management action")
+        reason = _required(reason, "reason")
+        evidence_ref = _required(evidence_ref, "evidence_ref")
+        decided_by = _required(decided_by, "decided_by")
+        action_id = str(uuid.uuid4())
+        with self.db() as conn:
+            conn.execute(
+                "INSERT INTO agent_management_actions VALUES(?,?,?,?,?,?,?)",
+                (action_id, agent, action, reason, evidence_ref, decided_by, _now()),
+            )
+        return self.management_action(action_id)
+
+    def management_action(self, action_id):
+        with self.db() as conn:
+            row = conn.execute(
+                "SELECT * FROM agent_management_actions WHERE id=?", (action_id,)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def management_actions(self, agent=None, limit=500):
+        with self.db() as conn:
+            if agent:
+                rows = conn.execute(
+                    "SELECT * FROM agent_management_actions WHERE agent=? ORDER BY created_at DESC LIMIT ?",
+                    (agent, int(limit)),
+                )
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM agent_management_actions ORDER BY created_at DESC LIMIT ?",
+                    (int(limit),),
+                )
+            return [dict(row) for row in rows]
+
     def profile(self, agent):
         agent = _required(agent, "agent")
         evaluations = self.evaluations(agent)
         recognitions = self.recognitions(agent)
+        management_history = self.management_actions(agent, limit=1)
         recent = evaluations[:10]
         averages = {}
         for dimension in WEIGHTS:
@@ -229,7 +274,7 @@ class AgentPerformanceRepository:
             "dimension_averages": averages,
             "strengths": strengths, "development_areas": development,
             "verified_outcomes": verified_outcomes, "integrity_flags": integrity_issues,
-            "recognition_count": len(recognitions),
+            "recognition_count": len(recognitions),\n            "management_action_count": len(self.management_actions(agent)),\n            "latest_management_action": management_history[0] if management_history else None,
             "recommended_management_action": management_action,
             "management_note": management_note,
             "autonomy_permissions_changed": False,
@@ -237,7 +282,7 @@ class AgentPerformanceRepository:
         }
 
     def profiles(self):
-        names = sorted(set(ROLE_REVIEW_GUIDES) | {row["agent"] for row in self.evaluations()})
+        names = sorted(set(ROLE_REVIEW_GUIDES) | {row["agent"] for row in self.evaluations()} | {row["agent"] for row in self.management_actions()})
         return [self.profile(name) for name in names]
 
     def recognitions(self, agent=None, limit=500):
