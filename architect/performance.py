@@ -22,7 +22,7 @@ WEIGHTS = {
 }
 REQUIRED_SCORES = set(WEIGHTS) - {"real_world_results"}
 RECOGNITION_CATEGORIES = {
-    "truthfulness", "quality", "impact", "initiative", "collaboration",
+    "truthfulness", "quality", "impact", "initiative", "creativity", "collaboration",
     "efficiency", "risk_prevention",
 }
 LEVELS = ("Apprentice", "Proven Specialist", "Senior Specialist", "Department Leader")
