@@ -376,6 +376,18 @@ class Store:
                         if channel_table and project_id else None
                     )
                 if not verified_ref:
+                    commerce_table = c.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='commerce_events'"
+                    ).fetchone()
+                    verified_ref = (
+                        c.execute(
+                            "SELECT 1 FROM commerce_events WHERE project_id=? AND (id=? OR provider_event_id=?) "
+                            "AND length(source_hash)=64 LIMIT 1",
+                            (project_id,evidence_ref,evidence_ref),
+                        ).fetchone()
+                        if commerce_table and project_id else None
+                    )
+                if not verified_ref:
                     demand_table = c.execute(
                         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='demand_events'"
                     ).fetchone()
