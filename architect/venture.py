@@ -388,6 +388,19 @@ class VentureRepository:
               id TEXT PRIMARY KEY, title TEXT NOT NULL, problem TEXT NOT NULL,
               customer TEXT NOT NULL, geography TEXT NOT NULL, stage TEXT NOT NULL,
               created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS opportunity_intakes(
+              id TEXT PRIMARY KEY, opportunity_id TEXT NOT NULL UNIQUE,
+              schema_version TEXT NOT NULL, payload_sha256 TEXT NOT NULL,
+              source_count INTEGER NOT NULL, created_at TEXT NOT NULL,
+              FOREIGN KEY(opportunity_id) REFERENCES opportunities(id));
+            CREATE TRIGGER IF NOT EXISTS prevent_opportunity_intake_update
+            BEFORE UPDATE ON opportunity_intakes BEGIN
+              SELECT RAISE(ABORT, 'Opportunity intake records are immutable');
+            END;
+            CREATE TRIGGER IF NOT EXISTS prevent_opportunity_intake_delete
+            BEFORE DELETE ON opportunity_intakes BEGIN
+              SELECT RAISE(ABORT, 'Opportunity intake records are immutable');
+            END;
             CREATE TABLE IF NOT EXISTS opportunity_evidence(
               id TEXT PRIMARY KEY, opportunity_id TEXT NOT NULL, source_name TEXT NOT NULL,
               source_url TEXT NOT NULL, observed_at TEXT NOT NULL, claim TEXT NOT NULL,
@@ -686,6 +699,65 @@ class VentureRepository:
             c.execute("INSERT INTO opportunities VALUES(?,?,?,?,?,?,?,?)",
                       (oid, *values, "discovered", stamp, stamp))
         return self.get_opportunity(oid)
+
+    def intake_opportunity(self, payload):
+        """Accept a sourced research lead, not an unsubstantiated user-entered business idea."""
+        if not isinstance(payload, dict):
+            raise ValueError("Intake payload must be an object")
+        title = _text(payload.get("title"), "title")
+        problem = _text(payload.get("problem"), "problem")
+        customer = _text(payload.get("customer"), "customer")
+        geography = _text(payload.get("geography"), "geography")
+        sources = payload.get("sources")
+        if not isinstance(sources, list) or not 1 <= len(sources) <= 10:
+            raise ValueError("Intake requires between one and ten source records")
+        normalized = []
+        for index, source in enumerate(sources):
+            if not isinstance(source, dict):
+                raise ValueError("Each source record must be an object")
+            name = _text(source.get("source_name"), "sources[" + str(index) + "].source_name")
+            url = _text(source.get("source_url"), "sources[" + str(index) + "].source_url")
+            claim = _text(source.get("claim"), "sources[" + str(index) + "].claim")
+            content = _text(source.get("source_content"), "sources[" + str(index) + "].source_content")
+            from urllib.parse import urlparse
+            parsed = urlparse(url)
+            if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.port not in (None, 443):
+                raise ValueError("Source URLs must be public HTTPS URLs without credentials or custom ports")
+            if len(content) < 50 or len(content) > 20000:
+                raise ValueError("Source content must be between 50 and 20,000 characters")
+            normalized.append({
+                "source_name": name, "source_url": url, "claim": claim,
+                "source_content_sha256": hashlib.sha256(content.encode("utf-8")).hexdigest(),
+                "source_content_length": len(content),
+            })
+        payload_hash = hashlib.sha256(json.dumps({
+            "title": title, "problem": problem, "customer": customer,
+            "geography": geography, "sources": normalized,
+        }, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+        oid, stamp = str(uuid.uuid4()), _now()
+        with self.db() as c:
+            c.execute("INSERT INTO opportunities VALUES(?,?,?,?,?,?,?,?)",
+                      (oid, title, problem, customer, geography, "discovered", stamp, stamp))
+            c.execute("INSERT INTO opportunity_intakes VALUES(?,?,?,?,?,?)",
+                      (str(uuid.uuid4()), oid, "1.0", payload_hash, len(normalized), stamp))
+            for source in normalized:
+                eid, fetch_id = str(uuid.uuid4()), str(uuid.uuid4())
+                c.execute("INSERT INTO opportunity_evidence VALUES(?,?,?,?,?,?,?,?)", (
+                    eid, oid, source["source_name"], source["source_url"], stamp,
+                    source["claim"], "hypothesis", 0.25,
+                ))
+                c.execute("INSERT INTO source_fetches VALUES(?,?,?,?,?,?)", (
+                    fetch_id, oid, eid, stamp, "submitted_content_hash_only",
+                    json.dumps({
+                        "content_sha256": source["source_content_sha256"],
+                        "content_length": source["source_content_length"],
+                        "interpretation": "Submitted source excerpt hash only; not independently fetched or verified.",
+                    }, sort_keys=True),
+                ))
+        return {"opportunity": self.get_opportunity(oid), "intake": {
+            "schema_version": "1.0", "payload_sha256": payload_hash,
+            "source_count": len(normalized), "status": "accepted_unverified_research_lead",
+        }}
 
     def add_evidence(self, opportunity_id, source_name, source_url, observed_at, claim,
                      evidence_type="observation", confidence=0.5):
