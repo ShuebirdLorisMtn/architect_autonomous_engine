@@ -99,6 +99,45 @@ class DemandTests(unittest.TestCase):
         self.assertEqual(result["status"],"search_intent_snapshot_recorded")
         self.assertEqual(result["records"][0]["status"],"recorded_as_search_intent_not_demand")
 
+
+    def test_public_landing_page_events_require_token_and_remain_unverified(self):
+        experiment=self.repo.create_experiment(
+            self.project["id"],"waitlist","https://example.org/waitlist"
+        )
+        token=experiment["tracking_token"]
+        view=self.repo.record_public_event(
+            experiment["id"],token,"public-view-1","page_view","search",
+            {"source":"search","medium":"organic","campaign":"winter"}, "session-1",
+        )
+        wait=self.repo.record_public_event(
+            experiment["id"],token,"public-wait-1","waitlist_submitted","search",
+            {"source":"search","medium":"organic"},"session-1",
+        )
+        self.assertFalse(view["verified"])
+        self.assertFalse(wait["verified"])
+        summary=self.repo.summary(experiment["id"])
+        self.assertEqual(summary["page_views"],1)
+        self.assertEqual(summary["verified_conversions"],0)
+        with self.assertRaisesRegex(PermissionError,"tracking token is invalid"):
+            self.repo.record_public_event(
+                experiment["id"],"wrong-token","public-view-2","page_view","direct"
+            )
+
+    def test_tracking_token_rotation_invalidates_previous_token(self):
+        experiment=self.repo.create_experiment(
+            self.project["id"],"waitlist","https://example.org/waitlist"
+        )
+        rotated=self.repo.rotate_tracking_token(experiment["id"])
+        with self.assertRaises(PermissionError):
+            self.repo.record_public_event(
+                experiment["id"],experiment["tracking_token"],
+                "old-token-event","page_view","direct"
+            )
+        result=self.repo.record_public_event(
+            experiment["id"],rotated,"new-token-event","page_view","direct"
+        )
+        self.assertEqual(result["status"],"unverified_event_recorded")
+
     def test_paid_test_cannot_exceed_experiment_budget(self):
         exp = self.repo.create_experiment(
             self.project["id"], "paid_micro_test", "https://example.org/test",
