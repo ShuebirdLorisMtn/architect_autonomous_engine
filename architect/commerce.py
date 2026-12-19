@@ -312,8 +312,9 @@ class CommerceRepository:
         if not secret or len(str(secret))<32:
             raise RuntimeError("Digital license signing secret must contain at least 32 characters")
         order=self.get_order(order_id)
-        if not order or order["project_id"]!=project_id or order["state"]!="paid":
-            raise ValueError("Digital fulfillment requires a paid order in this project")
+        allowed_states=("paid","fulfilling") if order and order["fulfillment_kind"]=="hybrid" else ("paid",)
+        if not order or order["project_id"]!=project_id or order["state"] not in allowed_states:
+            raise ValueError("Digital fulfillment requires a paid order or an in-progress hybrid order in this project")
         with self.db() as db:
             existing=db.execute(
                 "SELECT * FROM digital_fulfillments WHERE project_id=? AND order_id=?",
