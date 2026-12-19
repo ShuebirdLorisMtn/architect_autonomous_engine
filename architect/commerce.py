@@ -94,6 +94,21 @@ class CommerceRepository:
                 );
                 CREATE INDEX IF NOT EXISTS idx_commerce_orders_project
                     ON commerce_orders(project_id,state,created_at);
+                CREATE TABLE IF NOT EXISTS commerce_checkout_sessions(
+                    id TEXT PRIMARY KEY, project_id TEXT NOT NULL, order_id TEXT NOT NULL,
+                    provider_session_id TEXT NOT NULL, checkout_url TEXT NOT NULL,
+                    idempotency_key TEXT NOT NULL, response_hash TEXT NOT NULL,
+                    created_at TEXT NOT NULL, UNIQUE(project_id,idempotency_key),
+                    UNIQUE(project_id,order_id)
+                );
+                CREATE TRIGGER IF NOT EXISTS prevent_checkout_session_update
+                BEFORE UPDATE ON commerce_checkout_sessions BEGIN
+                    SELECT RAISE(ABORT,'Checkout session records are immutable');
+                END;
+                CREATE TRIGGER IF NOT EXISTS prevent_checkout_session_delete
+                BEFORE DELETE ON commerce_checkout_sessions BEGIN
+                    SELECT RAISE(ABORT,'Checkout session records are immutable');
+                END;
                 CREATE TABLE IF NOT EXISTS commerce_events(
                     id TEXT PRIMARY KEY, project_id TEXT NOT NULL, order_id TEXT NOT NULL,
                     provider_event_id TEXT NOT NULL, event_type TEXT NOT NULL,
@@ -141,6 +156,38 @@ class CommerceRepository:
     def get_order(self, order_id):
         with self.db() as db:
             row = db.execute("SELECT * FROM commerce_orders WHERE id=?", (order_id,)).fetchone()
+        return dict(row) if row else None
+
+    def record_checkout_session(self, project_id, order_id, provider_session_id,
+                                checkout_url, idempotency_key, response_hash):
+        with self.db() as db:
+            order=db.execute(
+                "SELECT id FROM commerce_orders WHERE id=? AND project_id=?",
+                (order_id,project_id),
+            ).fetchone()
+            if not order:
+                raise ValueError("Checkout session order does not belong to the project")
+            existing=db.execute(
+                "SELECT * FROM commerce_checkout_sessions WHERE project_id=? AND idempotency_key=?",
+                (project_id,idempotency_key),
+            ).fetchone()
+            if existing:
+                if existing["order_id"]!=order_id or existing["response_hash"]!=response_hash:
+                    raise ValueError("Checkout idempotency key conflicts with an existing session")
+                return dict(existing)
+            session_id=str(uuid.uuid4())
+            db.execute("INSERT INTO commerce_checkout_sessions VALUES(?,?,?,?,?,?,?,?)", (
+                session_id,project_id,order_id,provider_session_id,checkout_url,
+                idempotency_key,response_hash,_now(),
+            ))
+        return self.checkout_session(order_id)
+
+    def checkout_session(self, order_id):
+        with self.db() as db:
+            row=db.execute(
+                "SELECT * FROM commerce_checkout_sessions WHERE order_id=?",
+                (order_id,),
+            ).fetchone()
         return dict(row) if row else None
 
     def apply_verified_event(self, *, project_id, order_id, provider_event_id,
@@ -213,6 +260,57 @@ class CommerceService:
         if self.store and not self.store.project(kwargs.get("project_id")):
             raise ValueError("Project not found")
         return self.repository.create_order(**kwargs)
+
+    def create_checkout_session(self, project_id, approval_id, *,
+                                order_reference, amount_minor, currency, customer_ref,
+                                sku, product_name, success_url, cancel_url,
+                                idempotency_key, fulfillment_kind="digital",
+                                stripe_customer_id=None):
+        if not self.action_gateway:
+            raise RuntimeError("Checkout creation requires ActionGateway")
+        for value,name in ((success_url,"success_url"),(cancel_url,"cancel_url")):
+            parsed=urlparse(str(value or ""))
+            if parsed.scheme!="https" or not parsed.hostname or parsed.username or parsed.password or parsed.port not in (None,443):
+                raise ValueError(name+" must be a public HTTPS URL")
+        if "{CHECKOUT_SESSION_ID}" not in success_url:
+            raise ValueError("success_url must include Stripe's CHECKOUT_SESSION_ID placeholder")
+        order=self.create_order(
+            project_id=project_id,order_reference=order_reference,
+            amount_minor=amount_minor,currency=currency,customer_ref=customer_ref,
+            sku=sku,fulfillment_kind=fulfillment_kind,
+        )
+        metadata={"project_id":project_id,"order_id":order["id"]}
+        line_item={
+            "price_data":{
+                "currency":order["currency"].lower(),
+                "unit_amount":order["amount_minor"],
+                "product_data":{"name":str(product_name or sku)[:200]},
+            },
+            "quantity":1,
+        }
+        payload={
+            "api_path":"v1/checkout/sessions","operation":"create_checkout_session",
+            "mode":"payment","success_url":success_url,"cancel_url":cancel_url,
+            "line_items":[line_item],"metadata":metadata,
+            "payment_intent_data":{"metadata":metadata},
+            "idempotency_key":idempotency_key,
+            "approved_cost_amount":0,"approved_cost_currency":"USD",
+        }
+        if stripe_customer_id:
+            payload["customer"]=stripe_customer_id
+        result=self.action_gateway.execute(
+            project_id,"create_checkout_session",approval_id,payload
+        )
+        if not isinstance(result,dict) or not result.get("id") or not result.get("url"):
+            raise RuntimeError("Stripe provider did not return a checkout session ID and URL")
+        response_hash=hashlib.sha256(
+            json.dumps(result,sort_keys=True,separators=(",",":"),default=str).encode()
+        ).hexdigest()
+        session=self.repository.record_checkout_session(
+            project_id,order["id"],str(result["id"]),str(result["url"]),
+            idempotency_key,response_hash,
+        )
+        return {"order":order,"checkout_session":session,"provider_result":result}
 
     def dispatch_fulfillment(self, project_id, approval_id, order_id, idempotency_key):
         order = self.repository.get_order(order_id)
