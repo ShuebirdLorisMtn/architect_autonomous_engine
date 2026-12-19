@@ -315,12 +315,23 @@ class AgencyManager:
             opportunity_id, details["name"], details["scale_facts"],
             owner_approved=True, assessment_approved=True,
         )
+        opportunity = self.venture.get_opportunity(opportunity_id)
+        workspace = self.store.create_project(
+            details["name"],
+            "Isolated operating workspace for verified opportunity "
+            + opportunity_id + ". Customer: " + opportunity["customer"]
+            + ". Problem: " + opportunity["problem"]
+            + ". Geography: " + opportunity["geography"],
+        )
+        self.venture.link_business_project(business["id"], workspace["id"])
+        business["project_id"] = workspace["id"]
         continuity = self.business_continuity.register(
             business["id"], details["reinvestment_rate"]
         )
         self.store.event(opportunity_id, "business.build_authorized", business["id"])
         return {
             "business": business,
+            "workspace": workspace,
             "continuity": continuity,
             "status": "building_pre_operational",
             "external_actions_executed": False,
