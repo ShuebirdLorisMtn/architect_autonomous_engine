@@ -269,7 +269,7 @@ def make_handler(manager):
 
         def do_POST(self):
             request_path=urlparse(self.path).path
-            if request_path not in ("/api/webhooks/stripe", "/api/webhooks/fulfillment", "/api/webhooks/crm") and not self.require_owner(): return
+            if request_path not in ("/api/webhooks/stripe", "/api/webhooks/fulfillment", "/api/webhooks/crm", "/api/webhooks/provider-receipt") and not self.require_owner(): return
             try:
                 if request_path=="/api/webhooks/stripe":
                     raw=self.read_raw_body()
@@ -284,6 +284,11 @@ def make_handler(manager):
                     raw=self.read_raw_body()
                     signature=self.headers.get("X-CRM-Signature","")
                     result=manager.crm.handle_webhook(raw,signature)
+                    return self.send_json(result,200)
+                if request_path=="/api/webhooks/provider-receipt":
+                    raw=self.read_raw_body()
+                    signature=self.headers.get("X-Provider-Receipt-Signature","")
+                    result=manager.commerce.handle_provider_receipt_webhook(raw,signature)
                     return self.send_json(result,200)
                 data=self.read_body()
                 if request_path=="/api/crm/contacts":
