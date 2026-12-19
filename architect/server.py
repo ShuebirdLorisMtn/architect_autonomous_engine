@@ -21,6 +21,7 @@ from .deployment import DeploymentService
 from .observability import ObservabilityRepository
 from .exit_readiness import ExitReadinessRepository
 from .demand import DemandRepository
+from .crm import CRMService
 from urllib.parse import urlparse, parse_qs
 
 LOG=logging.getLogger("architect.server")
@@ -47,9 +48,14 @@ def make_handler(manager):
     manager.action_gateway.register("publish_content", social_provider)
     manager.action_gateway.register("paid_micro_test", social_provider)
     manager.ledger = LedgerRepository(manager.store.path)
+    manager.crm = CRMService(
+        manager.store.path, manager.action_gateway, manager.store,
+    )
+    manager.action_gateway.register("send_lifecycle_email", crm_provider)
+    manager.action_gateway.register("pause_campaign", social_provider)
     manager.commerce = CommerceService(
         manager.store.path, action_gateway=manager.action_gateway,
-        ledger=manager.ledger, store=manager.store,
+        ledger=manager.ledger, store=manager.store, crm=manager.crm,
     )
     manager.deployment = DeploymentService(
         manager.store.path, manager.action_gateway,
@@ -102,9 +108,17 @@ def make_handler(manager):
                 data=page.read_bytes()
                 self.send_response(200); self.send_header("Content-Type","text/html; charset=utf-8")
                 self.send_header("Content-Length",str(len(data))); self.end_headers(); self.wfile.write(data); return
+            if path.startswith("/api/unsubscribe/"):
+                token=path.split("/")[-1]
+                return self.send_json(manager.crm.unsubscribe(token))
             if path.startswith("/api/") and not self.require_owner(): return
             if path=="/api/status": return self.send_json(manager.dashboard())
             if path=="/api/observability": return self.send_json(manager.observability.summary())
+            if path=="/api/crm/channel-performance":
+                project_id=parse_qs(urlparse(self.path).query).get("project_id",[None])[0]
+                if not project_id or not manager.store.project(project_id):
+                    return self.send_json({"error":"A valid project_id is required"},400)
+                return self.send_json(manager.crm.repository.channel_performance(project_id))
             if path=="/api/demand/experiments":
                 project_id=parse_qs(urlparse(self.path).query).get("project_id",[None])[0]
                 if not project_id or not manager.store.project(project_id):
@@ -255,7 +269,7 @@ def make_handler(manager):
 
         def do_POST(self):
             request_path=urlparse(self.path).path
-            if request_path not in ("/api/webhooks/stripe", "/api/webhooks/fulfillment") and not self.require_owner(): return
+            if request_path not in ("/api/webhooks/stripe", "/api/webhooks/fulfillment", "/api/webhooks/crm") and not self.require_owner(): return
             try:
                 if request_path=="/api/webhooks/stripe":
                     raw=self.read_raw_body()
@@ -266,7 +280,38 @@ def make_handler(manager):
                     signature=self.headers.get("X-Fulfillment-Signature","")
                     result=manager.commerce.handle_fulfillment_webhook(raw,signature)
                     return self.send_json(result,200)
+                if request_path=="/api/webhooks/crm":
+                    raw=self.read_raw_body()
+                    signature=self.headers.get("X-CRM-Signature","")
+                    result=manager.crm.handle_webhook(raw,signature)
+                    return self.send_json(result,200)
                 data=self.read_body()
+                if request_path=="/api/crm/contacts":
+                    item=manager.crm.repository.register_contact(
+                        data.get("project_id"),data.get("provider_contact_id"),
+                        data.get("email"),data.get("consent_status"),
+                        data.get("consent_source"))
+                    return self.send_json(item,201)
+                if request_path.startswith("/api/crm/contacts/") and request_path.endswith("/unsubscribe-token"):
+                    contact_id=request_path.split("/")[-2]
+                    token=manager.crm.repository.create_unsubscribe_token(contact_id)
+                    return self.send_json({"unsubscribe_url":"/api/unsubscribe/"+token})
+                if request_path.startswith("/api/crm/contacts/") and request_path.endswith("/send"):
+                    contact_id=request_path.split("/")[-2]
+                    result=manager.crm.send_message(
+                        data.get("project_id"),contact_id,data.get("message_type"),
+                        data.get("template_id"),data.get("variables",{}),
+                        data.get("approval_id"),data.get("idempotency_key"),
+                        data.get("approved_cost_amount",0))
+                    return self.send_json(result,202)
+                if request_path=="/api/attribution":
+                    manager.crm.repository.record_touchpoint(
+                        data.get("project_id"),data.get("customer_hash"),
+                        data.get("source"),data.get("medium"),data.get("campaign"),
+                        data.get("event_type"),data.get("source_hash"),
+                        data.get("order_id"),data.get("ledger_transaction_id"),
+                        data.get("net_revenue_minor",0),data.get("cost_minor",0))
+                    return self.send_json({"status":"attribution_recorded"},201)
                 if request_path.startswith("/api/business-continuity/") and request_path.endswith("/sops"):
                     bid=request_path.split("/")[-2]
                     item=manager.exit_readiness.create_sop(
