@@ -511,7 +511,7 @@ class IntegrationRegistry:
     def _provider_statuses():
         from .providers import (
             SupplierProvider, CommerceProvider, SocialProvider, DeploymentProvider,
-            CRMProvider, GitHubRepositoryProvider, DNSProvider, HostingProvider, StripeProvider,
+            CRMProvider, GitHubRepositoryProvider, DNSProvider, HostingProvider, StripeProvider, SearchIntentProvider,
         )
         adapters = [
             ("Supplier RFQ / quotes","Sourcing",SupplierProvider(),
@@ -532,6 +532,8 @@ class IntegrationRegistry:
              "Configured hosting API client; production changes remain owner-gated."),
             ("Stripe setup","Payments",StripeProvider(),
              "Configured Stripe API client; payment account and webhook setup remain owner-gated."),
+            ("Search intent / CPC","Market signals",SearchIntentProvider(),
+             "Configured search-volume and CPC feed; all billable queries pass through ActionGateway and do not prove demand."),
         ]
         return [
             IntegrationStatus(name,category,adapter.health()["status"],detail)
