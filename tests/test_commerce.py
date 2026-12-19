@@ -243,7 +243,9 @@ class CommerceTests(unittest.TestCase):
             "project_id":self.project["id"],"order_id":order["id"],
         },sort_keys=True).encode()
         completed=service.handle_fulfillment_webhook(
-            completion,hmac_signature(completion,"fulfillment-test-secret")
+            completion,"sha256="+hmac.new(
+                b"fulfillment-test-secret",completion,hashlib.sha256
+            ).hexdigest()
         )
         self.assertEqual(completed["order"]["state"],"fulfilled")
         token=result["download_url"].rsplit("/",1)[-1]
