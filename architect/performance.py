@@ -100,6 +100,7 @@ class AgentPerformanceRepository:
             """)
             conn.execute("CREATE INDEX IF NOT EXISTS idx_agent_eval ON agent_evaluations(agent,created_at)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_agent_recognition ON agent_recognitions(agent,created_at)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_agent_management ON agent_management_actions(agent,created_at)")
 
     def db(self):
         conn = sqlite3.connect(self.path, timeout=30)
