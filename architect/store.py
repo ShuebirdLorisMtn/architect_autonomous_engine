@@ -376,8 +376,19 @@ class Store:
                         if channel_table and project_id else None
                     )
                 if not verified_ref:
+                    demand_table = c.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='demand_events'"
+                    ).fetchone()
+                    verified_ref = (
+                        c.execute(
+                            "SELECT 1 FROM demand_events WHERE project_id=? AND (id=? OR event_id=?) LIMIT 1",
+                            (project_id,evidence_ref,evidence_ref),
+                        ).fetchone()
+                        if demand_table and project_id else None
+                    )
+                if not verified_ref:
                     raise ValueError(
-                        "Verified-fact learning requires an immutable owner-verified claim, source-fetch, reconciled ledger, deployment health or channel-metric reference"
+                        "Verified-fact learning requires an immutable owner-verified claim, source-fetch, reconciled ledger, deployment health, channel-metric or verified demand reference"
                     )
             if scope == "project" and not c.execute(
                 "SELECT 1 FROM projects WHERE id=?", (project_id,)
