@@ -135,6 +135,8 @@ class DeploymentService:
         environment = payload.get("environment")
         action = "deploy_staging" if environment == "staging" else "production_deploy"
         target_url = payload.get("target_url")
+        if not payload.get("provider") or not payload.get("release_id") or not payload.get("rollback_target"):
+            raise ValueError("Provider, immutable release ID and rollback target are required before deployment")
         SourceVerifier._validate_url(target_url)
         result = self.gateway.execute(project_id, action, approval_id, payload)
         deployment = self.repository.create(
@@ -150,7 +152,10 @@ class DeploymentService:
         if not deployment:
             raise ValueError("Deployment not found")
         page = self.verifier.verify_url(deployment["target_url"])
-        tls_valid, tls_expires = self.tls_checker(deployment["target_url"])
+        try:
+            tls_valid, tls_expires = self.tls_checker(deployment["target_url"])
+        except Exception:
+            tls_valid, tls_expires = False, None
         smoke_status = "not_configured"
         smoke_ok = True
         if smoke_url:
