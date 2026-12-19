@@ -491,7 +491,7 @@ class CommerceService:
                         if len(order_record["customer_ref"])==64
                         else hashlib.sha256(order_record["customer_ref"].encode()).hexdigest()
                     )
-                    self.demand.record_verified_conversion(
+                    result["demand_conversion"] = self.demand.record_verified_conversion(
                         experiment_id,event_id,"preorder_paid","verified_checkout",
                         customer_hash,source_hash,"signed_stripe_webhook",
                     )
