@@ -610,7 +610,28 @@ class CRMService:
         min_roas = SETTINGS.policy_min_roas if min_roas is None else float(min_roas)
         max_cac_minor = round(SETTINGS.policy_max_cac_usd * 100) if max_cac_minor is None else int(max_cac_minor)
         results=[]
-        for channel in self.repository.channel_performance(project_id):
+        for channel in self.repository.snapshot_channel_performance(project_id):
+            underperforming = (
+                channel["roas"] is not None and channel["roas"] < min_roas
+            ) or (
+                max_cac_minor > 0 and channel["cac_minor"] is not None
+                and channel["cac_minor"] > max_cac_minor
+            )
+            if channel["snapshot_created"] and hasattr(self.store,"record_learning"):
+                self.store.record_learning(
+                    scope="project",project_id=project_id,
+                    event_type="failure" if underperforming else "success",
+                    trigger="Verified channel ROAS and CAC snapshot",
+                    action_taken="Reconciled attributed revenue and advertising spend against ledger evidence",
+                    observed_result=(
+                        "Campaign "+channel["campaign"]+"; ROAS="+str(channel["roas"])
+                        +"; CAC minor units="+str(channel["cac_minor"])
+                        +"; revenue minor units="+str(channel["verified_net_revenue_minor"])
+                        +"; spend minor units="+str(channel["verified_ad_spend_minor"])
+                    ),
+                    lesson="Channel performance is measured only from reconciled provider receipts, ledger revenue/refunds and registered consented leads; untracked demand is not inferred.",
+                    evidence_ref=channel["snapshot_id"],evidence_class="verified_fact",
+                )
             if not channel["verified_ad_spend_minor"]:
                 continue
             reasons=[]
