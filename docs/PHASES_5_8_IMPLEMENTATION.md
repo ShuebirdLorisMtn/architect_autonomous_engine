@@ -47,7 +47,7 @@ Automatic policy execution still requires a `TRUSTED` project, explicit allowlis
 
 ## Provider configuration
 
-Each live provider uses a provider-specific adapter with environment-configured base URL/token, pinned public HTTPS, bounded response size and no redirect following:
+Each live provider uses a provider-specific adapter with environment-configured base URL/token, pinned public HTTPS, bounded response size and no redirect following. Owner-authenticated `GET /api/providers/{name}/verify` uses SourceVerifier for a read-only authenticated health/API check; optional `ARCHITECT_{PROVIDER}_VERIFY_PATH` overrides the provider's safe default verification path. The credential itself is never returned or logged:
 
 - `ARCHITECT_GITHUB_API_URL`, `ARCHITECT_GITHUB_API_TOKEN`
 - `ARCHITECT_DNS_API_URL`, `ARCHITECT_DNS_API_TOKEN`
