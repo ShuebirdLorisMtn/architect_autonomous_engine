@@ -63,6 +63,28 @@ class Store:
             END;
             CREATE TABLE IF NOT EXISTS schedules(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,name TEXT NOT NULL,interval_minutes INTEGER NOT NULL,enabled INTEGER NOT NULL,next_run TEXT,created_at TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS scheduler_leases(name TEXT PRIMARY KEY,owner TEXT NOT NULL,lease_until TEXT NOT NULL,heartbeat_at TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS action_policies(
+                policy_id TEXT NOT NULL, version TEXT NOT NULL, enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),
+                rules_json TEXT NOT NULL, updated_at TEXT NOT NULL,
+                PRIMARY KEY(policy_id,version)
+            );
+            CREATE TABLE IF NOT EXISTS policy_decisions(
+                id TEXT PRIMARY KEY, project_id TEXT NOT NULL, action_name TEXT NOT NULL,
+                policy_id TEXT NOT NULL, policy_version TEXT NOT NULL,
+                payload_hash TEXT NOT NULL, allowed INTEGER NOT NULL CHECK(allowed IN (0,1)),
+                reason TEXT NOT NULL, evidence_json TEXT NOT NULL, created_at TEXT NOT NULL,
+                FOREIGN KEY(project_id) REFERENCES projects(id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_policy_decisions_project
+                ON policy_decisions(project_id,created_at);
+            CREATE TRIGGER IF NOT EXISTS prevent_policy_decision_update
+            BEFORE UPDATE ON policy_decisions BEGIN
+                SELECT RAISE(ABORT,'Policy decisions are immutable');
+            END;
+            CREATE TRIGGER IF NOT EXISTS prevent_policy_decision_delete
+            BEFORE DELETE ON policy_decisions BEGIN
+                SELECT RAISE(ABORT,'Policy decisions are immutable');
+            END;
             CREATE TABLE IF NOT EXISTS action_idempotency(
                 project_id TEXT NOT NULL,
                 idempotency_key TEXT NOT NULL,
@@ -510,6 +532,62 @@ class Store:
         return self.request_approval(
             project_id, action_name, details, expires_in_hours=expires_in_hours
         )
+
+    def create_policy_action_approval(self, project_id, action_name, payload,
+                                      policy_id, policy_version, reason, evidence=None):
+        """Create a short-lived system approval only after the deterministic policy engine permits it."""
+        if not isinstance(payload, dict):
+            raise ValueError("Policy action payload must be an object")
+        _reject_secret_config(payload, "policy_action.payload")
+        if not all(str(value or "").strip() for value in (policy_id, policy_version, reason)):
+            raise ValueError("Policy identity, version and reason are required")
+        serialized = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
+        payload_hash = hashlib.sha256(serialized.encode()).hexdigest()
+        approval_id, decision_id = str(uuid.uuid4()), str(uuid.uuid4())
+        created = datetime.now(timezone.utc)
+        expires = (created + timedelta(minutes=5)).isoformat()
+        details = json.dumps({
+            "payload_hash": payload_hash, "review_summary": reason,
+            "payload": payload, "policy_id": policy_id, "policy_version": policy_version,
+        }, sort_keys=True, default=str)
+        with self.db() as c:
+            if not c.execute("SELECT 1 FROM projects WHERE id=?", (project_id,)).fetchone():
+                raise ValueError("Project not found")
+            c.execute("INSERT INTO approvals VALUES(?,?,?,?,?,?,?)", (
+                approval_id, project_id, action_name, details, "approved",
+                created.isoformat(), created.isoformat(),
+            ))
+            c.execute("INSERT INTO approval_expirations VALUES(?,?)", (approval_id, expires))
+            c.execute("INSERT INTO policy_decisions VALUES(?,?,?,?,?,?,?,?,?,?)", (
+                decision_id, project_id, action_name, policy_id, policy_version,
+                payload_hash, 1, reason, json.dumps(evidence or {}, sort_keys=True), created.isoformat(),
+            ))
+        self.event(project_id, "policy_action.authorized", action_name + ":" + policy_id)
+        return approval_id
+
+    def approval_actor(self, approval_id):
+        with self.db() as c:
+            row = c.execute("SELECT details FROM approvals WHERE id=?", (approval_id,)).fetchone()
+        if not row:
+            return "unknown"
+        try:
+            details = json.loads(row["details"])
+        except (TypeError, ValueError):
+            return "unknown"
+        return "policy:" + str(details["policy_id"]) if details.get("policy_id") else "owner_approved_gateway"
+
+    def policy_decision_records(self, project_id=None, limit=200):
+        with self.db() as c:
+            if project_id:
+                rows = c.execute(
+                    "SELECT * FROM policy_decisions WHERE project_id=? ORDER BY created_at DESC LIMIT ?",
+                    (project_id, int(limit)),
+                ).fetchall()
+            else:
+                rows = c.execute(
+                    "SELECT * FROM policy_decisions ORDER BY created_at DESC LIMIT ?", (int(limit),)
+                ).fetchall()
+        return [dict(row) for row in rows]
 
     def consume_action_approval(self, project_id, approval_id, action_name, payload_hash,
                                 cost_amount=None, cost_currency=None, idempotency_key=None):
