@@ -164,6 +164,54 @@ class CRMTests(unittest.TestCase):
         with self.assertRaisesRegex(PermissionError,"Suppressed contacts"):
             self.crm.repository.verify_email_token(token)
 
+
+    def test_underperforming_campaign_pauses_only_when_trusted_policy_allows_it(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        repo=self.crm.repository
+        repo.record_touchpoint(
+            self.project["id"],self.contact["email_hash"],"search","cpc","campaign-low",
+            "lead","e"*64,
+        )
+        commerce=CommerceService(self.path,store=self.store)
+        order=commerce.create_order(
+            project_id=self.project["id"],order_reference="order-low",
+            amount_minor=1000,currency="USD",customer_ref="provider-contact-1",
+            sku="sku-low",fulfillment_kind="digital",
+        )
+        ledger=LedgerRepository(self.path)
+        payment=ledger.post_verified_event(VerifiedProviderEvent(
+            event_id="payment-low",event_type="payment_succeeded",
+            project_id=self.project["id"],order_id=order["id"],
+            amount_minor=1000,currency="USD",source_hash="f"*64,
+            verification_method="signed_webhook",
+        ))
+        repo.attribute_reconciled_revenue(
+            self.project["id"],self.contact["email_hash"],order["id"],
+            payment["transaction_id"],1000,"f"*64,
+        )
+        receipt=ledger.post_verified_event(VerifiedProviderEvent(
+            event_id="receipt-low",event_type="provider_receipt",
+            project_id=self.project["id"],order_id="receipt-low",
+            amount_minor=2000,currency="USD",source_hash="1"*64,
+            verification_method="signed_receipt",expense_category="ad_spend_meta",
+        ))
+        repo.record_ad_spend_from_ledger(
+            self.project["id"],"campaign-low",receipt["transaction_id"]
+        )
+        action_settings=SimpleNamespace(
+            policy_autonomy_enabled=True,policy_allowed_actions=("pause_campaign",),
+            policy_max_single_action_usd=0,policy_daily_action_budget_usd=5,
+            policy_approval_required_above_usd=0,
+        )
+        crm_settings=SimpleNamespace(policy_min_roas=1.5,policy_max_cac_usd=0)
+        with patch("architect.actions.SETTINGS",action_settings),patch("architect.crm.SETTINGS",crm_settings):
+            result=self.crm.pause_underperforming_channels(self.project["id"])
+        self.assertEqual(result[0]["status"],"paused")
+        self.assertEqual(self.transport.calls[-1]["result"]["status"],"sandbox_accepted")
+        lessons=self.store.learning_records(project_id=self.project["id"],include_agency=False)
+        self.assertTrue(any("ROAS" in item["trigger"] for item in lessons))
+
     def test_channel_attribution_uses_only_reconciled_ledger_revenue_and_ad_spend(self):
         repo=self.crm.repository
         repo.record_touchpoint(
