@@ -157,6 +157,14 @@ class CRMRepository:
             row = db.execute("SELECT * FROM crm_contacts WHERE id=?", (contact_id,)).fetchone()
         return dict(row) if row else None
 
+    def contact_for_provider_contact_id(self, project_id, provider_contact_id):
+        with self.db() as db:
+            row=db.execute(
+                "SELECT * FROM crm_contacts WHERE project_id=? AND provider_contact_id=?",
+                (project_id,provider_contact_id),
+            ).fetchone()
+        return dict(row) if row else None
+
     def customer_hash_for_provider_contact(self, project_id, provider_contact_id):
         with self.db() as db:
             row = db.execute(
