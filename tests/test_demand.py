@@ -98,7 +98,8 @@ class DemandTests(unittest.TestCase):
         result=self.repo.fetch_search_intent(self.project["id"],approval,payload)
         self.assertEqual(result["status"],"search_intent_snapshot_recorded")
         self.assertEqual(result["records"][0]["status"],"recorded_as_search_intent_not_demand")
-\n    def test_paid_test_cannot_exceed_experiment_budget(self):
+
+    def test_paid_test_cannot_exceed_experiment_budget(self):
         exp = self.repo.create_experiment(
             self.project["id"], "paid_micro_test", "https://example.org/test",
             approved_test_budget_minor=500,
