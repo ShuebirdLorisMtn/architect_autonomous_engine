@@ -36,13 +36,9 @@ def calculate_unit_economics(*, selling_price, variable_cost, monthly_fixed_cost
         raise ValueError("target_cac_share cannot exceed 1")
     if price <= 0:
         raise ValueError("selling_price must be greater than zero")
-    if cost > price:
-        contribution = price - cost
-        margin_pct = Decimal("0")
-    else:
-        contribution = price - cost
-        margin_pct = (contribution / price) * Decimal("100")
-    cac_ceiling = contribution * share
+    contribution = price - cost
+    margin_pct = (contribution / price) * Decimal("100")
+    cac_ceiling = max(Decimal("0"), contribution) * share
     payback = None
     if monthly_contribution_per_customer is not None:
         monthly = _money(monthly_contribution_per_customer, "monthly_contribution_per_customer")
