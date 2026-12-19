@@ -288,16 +288,53 @@ class CRMRepository:
     def attribute_reconciled_revenue(self, project_id, customer_hash, order_id,
                                      ledger_transaction_id, net_revenue_minor, source_hash):
         with self.db() as db:
+            tx = db.execute(
+                "SELECT source_hash FROM ledger_transactions WHERE id=? AND project_id=?",
+                (ledger_transaction_id,project_id),
+            ).fetchone()
+            if not tx or tx["source_hash"] != source_hash:
+                raise ValueError("Revenue attribution must reference the exact reconciled ledger hash")
+            net = db.execute("""
+                SELECT COALESCE(SUM(CASE WHEN a.account_type IN ('income','contra_income')
+                    THEN e.credit_minor-e.debit_minor ELSE 0 END),0)
+                FROM ledger_entries e JOIN ledger_accounts a ON a.id=e.account_id
+                WHERE e.transaction_id=?
+            """,(ledger_transaction_id,)).fetchone()[0]
             row = db.execute("""
                 SELECT source,medium,campaign FROM attribution_touchpoints
                 WHERE project_id=? AND customer_hash=? AND event_type IN ('visit','lead','checkout')
                 ORDER BY created_at DESC LIMIT 1
             """,(project_id,customer_hash)).fetchone()
+        if int(net_revenue_minor) != int(net):
+            raise ValueError("Attributed net revenue does not reconcile to the double-entry ledger")
         self.record_touchpoint(
             project_id,customer_hash,row["source"] if row else "unknown",
             row["medium"] if row else "unknown",row["campaign"] if row else "unattributed",
             "reconciled_revenue",source_hash,order_id,ledger_transaction_id,
-            net_revenue_minor,0,
+            int(net),0,
+        )
+
+    def record_ad_spend_from_ledger(self, project_id, campaign, ledger_transaction_id,
+                                   source="paid", medium="advertising"):
+        with self.db() as db:
+            tx = db.execute(
+                "SELECT source_hash,event_type FROM ledger_transactions WHERE id=? AND project_id=?",
+                (ledger_transaction_id,project_id),
+            ).fetchone()
+            if not tx or tx["event_type"] != "provider_receipt":
+                raise ValueError("Ad spend must reference a verified provider receipt")
+            cost = db.execute("""
+                SELECT COALESCE(SUM(e.debit_minor-e.credit_minor),0)
+                FROM ledger_entries e JOIN ledger_accounts a ON a.id=e.account_id
+                WHERE e.transaction_id=? AND a.account_code LIKE 'expense:ad_spend%'
+            """,(ledger_transaction_id,)).fetchone()[0]
+            if cost <= 0:
+                raise ValueError("Provider receipt does not contain a verified ad-spend expense")
+            customer_hash = hashlib.sha256(("campaign:"+str(campaign)).encode()).hexdigest()
+        self.record_touchpoint(
+            project_id,customer_hash,source,medium,campaign,"ad_spend",
+            tx["source_hash"],ledger_transaction_id=ledger_transaction_id,
+            cost_minor=int(cost),
         )
 
     def channel_performance(self, project_id):
