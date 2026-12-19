@@ -63,6 +63,12 @@ class CRMRepository:
                     provider_message_id TEXT, result_hash TEXT, created_at TEXT NOT NULL,
                     FOREIGN KEY(message_id) REFERENCES crm_messages(id)
                 );
+                CREATE TABLE IF NOT EXISTS channel_metric_snapshots(
+                    id TEXT PRIMARY KEY, project_id TEXT NOT NULL, campaign TEXT NOT NULL,
+                    metrics_json TEXT NOT NULL, evidence_refs_json TEXT NOT NULL,
+                    evidence_hash TEXT NOT NULL, created_at TEXT NOT NULL,
+                    UNIQUE(project_id,campaign,evidence_hash)
+                );
                 CREATE TABLE IF NOT EXISTS attribution_touchpoints(
                     id TEXT PRIMARY KEY, project_id TEXT NOT NULL, customer_hash TEXT NOT NULL,
                     source TEXT NOT NULL, medium TEXT NOT NULL, campaign TEXT NOT NULL,
@@ -101,6 +107,10 @@ class CRMRepository:
                 BEFORE UPDATE ON crm_events BEGIN SELECT RAISE(ABORT,'CRM events are immutable'); END;
                 CREATE TRIGGER IF NOT EXISTS prevent_crm_event_delete
                 BEFORE DELETE ON crm_events BEGIN SELECT RAISE(ABORT,'CRM events are immutable'); END;
+                CREATE TRIGGER IF NOT EXISTS prevent_channel_metric_update
+                BEFORE UPDATE ON channel_metric_snapshots BEGIN SELECT RAISE(ABORT,'Channel metric snapshots are immutable'); END;
+                CREATE TRIGGER IF NOT EXISTS prevent_channel_metric_delete
+                BEFORE DELETE ON channel_metric_snapshots BEGIN SELECT RAISE(ABORT,'Channel metric snapshots are immutable'); END;
                 CREATE TRIGGER IF NOT EXISTS prevent_attribution_update
                 BEFORE UPDATE ON attribution_touchpoints BEGIN SELECT RAISE(ABORT,'Attribution records are immutable'); END;
                 CREATE TRIGGER IF NOT EXISTS prevent_attribution_delete
@@ -435,6 +445,43 @@ class CRMRepository:
             tx["source_hash"],ledger_transaction_id=ledger_transaction_id,
             cost_minor=int(cost),
         )
+
+    def snapshot_channel_performance(self, project_id):
+        snapshots=[]
+        for channel in self.channel_performance(project_id):
+            if not channel["verified_ad_spend_minor"]:
+                continue
+            with self.db() as db:
+                rows=db.execute("""
+                    SELECT DISTINCT ledger_transaction_id,source_hash
+                    FROM attribution_touchpoints
+                    WHERE project_id=? AND campaign=? AND event_type IN ('reconciled_revenue','ad_spend')
+                      AND ledger_transaction_id IS NOT NULL
+                    ORDER BY ledger_transaction_id
+                """,(project_id,channel["campaign"])).fetchall()
+            refs=[row["ledger_transaction_id"] for row in rows]
+            evidence_hash=hashlib.sha256(json.dumps({
+                "metrics":channel,"evidence_refs":refs,
+                "source_hashes":[row["source_hash"] for row in rows],
+            },sort_keys=True,separators=(",",":")).encode()).hexdigest()
+            snapshot_id=str(uuid.uuid4())
+            with self.db() as db:
+                cursor=db.execute(
+                    "INSERT OR IGNORE INTO channel_metric_snapshots VALUES(?,?,?,?,?,?,?)",
+                    (snapshot_id,project_id,channel["campaign"],
+                     json.dumps(channel,sort_keys=True),json.dumps(refs),
+                     evidence_hash,_now()),
+                )
+                created=cursor.rowcount>0
+                if not created:
+                    existing=db.execute(
+                        "SELECT id FROM channel_metric_snapshots WHERE project_id=? AND campaign=? AND evidence_hash=?",
+                        (project_id,channel["campaign"],evidence_hash),
+                    ).fetchone()
+                    snapshot_id=existing["id"]
+            snapshots.append({**channel,"snapshot_id":snapshot_id,
+                              "evidence_refs":refs,"snapshot_created":created})
+        return snapshots
 
     def channel_performance(self, project_id):
         with self.db() as db:
