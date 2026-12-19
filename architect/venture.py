@@ -441,6 +441,17 @@ class VentureRepository:
             BEFORE DELETE ON evidence_claim_verifications BEGIN
               SELECT RAISE(ABORT, 'Claim verification records are immutable');
             END;
+            CREATE TABLE IF NOT EXISTS dataset_promotion_policies(
+              id TEXT PRIMARY KEY, project_id TEXT NOT NULL, opportunity_id TEXT NOT NULL,
+              evidence_id TEXT NOT NULL, expected_fields_json TEXT NOT NULL,
+              claim_fields_json TEXT NOT NULL, min_records INTEGER NOT NULL,
+              max_missing_ratio REAL NOT NULL, max_outlier_ratio REAL NOT NULL,
+              enabled INTEGER NOT NULL CHECK(enabled IN (0,1)), created_at TEXT NOT NULL,
+              UNIQUE(opportunity_id,evidence_id));
+            CREATE TRIGGER IF NOT EXISTS prevent_dataset_policy_delete
+            BEFORE DELETE ON dataset_promotion_policies BEGIN
+              SELECT RAISE(ABORT,'Dataset promotion policies must be disabled, not deleted');
+            END;
             CREATE TABLE IF NOT EXISTS dataset_promotion_decisions(
               id TEXT PRIMARY KEY, project_id TEXT NOT NULL, opportunity_id TEXT NOT NULL,
               evidence_id TEXT NOT NULL, source_fetch_id TEXT NOT NULL,
@@ -842,7 +853,10 @@ class VentureRepository:
                 (fetch_id, opportunity_id, evidence_id, fetched_at,
                  result.get("status", "unknown"), json.dumps(result, sort_keys=True)),
             )
-        return {
+        auto_promotion=None
+        if result.get("status")=="reachable_dataset":
+            auto_promotion=self.auto_promote_latest_dataset(opportunity_id,evidence_id,fetch_id)
+        response = {
             "id": fetch_id,
             "opportunity_id": opportunity_id,
             "evidence_id": evidence_id,
@@ -853,6 +867,9 @@ class VentureRepository:
                 "market size, supplier capability, or any financial assertion."
             ),
         }
+        if auto_promotion is not None:
+            response["auto_promotion"]=auto_promotion
+        return response
 
     def verify_evidence_claim(self, opportunity_id, evidence_id, verification_note,
                               verifier="owner"):
@@ -891,6 +908,70 @@ class VentureRepository:
             "verifier": verifier, "verification_note": note,
             "content_sha256": digest, "evidence_class": "verified_fact",
         }
+
+    def configure_dataset_promotion_policy(self, project_id, opportunity_id, evidence_id,
+                                            expected_fields, claim_fields, min_records=None,
+                                            max_missing_ratio=None, max_outlier_ratio=None,
+                                            enabled=True):
+        from .config import SETTINGS
+        fields=list(dict.fromkeys(str(x).strip() for x in (expected_fields or []) if str(x).strip()))
+        claims=list(dict.fromkeys(str(x).strip() for x in (claim_fields or []) if str(x).strip()))
+        if not fields or not claims or not set(claims).issubset(set(fields)):
+            raise ValueError("A fixed schema and explicit field-to-claim mapping are required")
+        min_records=SETTINGS.policy_dataset_min_records if min_records is None else int(min_records)
+        max_missing_ratio=SETTINGS.policy_dataset_max_missing_ratio if max_missing_ratio is None else float(max_missing_ratio)
+        max_outlier_ratio=SETTINGS.policy_dataset_max_outlier_ratio if max_outlier_ratio is None else float(max_outlier_ratio)
+        if min_records<1 or not 0<=max_missing_ratio<=1 or not 0<=max_outlier_ratio<=1:
+            raise ValueError("Dataset promotion policy thresholds are invalid")
+        with self.db() as c:
+            project=c.execute("SELECT trust_level FROM projects WHERE id=?",(project_id,)).fetchone()
+            linked=c.execute(
+                "SELECT 1 FROM venture_businesses WHERE project_id=? AND opportunity_id=?",
+                (project_id,opportunity_id),
+            ).fetchone()
+            evidence=c.execute(
+                "SELECT 1 FROM opportunity_evidence WHERE id=? AND opportunity_id=?",
+                (evidence_id,opportunity_id),
+            ).fetchone()
+            if not project or not linked or not evidence:
+                raise ValueError("Dataset policy must belong to a linked business and its project evidence")
+            policy_id=str(uuid.uuid4())
+            c.execute("""
+                INSERT INTO dataset_promotion_policies VALUES(?,?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(opportunity_id,evidence_id) DO UPDATE SET
+                  expected_fields_json=excluded.expected_fields_json,
+                  claim_fields_json=excluded.claim_fields_json,
+                  min_records=excluded.min_records,
+                  max_missing_ratio=excluded.max_missing_ratio,
+                  max_outlier_ratio=excluded.max_outlier_ratio,
+                  enabled=excluded.enabled,created_at=excluded.created_at
+            """,(policy_id,project_id,opportunity_id,evidence_id,
+                 json.dumps(fields),json.dumps(claims),min_records,
+                 max_missing_ratio,max_outlier_ratio,1 if enabled else 0,_now()))
+            row=c.execute(
+                "SELECT * FROM dataset_promotion_policies WHERE opportunity_id=? AND evidence_id=?",
+                (opportunity_id,evidence_id),
+            ).fetchone()
+        return {key:row[key] for key in row.keys() if key not in ("expected_fields_json","claim_fields_json")} | {
+            "expected_fields":json.loads(row["expected_fields_json"]),
+            "claim_fields":json.loads(row["claim_fields_json"]),
+        }
+
+    def auto_promote_latest_dataset(self, opportunity_id, evidence_id, source_fetch_id):
+        with self.db() as c:
+            policy=c.execute(
+                "SELECT * FROM dataset_promotion_policies WHERE opportunity_id=? AND evidence_id=? AND enabled=1",
+                (opportunity_id,evidence_id),
+            ).fetchone()
+        if not policy:
+            return None
+        return self.promote_dataset(
+            policy["project_id"],opportunity_id,evidence_id,source_fetch_id,
+            json.loads(policy["expected_fields_json"]),
+            json.loads(policy["claim_fields_json"]),
+            policy["min_records"],policy["max_missing_ratio"],
+            policy["max_outlier_ratio"],
+        )
 
     def promote_dataset(self, project_id, opportunity_id, evidence_id, source_fetch_id,
                         expected_fields, claim_fields, min_records=None,
