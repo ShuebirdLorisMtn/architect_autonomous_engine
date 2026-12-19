@@ -182,6 +182,7 @@ class AutonomousLifecycleTests(unittest.TestCase):
             payment_body,stripe_signature(payment_body,"stripe-secret")
         )
         self.assertEqual(payment["order"]["state"],"paid")
+        self.assertEqual(payment["demand_conversion"]["status"],"verified_conversion_recorded")
 
         with patch("architect.actions.SETTINGS",self.policy):
             fulfillment=self.commerce.dispatch_fulfillment(
