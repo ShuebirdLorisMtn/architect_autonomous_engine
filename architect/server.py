@@ -348,7 +348,7 @@ def make_handler(manager):
                 self.wfile.write(data)
                 return
             if path=="/api/agent-performance":
-                return self.send_json({"profiles": manager.performance.profiles(), "evaluations": manager.performance.evaluations(), "recognitions": manager.performance.recognitions()})
+                return self.send_json({"profiles": manager.performance.profiles(), "evaluations": manager.performance.evaluations(), "recognitions": manager.performance.recognitions(), "management_actions": manager.performance.management_actions()})
             if path=="/api/signals": return self.send_json(manager.venture.market_signals())
             if path=="/api/signal-investigations":
                 return self.send_json(manager.venture.signal_investigation_queue())
@@ -439,6 +439,12 @@ def make_handler(manager):
                         notes=data.get("notes"), scores=data.get("scores"),
                         outcome_verified=data.get("outcome_verified",False),
                         integrity_flag=data.get("integrity_flag",False))
+                    return self.send_json(item,201)
+                if request_path=="/api/agent-performance/management-actions":
+                    item=manager.performance.record_management_action(
+                        agent=data.get("agent"), action=data.get("action"),
+                        reason=data.get("reason"), evidence_ref=data.get("evidence_ref"),
+                        decided_by=data.get("decided_by"))
                     return self.send_json(item,201)
                 if request_path=="/api/agent-performance/recognitions":
                     recognition_id=manager.performance.record_recognition(
