@@ -156,6 +156,16 @@ class CRMRepository:
             ))
         return token
 
+    def verify_unsubscribe_token(self, contact_id, token):
+        if not token:
+            return False
+        digest = hashlib.sha256(token.encode()).hexdigest()
+        with self.db() as db:
+            return bool(db.execute(
+                "SELECT 1 FROM crm_unsubscribe_tokens WHERE contact_id=? AND token_hash=?",
+                (contact_id,digest),
+            ).fetchone())
+
     def unsubscribe(self, token):
         if not token or len(token) > 256:
             raise ValueError("Invalid unsubscribe token")
@@ -383,7 +393,8 @@ class CRMService:
         self.max_per_contact_day = SETTINGS.policy_max_emails_per_contact_per_day if max_per_contact_day is None else int(max_per_contact_day)
 
     def send_message(self, project_id, contact_id, message_type, template_id,
-                     variables, approval_id, idempotency_key, approved_cost_amount=0):
+                     variables, approval_id, idempotency_key, approved_cost_amount=0,
+                     unsubscribe_token=None):
         contact = self.repository.contact(contact_id)
         if not contact or contact["project_id"] != project_id:
             raise ValueError("CRM contact not found in this project")
@@ -409,7 +420,12 @@ class CRMService:
         message_id = self.repository.reserve_message(
             project_id,contact_id,message_type,idempotency_key,template_id
         )
-        unsubscribe_token = self.repository.create_unsubscribe_token(contact_id) if message_type == "lifecycle" else None
+        if message_type == "lifecycle":
+            if unsubscribe_token:
+                if not self.repository.verify_unsubscribe_token(contact_id,unsubscribe_token):
+                    raise ValueError("Provided unsubscribe token does not belong to this contact")
+            else:
+                unsubscribe_token = self.repository.create_unsubscribe_token(contact_id)
         action = "send_transactional_email" if message_type == "transactional" else "send_lifecycle_email"
         payload = {
             "provider_contact_id":contact["provider_contact_id"],
