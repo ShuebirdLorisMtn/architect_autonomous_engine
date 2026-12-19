@@ -96,6 +96,27 @@ class DatasetPromotionTests(unittest.TestCase):
             result=self.promote("fetch-2")
         self.assertIn(result["reason"],("missing_value_ratio_exceeded","numeric_outlier_ratio_exceeded"))
 
+
+    def test_configured_policy_auto_promotes_future_clean_dataset_without_manual_claim_review(self):
+        self.repo.configure_dataset_promotion_policy(
+            self.project["id"],self.opportunity["id"],self.evidence_id,
+            ["price","count"],["price"],min_records=5,
+            max_missing_ratio=0.1,max_outlier_ratio=0.05,enabled=True,
+        )
+        result_data={
+            "status":"reachable_dataset","content_sha256":"c"*64,
+            "schema_sha256":"d"*64,"field_names":["price","count"],
+            "record_count":10,"structured_records":self.records(),
+            "fetched_at":"2026-12-19T01:00:00+00:00",
+        }
+        with patch("architect.config.SETTINGS",self.settings()):
+            fetch=self.repo.record_source_fetch_result(
+                self.opportunity["id"],self.evidence_id,result_data
+            )
+        self.assertEqual(fetch["auto_promotion"]["status"],"promoted")
+        self.assertEqual(fetch["auto_promotion"]["evidence_class"],"verified_fact")
+        self.assertTrue(fetch["auto_promotion"]["verification_id"])
+
     def test_metadata_only_source_cannot_be_promoted(self):
         with self.repo.db() as db:
             self.insert_fetch(db,"fetch-2",self.records(),status="reachable_metadata_only")
