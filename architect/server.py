@@ -14,7 +14,7 @@ from .scheduler import Scheduler
 from .performance import AgentPerformanceRepository
 from .business_lifecycle import calculate_profit_allocation
 from .actions import ActionGateway
-from .providers import (SupplierProvider, CommerceProvider, SocialProvider, DeploymentProvider, CRMProvider, GitHubRepositoryProvider, DNSProvider, HostingProvider, StripeProvider)
+from .providers import (SupplierProvider, CommerceProvider, SocialProvider, DeploymentProvider, CRMProvider, GitHubRepositoryProvider, DNSProvider, HostingProvider, StripeProvider, SearchIntentProvider)
 from .commerce import CommerceService
 from .ledger import LedgerRepository
 from .deployment import DeploymentService
@@ -45,10 +45,12 @@ def make_handler(manager):
     dns_provider = DNSProvider()
     hosting_provider = HostingProvider()
     stripe_provider = StripeProvider()
+    search_intent_provider = SearchIntentProvider()
     manager.provider_adapters = {
         "supplier":supplier_provider,"commerce":commerce_provider,"deployment":deployment_provider,
         "crm":crm_provider,"social":social_provider,"github":github_provider,
         "dns":dns_provider,"hosting":hosting_provider,"stripe":stripe_provider,
+        "search_intent":search_intent_provider,
     }
     manager.action_gateway.register("supplier_rfq", supplier_provider)
     manager.action_gateway.register("supplier_purchase_order", supplier_provider)
@@ -70,6 +72,7 @@ def make_handler(manager):
     manager.action_gateway.register("create_stripe_product", stripe_provider)
     manager.action_gateway.register("configure_stripe_webhook", stripe_provider)
     manager.action_gateway.register("setup_payment_account", stripe_provider)
+    manager.action_gateway.register("fetch_search_intent", search_intent_provider)
     manager.ledger = LedgerRepository(manager.store.path)
     manager.crm = CRMService(
         manager.store.path, manager.action_gateway, manager.store,
@@ -437,6 +440,10 @@ def make_handler(manager):
                     result=manager.demand.launch_paid_test(
                         experiment_id,data.get("approval_id"),data.get("payload"))
                     return self.send_json(result,202)
+                if request_path=="/api/search-intent/fetch":
+                    result=manager.demand.fetch_search_intent(
+                        data.get("project_id"),data.get("approval_id"),data.get("payload"))
+                    return self.send_json(result,200)
                 if request_path=="/api/search-intent":
                     result=manager.demand.record_search_intent(
                         data.get("project_id"),data.get("keyword"),
