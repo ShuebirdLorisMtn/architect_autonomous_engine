@@ -504,16 +504,38 @@ class IntegrationRegistry:
                 "State-level employer establishments, employment and payroll by 2017 NAICS; nonemployers excluded, payroll/employment carry noise flags, and award-code joins remain provisional pending concordance review."),
             IntegrationStatus("Public source reachability", "Evidence", "available",
                 "Safe HTTPS page checks and public API response capture; reachability does not prove claims."),
-            IntegrationStatus("Supplier verification", "Sourcing", "not_configured",
-                "Requires a selected provider, verified API contract and credentials."),
-            IntegrationStatus("Commerce / checkout", "Commerce", "not_configured",
-                "Requires merchant account, payment configuration, tax and fulfillment review."),
-            IntegrationStatus("Social publishing", "Distribution", "not_configured",
-                "Requires platform OAuth, permissions and per-channel owner approval."),
-            IntegrationStatus("Cloud deployment", "Hosting", "not_configured",
-                "Requires a hosting adapter, scoped credentials, staging and rollback."),
-            IntegrationStatus("Email / CRM", "Customer operations", "not_configured",
-                "Requires consent-aware provider integration and owner approval.")
+            *self._provider_statuses()
+        ]
+
+    @staticmethod
+    def _provider_statuses():
+        from .providers import (
+            SupplierProvider, CommerceProvider, SocialProvider, DeploymentProvider,
+            CRMProvider, GitHubRepositoryProvider, DNSProvider, HostingProvider, StripeProvider,
+        )
+        adapters = [
+            ("Supplier RFQ / quotes","Sourcing",SupplierProvider(),
+             "Configured supplier API client; outbound RFQs still require ActionGateway approval or eligible Trusted policy."),
+            ("Commerce / checkout","Commerce",CommerceProvider(),
+             "Configured commerce API client; signed provider webhooks are required for paid ledger events."),
+            ("Social campaigns","Distribution",SocialProvider(),
+             "Configured social API client; paid campaigns are budgeted and gateway-controlled."),
+            ("Cloud deployment","Hosting",DeploymentProvider(),
+             "Configured deployment API client; staging checks and emergency-stop rollback controls apply."),
+            ("Email / CRM","Customer operations",CRMProvider(),
+             "Configured CRM API client with consent, suppression and rate-limit enforcement."),
+            ("Git repository","Development",GitHubRepositoryProvider(),
+             "Configured GitHub API client for repository creation and content pushes."),
+            ("DNS provisioning","Infrastructure",DNSProvider(),
+             "Configured DNS API client; destructive record changes require owner approval."),
+            ("Static / container hosting","Infrastructure",HostingProvider(),
+             "Configured hosting API client; production changes remain owner-gated."),
+            ("Stripe setup","Payments",StripeProvider(),
+             "Configured Stripe API client; payment account and webhook setup remain owner-gated."),
+        ]
+        return [
+            IntegrationStatus(name,category,adapter.health()["status"],detail)
+            for name,category,adapter,detail in adapters
         ]
 
     def market_signals(self, geo="US"):
