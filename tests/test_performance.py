@@ -53,6 +53,27 @@ class AgentPerformanceTests(unittest.TestCase):
         self.assertEqual(profile["level"], "Proven Specialist")
         self.assertFalse(profile["autonomy_permissions_changed"])
 
+    def test_recent_quality_decline_demotes_performance_standing(self):
+        strong = self.scores()
+        weak = {key: 2.0 for key in strong}
+        for i in range(10):
+            self.repo.record_evaluation("Operations", "Chief Architect", f"strong-{i}",
+                f"audit:strong-{i}", "Consistently strong verified delivery", strong, True)
+        self.assertEqual(self.repo.profile("Operations")["level"], "Senior Specialist")
+        for i in range(10):
+            self.repo.record_evaluation("Operations", "Agency Manager", f"weak-{i}",
+                f"audit:weak-{i}", "Recent work did not meet the role standard", weak, True)
+        profile = self.repo.profile("Operations")
+        self.assertEqual(profile["level"], "Apprentice")
+        self.assertIn("accuracy", profile["development_areas"])
+
+    def test_creativity_is_a_supported_recognition_category(self):
+        self.repo.record_recognition(
+            "Product & Offer", "creativity",
+            "Designed a distinct, feasible offer improvement",
+            "review:creative-1", "Agency Manager")
+        self.assertEqual(self.repo.profile("Product & Offer")["recognition_count"], 1)
+
     def test_integrity_flag_blocks_advancement(self):
         for i in range(5):
             self.repo.record_evaluation("Finance", "Chief Architect", f"week {i}",
