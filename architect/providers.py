@@ -108,8 +108,23 @@ class ProviderAdapter:
         self.endpoint_env = endpoint_env or prefix + "_API_URL"
         self.token_env = token_env or prefix + "_API_TOKEN"
 
+    verify_path = "health"
+
     def method_for_action(self, payload):
         return "POST"
+
+    def verify_credentials(self, verifier=None):
+        if isinstance(self.transport,SandboxTransport):
+            return {"status":"sandbox_verified","provider":self.key,"side_effects":False}
+        base_url=os.getenv(self.endpoint_env,"").strip()
+        token=os.getenv(self.token_env,"")
+        if not base_url or not token:
+            return {"status":"not_configured","provider":self.key,"side_effects":False}
+        path=os.getenv("ARCHITECT_"+self.key.upper()+"_VERIFY_PATH",self.verify_path)
+        endpoint=self._endpoint(base_url,path)
+        verifier=verifier or SourceVerifier()
+        result=verifier.verify_authenticated_endpoint(endpoint,token)
+        return {**result,"provider":self.key}
 
     def health(self):
         if isinstance(self.transport, SandboxTransport):
@@ -185,12 +200,14 @@ class CRMProvider(ProviderAdapter):
 
 class GitHubRepositoryProvider(ProviderAdapter):
     key = "github"
+    verify_path = "user"
     def method_for_action(self,payload):
         return "PUT" if payload.get("operation") == "push_repository" else "POST"
 
 
 class DNSProvider(ProviderAdapter):
     key = "dns"
+    verify_path = "user/tokens/verify"
     def method_for_action(self,payload):
         return "DELETE" if payload.get("operation") == "delete_dns_record" else "POST"
 
@@ -201,6 +218,7 @@ class HostingProvider(ProviderAdapter):
 
 class StripeProvider(ProviderAdapter):
     key = "stripe"
+    verify_path = "v1/account"
     content_type = "application/x-www-form-urlencoded"
 
 
