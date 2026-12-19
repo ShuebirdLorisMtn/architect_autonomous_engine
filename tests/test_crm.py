@@ -8,6 +8,7 @@ from pathlib import Path
 from architect.actions import ActionGateway
 from architect.commerce import CommerceService
 from architect.crm import CRMRepository, CRMService
+from architect.demand import DemandRepository
 from architect.ledger import LedgerRepository, VerifiedProviderEvent
 from architect.providers import CRMProvider, SandboxTransport
 from architect.store import Store
@@ -33,6 +34,7 @@ class CRMTests(unittest.TestCase):
             webhook_secret="crm-test-secret", max_per_hour=20,
             max_per_contact_day=2,
         )
+        self.demand = DemandRepository(self.path,self.store,self.gateway)
         self.contact = self.crm.repository.register_contact(
             self.project["id"], "provider-contact-1", "person@example.com",
             "granted", "signup_checkbox_2026-12-19",
@@ -132,6 +134,35 @@ class CRMTests(unittest.TestCase):
                 self.project["id"],self.contact["id"],"transactional",
                 "receipt",{"order_reference":"order-2"},None,"rate-2",0,
             )
+
+
+    def test_one_time_email_verification_promotes_waitlist_to_verified_conversion(self):
+        experiment=self.demand.create_experiment(
+            self.project["id"],"waitlist","https://example.org/waitlist"
+        )
+        self.demand.record_event(experiment["id"],"view-verify","page_view","organic")
+        self.demand.record_event(experiment["id"],"wait-verify","waitlist_submitted","organic")
+        token=self.crm.repository.create_email_verification_token(
+            self.contact["id"],experiment["id"]
+        )
+        result=self.crm.repository.verify_email_token(token)
+        self.assertEqual(result["status"],"email_verified")
+        self.assertEqual(self.demand.summary(experiment["id"])["verified_conversions"],1)
+        replay=self.crm.repository.verify_email_token(token)
+        self.assertEqual(replay["status"],"already_verified")
+        self.assertEqual(self.demand.summary(experiment["id"])["verified_conversions"],1)
+
+    def test_suppressed_contact_cannot_be_counted_as_verified_waitlist_demand(self):
+        experiment=self.demand.create_experiment(
+            self.project["id"],"waitlist","https://example.org/waitlist"
+        )
+        token=self.crm.repository.create_email_verification_token(
+            self.contact["id"],experiment["id"]
+        )
+        unsubscribe=self.crm.repository.create_unsubscribe_token(self.contact["id"])
+        self.crm.unsubscribe(unsubscribe)
+        with self.assertRaisesRegex(PermissionError,"Suppressed contacts"):
+            self.crm.repository.verify_email_token(token)
 
     def test_channel_attribution_uses_only_reconciled_ledger_revenue_and_ad_spend(self):
         repo=self.crm.repository
