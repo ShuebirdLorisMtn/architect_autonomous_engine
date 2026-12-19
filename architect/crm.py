@@ -1,0 +1,377 @@
+"""Consent-aware CRM, suppression, rate limiting and verified channel attribution."""
+import hashlib
+import json
+import secrets
+import sqlite3
+import uuid
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from .commerce import verify_hmac_signature
+from .config import SETTINGS
+
+
+def _now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+class CRMRepository:
+    def __init__(self, database_path):
+        self.path = Path(database_path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self.db() as db:
+            db.executescript("""
+                CREATE TABLE IF NOT EXISTS crm_contacts(
+                    id TEXT PRIMARY KEY, project_id TEXT NOT NULL, provider_contact_id TEXT NOT NULL,
+                    email_hash TEXT NOT NULL, consent_status TEXT NOT NULL,
+                    consent_source TEXT NOT NULL, consent_at TEXT NOT NULL, created_at TEXT NOT NULL,
+                    UNIQUE(project_id,provider_contact_id), UNIQUE(project_id,email_hash)
+                );
+                CREATE TABLE IF NOT EXISTS crm_suppressions(
+                    id TEXT PRIMARY KEY, project_id TEXT NOT NULL, email_hash TEXT NOT NULL,
+                    reason TEXT NOT NULL, source_event_id TEXT NOT NULL, created_at TEXT NOT NULL,
+                    UNIQUE(project_id,email_hash)
+                );
+                CREATE TABLE IF NOT EXISTS crm_unsubscribe_tokens(
+                    id TEXT PRIMARY KEY, project_id TEXT NOT NULL, contact_id TEXT NOT NULL,
+                    token_hash TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL,
+                    FOREIGN KEY(contact_id) REFERENCES crm_contacts(id)
+                );
+                CREATE TABLE IF NOT EXISTS crm_events(
+                    id TEXT PRIMARY KEY, project_id TEXT NOT NULL, provider_event_id TEXT NOT NULL,
+                    contact_id TEXT, event_type TEXT NOT NULL, source_hash TEXT NOT NULL,
+                    created_at TEXT NOT NULL, UNIQUE(project_id,provider_event_id)
+                );
+                CREATE TABLE IF NOT EXISTS crm_messages(
+                    id TEXT PRIMARY KEY, project_id TEXT NOT NULL, contact_id TEXT NOT NULL,
+                    message_type TEXT NOT NULL, idempotency_key TEXT NOT NULL,
+                    template_id TEXT NOT NULL, created_at TEXT NOT NULL,
+                    UNIQUE(project_id,idempotency_key)
+                );
+                CREATE TABLE IF NOT EXISTS crm_message_events(
+                    id TEXT PRIMARY KEY, message_id TEXT NOT NULL, status TEXT NOT NULL,
+                    provider_message_id TEXT, result_hash TEXT, created_at TEXT NOT NULL,
+                    FOREIGN KEY(message_id) REFERENCES crm_messages(id)
+                );
+                CREATE TABLE IF NOT EXISTS attribution_touchpoints(
+                    id TEXT PRIMARY KEY, project_id TEXT NOT NULL, customer_hash TEXT NOT NULL,
+                    source TEXT NOT NULL, medium TEXT NOT NULL, campaign TEXT NOT NULL,
+                    event_type TEXT NOT NULL, order_id TEXT, ledger_transaction_id TEXT,
+                    net_revenue_minor INTEGER NOT NULL DEFAULT 0,
+                    cost_minor INTEGER NOT NULL DEFAULT 0, source_hash TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_crm_contacts_project
+                    ON crm_contacts(project_id,email_hash);
+                CREATE INDEX IF NOT EXISTS idx_crm_messages_rate
+                    ON crm_messages(project_id,contact_id,created_at);
+                CREATE INDEX IF NOT EXISTS idx_attribution_campaign
+                    ON attribution_touchpoints(project_id,campaign,event_type);
+                CREATE TRIGGER IF NOT EXISTS prevent_crm_event_update
+                BEFORE UPDATE ON crm_events BEGIN SELECT RAISE(ABORT,'CRM events are immutable'); END;
+                CREATE TRIGGER IF NOT EXISTS prevent_crm_event_delete
+                BEFORE DELETE ON crm_events BEGIN SELECT RAISE(ABORT,'CRM events are immutable'); END;
+                CREATE TRIGGER IF NOT EXISTS prevent_attribution_update
+                BEFORE UPDATE ON attribution_touchpoints BEGIN SELECT RAISE(ABORT,'Attribution records are immutable'); END;
+                CREATE TRIGGER IF NOT EXISTS prevent_attribution_delete
+                BEFORE DELETE ON attribution_touchpoints BEGIN SELECT RAISE(ABORT,'Attribution records are immutable'); END;
+                CREATE TRIGGER IF NOT EXISTS prevent_crm_message_update
+                BEFORE UPDATE ON crm_messages BEGIN SELECT RAISE(ABORT,'CRM message requests are immutable'); END;
+                CREATE TRIGGER IF NOT EXISTS prevent_crm_message_delete
+                BEFORE DELETE ON crm_messages BEGIN SELECT RAISE(ABORT,'CRM message requests are immutable'); END;
+            """)
+
+    def db(self):
+        db = sqlite3.connect(self.path, timeout=30)
+        db.execute("PRAGMA journal_mode=WAL")
+        db.execute("PRAGMA foreign_keys=ON")
+        db.row_factory = sqlite3.Row
+        return _Connection(db)
+
+    @staticmethod
+    def email_hash(email):
+        normalized = str(email or "").strip().casefold()
+        if "@" not in normalized or len(normalized) > 320:
+            raise ValueError("A valid email address is required")
+        return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+
+    def register_contact(self, project_id, provider_contact_id, email, consent_status,
+                         consent_source):
+        if consent_status not in ("granted","transactional_only"):
+            raise ValueError("Consent status must be granted or transactional_only")
+        if not str(provider_contact_id or "").strip() or not str(consent_source or "").strip():
+            raise ValueError("Provider contact ID and consent source are required")
+        digest = self.email_hash(email)
+        contact_id = str(uuid.uuid4())
+        with self.db() as db:
+            db.execute("INSERT INTO crm_contacts VALUES(?,?,?,?,?,?,?,?)", (
+                contact_id, project_id, str(provider_contact_id), digest,
+                consent_status, str(consent_source), _now(), _now(),
+            ))
+        return {"id":contact_id,"project_id":project_id,
+                "provider_contact_id":str(provider_contact_id),
+                "email_hash":digest,"consent_status":consent_status}
+
+    def contact(self, contact_id):
+        with self.db() as db:
+            row = db.execute("SELECT * FROM crm_contacts WHERE id=?", (contact_id,)).fetchone()
+        return dict(row) if row else None
+
+    def is_suppressed(self, project_id, email_hash):
+        with self.db() as db:
+            return bool(db.execute(
+                "SELECT 1 FROM crm_suppressions WHERE project_id=? AND email_hash=?",
+                (project_id,email_hash),
+            ).fetchone())
+
+    def create_unsubscribe_token(self, contact_id):
+        contact = self.contact(contact_id)
+        if not contact:
+            raise ValueError("CRM contact not found")
+        token = secrets.token_urlsafe(32)
+        token_hash = hashlib.sha256(token.encode()).hexdigest()
+        with self.db() as db:
+            db.execute("INSERT INTO crm_unsubscribe_tokens VALUES(?,?,?,?,?)", (
+                str(uuid.uuid4()),contact["project_id"],contact_id,token_hash,_now(),
+            ))
+        return token
+
+    def unsubscribe(self, token):
+        if not token or len(token) > 256:
+            raise ValueError("Invalid unsubscribe token")
+        digest = hashlib.sha256(token.encode()).hexdigest()
+        with self.db() as db:
+            row = db.execute("""
+                SELECT t.project_id,t.contact_id,c.email_hash
+                FROM crm_unsubscribe_tokens t JOIN crm_contacts c ON c.id=t.contact_id
+                WHERE t.token_hash=?
+            """,(digest,)).fetchone()
+            if not row:
+                raise ValueError("Unsubscribe token is invalid")
+            existing = db.execute(
+                "SELECT id FROM crm_suppressions WHERE project_id=? AND email_hash=?",
+                (row["project_id"],row["email_hash"]),
+            ).fetchone()
+            if not existing:
+                db.execute("INSERT INTO crm_suppressions VALUES(?,?,?,?,?,?)", (
+                    str(uuid.uuid4()),row["project_id"],row["email_hash"],
+                    "one_click_unsubscribe","unsubscribe:"+digest,_now(),
+                ))
+        return {"status":"unsubscribed","contact_id":row["contact_id"]}
+
+    def suppress(self, project_id, contact_id, reason, source_event_id):
+        contact = self.contact(contact_id)
+        if not contact or contact["project_id"] != project_id:
+            raise ValueError("CRM contact not found in this project")
+        with self.db() as db:
+            db.execute("INSERT OR IGNORE INTO crm_suppressions VALUES(?,?,?,?,?,?)", (
+                str(uuid.uuid4()),project_id,contact["email_hash"],reason,
+                source_event_id,_now(),
+            ))
+        return {"status":"suppressed","contact_id":contact_id,"reason":reason}
+
+    def record_provider_event(self, project_id, provider_event_id, contact_id,
+                              event_type, source_hash):
+        with self.db() as db:
+            db.execute("INSERT INTO crm_events VALUES(?,?,?,?,?,?,?)", (
+                str(uuid.uuid4()),project_id,provider_event_id,contact_id,
+                event_type,source_hash,_now(),
+            ))
+
+    def rate_limit_status(self, project_id, contact_id, max_per_hour, max_per_contact_day):
+        hour_cutoff = (datetime.now(timezone.utc)-timedelta(hours=1)).isoformat()
+        day_cutoff = (datetime.now(timezone.utc)-timedelta(days=1)).isoformat()
+        with self.db() as db:
+            hour_count = db.execute(
+                "SELECT COUNT(*) FROM crm_messages WHERE project_id=? AND created_at>=?",
+                (project_id,hour_cutoff),
+            ).fetchone()[0]
+            contact_count = db.execute(
+                "SELECT COUNT(*) FROM crm_messages WHERE project_id=? AND contact_id=? AND created_at>=?",
+                (project_id,contact_id,day_cutoff),
+            ).fetchone()[0]
+        return {
+            "allowed": hour_count < max_per_hour and contact_count < max_per_contact_day,
+            "project_hour_count":hour_count,"contact_day_count":contact_count,
+        }
+
+    def reserve_message(self, project_id, contact_id, message_type, idempotency_key, template_id):
+        message_id = str(uuid.uuid4())
+        with self.db() as db:
+            db.execute("INSERT INTO crm_messages VALUES(?,?,?,?,?,?,?)", (
+                message_id,project_id,contact_id,message_type,idempotency_key,template_id,_now(),
+            ))
+        return message_id
+
+    def message_event(self, message_id, status, provider_message_id=None, result_hash=None):
+        with self.db() as db:
+            db.execute("INSERT INTO crm_message_events VALUES(?,?,?,?,?,?)", (
+                str(uuid.uuid4()),message_id,status,provider_message_id,result_hash,_now(),
+            ))
+
+    def record_touchpoint(self, project_id, customer_hash, source, medium, campaign,
+                          event_type, source_hash, order_id=None,
+                          ledger_transaction_id=None, net_revenue_minor=0, cost_minor=0):
+        if event_type not in ("visit","lead","checkout","reconciled_revenue","ad_spend"):
+            raise ValueError("Unsupported attribution event type")
+        if len(str(customer_hash or "")) != 64 or len(str(source_hash or "")) != 64:
+            raise ValueError("Customer and source hashes must be SHA-256")
+        for value,name in ((net_revenue_minor,"net_revenue_minor"),(cost_minor,"cost_minor")):
+            if isinstance(value,bool) or not isinstance(value,int):
+                raise ValueError(name+" must be integer minor units")
+        with self.db() as db:
+            db.execute("INSERT INTO attribution_touchpoints VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", (
+                str(uuid.uuid4()),project_id,customer_hash,str(source or "unknown"),
+                str(medium or "unknown"),str(campaign or "unattributed"),event_type,
+                order_id,ledger_transaction_id,net_revenue_minor,cost_minor,source_hash,_now(),
+            ))
+
+    def attribute_reconciled_revenue(self, project_id, customer_hash, order_id,
+                                     ledger_transaction_id, net_revenue_minor, source_hash):
+        with self.db() as db:
+            row = db.execute("""
+                SELECT source,medium,campaign FROM attribution_touchpoints
+                WHERE project_id=? AND customer_hash=? AND event_type IN ('visit','lead','checkout')
+                ORDER BY created_at DESC LIMIT 1
+            """,(project_id,customer_hash)).fetchone()
+        self.record_touchpoint(
+            project_id,customer_hash,row["source"] if row else "unknown",
+            row["medium"] if row else "unknown",row["campaign"] if row else "unattributed",
+            "reconciled_revenue",source_hash,order_id,ledger_transaction_id,
+            net_revenue_minor,0,
+        )
+
+    def channel_performance(self, project_id):
+        with self.db() as db:
+            rows = db.execute("""
+                SELECT campaign,source,medium,
+                       SUM(CASE WHEN event_type='reconciled_revenue' THEN net_revenue_minor ELSE 0 END) AS revenue_minor,
+                       SUM(CASE WHEN event_type='ad_spend' THEN cost_minor ELSE 0 END) AS spend_minor,
+                       COUNT(DISTINCT CASE WHEN event_type='lead' THEN customer_hash END) AS leads
+                FROM attribution_touchpoints WHERE project_id=?
+                GROUP BY campaign,source,medium ORDER BY campaign
+            """,(project_id,)).fetchall()
+        result=[]
+        for row in rows:
+            revenue=row["revenue_minor"] or 0
+            spend=row["spend_minor"] or 0
+            leads=row["leads"] or 0
+            result.append({
+                "campaign":row["campaign"],"source":row["source"],"medium":row["medium"],
+                "verified_net_revenue_minor":revenue,"verified_ad_spend_minor":spend,
+                "verified_leads":leads,
+                "roas":round(revenue/spend,4) if spend else None,
+                "cac_minor":round(spend/leads,2) if leads else None,
+                "status":"measured" if spend or revenue else "insufficient_attribution_data",
+            })
+        return result
+
+
+class CRMService:
+    def __init__(self, database_path, action_gateway, store,
+                 webhook_secret=None, max_per_hour=None, max_per_contact_day=None):
+        import os
+        self.repository = CRMRepository(database_path)
+        self.gateway = action_gateway
+        self.store = store
+        self.webhook_secret = webhook_secret if webhook_secret is not None else os.getenv("ARCHITECT_CRM_WEBHOOK_SECRET","")
+        self.max_per_hour = SETTINGS.policy_max_emails_per_hour if max_per_hour is None else int(max_per_hour)
+        self.max_per_contact_day = SETTINGS.policy_max_emails_per_contact_per_day if max_per_contact_day is None else int(max_per_contact_day)
+
+    def send_message(self, project_id, contact_id, message_type, template_id,
+                     variables, approval_id, idempotency_key, approved_cost_amount=0):
+        contact = self.repository.contact(contact_id)
+        if not contact or contact["project_id"] != project_id:
+            raise ValueError("CRM contact not found in this project")
+        if message_type not in ("transactional","lifecycle"):
+            raise ValueError("Message type must be transactional or lifecycle")
+        if self.repository.is_suppressed(project_id,contact["email_hash"]):
+            raise PermissionError("Contact is suppressed; sending is blocked")
+        if message_type == "lifecycle" and contact["consent_status"] != "granted":
+            raise PermissionError("Lifecycle messages require recorded marketing consent")
+        if message_type == "transactional" and contact["consent_status"] not in ("granted","transactional_only"):
+            raise PermissionError("Transactional message consent is unavailable")
+        if self.max_per_hour < 1 or self.max_per_contact_day < 1:
+            raise PermissionError("Email rate limits must be configured before sending")
+        limits = self.repository.rate_limit_status(
+            project_id,contact_id,self.max_per_hour,self.max_per_contact_day
+        )
+        if not limits["allowed"]:
+            raise PermissionError("Email rate limit exceeded")
+        if not idempotency_key or not template_id or not isinstance(variables,dict):
+            raise ValueError("Idempotency key, template and structured variables are required")
+        if any(str(key).lower() in ("email","email_address","password","token","secret") for key in variables):
+            raise ValueError("Do not place email addresses or credentials in provider template variables")
+        message_id = self.repository.reserve_message(
+            project_id,contact_id,message_type,idempotency_key,template_id
+        )
+        unsubscribe_token = self.repository.create_unsubscribe_token(contact_id) if message_type == "lifecycle" else None
+        action = "send_transactional_email" if message_type == "transactional" else "send_lifecycle_email"
+        payload = {
+            "provider_contact_id":contact["provider_contact_id"],
+            "template_id":template_id,"variables":variables,
+            "unsubscribe_url":("/api/unsubscribe/"+unsubscribe_token) if unsubscribe_token else None,
+            "idempotency_key":idempotency_key,
+            "approved_cost_amount":approved_cost_amount,
+            "approved_cost_currency":"USD",
+        }
+        try:
+            result = self.gateway.execute(project_id,action,approval_id,payload)
+        except Exception:
+            self.repository.message_event(message_id,"failed")
+            raise
+        result_hash = hashlib.sha256(json.dumps(result,sort_keys=True,default=str).encode()).hexdigest()
+        self.repository.message_event(
+            message_id,"sent",str(result.get("message_id") or "") if isinstance(result,dict) else None,
+            result_hash,
+        )
+        return {"message_id":message_id,"status":"sent","provider_result":result,
+                "unsubscribe_url":payload["unsubscribe_url"]}
+
+    def handle_webhook(self, raw_body, signature_header):
+        source_hash = verify_hmac_signature(raw_body,signature_header,self.webhook_secret)
+        try:
+            event = json.loads(raw_body.decode("utf-8"))
+        except (UnicodeDecodeError,ValueError):
+            raise ValueError("CRM webhook body must be valid JSON")
+        if not isinstance(event,dict):
+            raise ValueError("CRM webhook body must be an object")
+        event_id=str(event.get("id") or "").strip()
+        project_id=str(event.get("project_id") or "").strip()
+        provider_contact_id=str(event.get("provider_contact_id") or "").strip()
+        event_type=str(event.get("type") or "").strip()
+        if not all((event_id,project_id,provider_contact_id)):
+            raise ValueError("CRM webhook requires event, project and provider contact IDs")
+        if event_type not in ("bounce","complaint"):
+            raise ValueError("Unsupported CRM webhook event")
+        with self.repository.db() as db:
+            row=db.execute(
+                "SELECT id FROM crm_contacts WHERE project_id=? AND provider_contact_id=?",
+                (project_id,provider_contact_id),
+            ).fetchone()
+        if not row:
+            raise ValueError("CRM provider contact not found")
+        self.repository.record_provider_event(project_id,event_id,row["id"],event_type,source_hash)
+        return self.repository.suppress(project_id,row["id"],event_type,event_id)
+
+    def unsubscribe(self, token):
+        return self.repository.unsubscribe(token)
+
+    def pause_underperforming_channels(self, min_roas=1.5, max_cac_minor=0):
+        results=[]
+        for channel in self.repository.channel_performance_for_all_projects():
+            pass
+        return results
+
+
+class _Connection:
+    def __init__(self, connection):
+        self.connection = connection
+    def __enter__(self):
+        return self.connection
+    def __exit__(self, kind, value, traceback):
+        if kind:
+            self.connection.rollback()
+        else:
+            self.connection.commit()
+        self.connection.close()
