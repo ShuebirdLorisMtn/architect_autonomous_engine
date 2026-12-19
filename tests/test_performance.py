@@ -22,14 +22,14 @@ class AgentPerformanceTests(unittest.TestCase):
     def scores(self, outcome=4.5):
         return {
             "accuracy": 4.5, "work_quality": 4.5, "initiative": 4.0,
-            "teamwork": 4.0, "resource_discipline": 4.5,
+            "creativity": 4.0, "teamwork": 4.0, "resource_discipline": 4.5,
             "real_world_results": outcome,
         }
 
     def test_weighted_score_renormalizes_when_outcome_is_not_mature(self):
         score, checked = calculate_score({
             "accuracy": 4, "work_quality": 4, "initiative": 4,
-            "teamwork": 4, "resource_discipline": 4,
+            "creativity": 4, "teamwork": 4, "resource_discipline": 4,
         })
         self.assertEqual(score, 4.0)
         self.assertNotIn("real_world_results", checked)
