@@ -24,6 +24,7 @@ class VerifiedProviderEvent:
     verification_method: str
     fee_minor: int = 0
     expense_category: str = "operating_expense"
+    attribution_campaign: str = ""
 
 
 class LedgerRepository:
