@@ -1,3 +1,4 @@
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -75,6 +76,12 @@ class AgentPerformanceTests(unittest.TestCase):
             "audit:performance-review-series-9", "Agency Manager")
         self.assertEqual(action["action"], "reduce_responsibility")
         self.assertEqual(self.repo.management_actions("Operations")[0]["id"], action["id"])
+        with self.assertRaises(sqlite3.IntegrityError):
+            with self.repo.db() as db:
+                db.execute("UPDATE agent_management_actions SET reason='rewritten' WHERE id=?", (action["id"],))
+        with self.assertRaises(sqlite3.IntegrityError):
+            with self.repo.db() as db:
+                db.execute("DELETE FROM agent_management_actions WHERE id=?", (action["id"],))
         with self.assertRaises(ValueError):
             self.repo.record_management_action(
                 "Operations", "reduce_responsibility", "No evidence supplied", "", "Agency Manager")
