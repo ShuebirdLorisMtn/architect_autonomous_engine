@@ -1,0 +1,91 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from architect.actions import ActionGateway
+from architect.demand import DemandRepository
+from architect.providers import SandboxTransport, SocialProvider
+from architect.store import Store
+
+
+class DemandTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self.tmp.name) / "demand.db"
+        self.store = Store(self.path)
+        self.project = self.store.create_project("Demand test", "waitlist validation")
+        self.gateway = ActionGateway(self.store)
+        self.transport = SandboxTransport()
+        self.gateway.register("paid_micro_test", SocialProvider(transport=self.transport))
+        self.store.set_trust(self.project["id"], "TRUSTED")
+        self.store.configure_action_budget(self.project["id"], 100, 50, "USD")
+        self.store.set_emergency_stop(False)
+        self.repo = DemandRepository(self.path, self.store, self.gateway)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_unverified_views_and_waitlist_do_not_count_as_validated_demand(self):
+        exp = self.repo.create_experiment(
+            self.project["id"], "waitlist", "https://example.org/waitlist"
+        )
+        self.repo.record_event(exp["id"], "view-1", "page_view", "organic")
+        self.repo.record_event(exp["id"], "wait-1", "waitlist_submitted", "organic")
+        summary = self.repo.summary(exp["id"])
+        self.assertEqual(summary["verified_conversions"], 0)
+        self.assertEqual(summary["demand_status"], "insufficient_direct_conversion_evidence")
+
+    def test_verified_conversion_is_distinct_from_client_events(self):
+        exp = self.repo.create_experiment(
+            self.project["id"], "pre_sale", "https://example.org/preorder"
+        )
+        self.repo.record_event(exp["id"], "view-1", "page_view", "organic")
+        self.repo.record_event(exp["id"], "view-2", "page_view", "organic")
+        self.repo.record_verified_conversion(
+            exp["id"], "verified-1", "email_verified", "organic",
+            "a" * 64, "b" * 64, "email_verification_token_hmac",
+        )
+        summary = self.repo.summary(exp["id"])
+        self.assertEqual(summary["verified_conversions"], 1)
+        self.assertEqual(summary["verified_conversion_rate_pct"], 50.0)
+
+    def test_search_cpc_snapshot_is_not_misrepresented_as_demand(self):
+        result = self.repo.record_search_intent(
+            self.project["id"], "industrial calibration service",
+            1200, 350, "USD", "https://provider.example/keyword",
+            "c" * 64,
+        )
+        self.assertEqual(result["status"], "recorded_as_search_intent_not_demand")
+
+    def test_paid_micro_test_uses_owner_approval_and_gateway_budget(self):
+        exp = self.repo.create_experiment(
+            self.project["id"], "paid_micro_test", "https://example.org/test",
+            approved_test_budget_minor=5000,
+        )
+        payload = {
+            "experiment_id": exp["id"], "idempotency_key": "campaign-1",
+            "approved_cost_amount": 10, "approved_cost_currency": "USD",
+            "campaign": "bounded-sandbox-test",
+        }
+        approval = self.store.request_action_approval(
+            self.project["id"], "paid_micro_test", payload, "Approve $10 sandbox micro-test"
+        )
+        self.store.decide_approval(approval, "approved")
+        result = self.repo.launch_paid_test(exp["id"], approval, payload)
+        self.assertEqual(result["status"], "sandbox_accepted")
+        self.assertEqual(len(self.transport.calls), 1)
+
+    def test_paid_test_cannot_exceed_experiment_budget(self):
+        exp = self.repo.create_experiment(
+            self.project["id"], "paid_micro_test", "https://example.org/test",
+            approved_test_budget_minor=500,
+        )
+        with self.assertRaisesRegex(ValueError, "exceeds"):
+            self.repo.launch_paid_test(exp["id"], None, {
+                "idempotency_key":"over-budget","approved_cost_amount":6,
+                "approved_cost_currency":"USD",
+            })
+
+
+if __name__ == "__main__":
+    unittest.main()
