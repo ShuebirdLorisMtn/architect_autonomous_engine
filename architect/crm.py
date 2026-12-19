@@ -37,6 +37,16 @@ class CRMRepository:
                     token_hash TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL,
                     FOREIGN KEY(contact_id) REFERENCES crm_contacts(id)
                 );
+                CREATE TABLE IF NOT EXISTS crm_email_verification_tokens(
+                    id TEXT PRIMARY KEY, project_id TEXT NOT NULL, contact_id TEXT NOT NULL,
+                    experiment_id TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE,
+                    created_at TEXT NOT NULL, FOREIGN KEY(contact_id) REFERENCES crm_contacts(id)
+                );
+                CREATE TABLE IF NOT EXISTS crm_email_verification_events(
+                    id TEXT PRIMARY KEY, project_id TEXT NOT NULL, contact_id TEXT NOT NULL,
+                    experiment_id TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE,
+                    source_hash TEXT NOT NULL, verified_at TEXT NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS crm_events(
                     id TEXT PRIMARY KEY, project_id TEXT NOT NULL, provider_event_id TEXT NOT NULL,
                     contact_id TEXT, event_type TEXT NOT NULL, source_hash TEXT NOT NULL,
@@ -79,6 +89,14 @@ class CRMRepository:
                 BEFORE UPDATE ON crm_message_events BEGIN SELECT RAISE(ABORT,'CRM message events are immutable'); END;
                 CREATE TRIGGER IF NOT EXISTS prevent_crm_message_event_delete
                 BEFORE DELETE ON crm_message_events BEGIN SELECT RAISE(ABORT,'CRM message events are immutable'); END;
+                CREATE TRIGGER IF NOT EXISTS prevent_email_verification_token_update
+                BEFORE UPDATE ON crm_email_verification_tokens BEGIN SELECT RAISE(ABORT,'Email verification tokens are immutable'); END;
+                CREATE TRIGGER IF NOT EXISTS prevent_email_verification_token_delete
+                BEFORE DELETE ON crm_email_verification_tokens BEGIN SELECT RAISE(ABORT,'Email verification tokens are immutable'); END;
+                CREATE TRIGGER IF NOT EXISTS prevent_email_verification_event_update
+                BEFORE UPDATE ON crm_email_verification_events BEGIN SELECT RAISE(ABORT,'Email verification events are immutable'); END;
+                CREATE TRIGGER IF NOT EXISTS prevent_email_verification_event_delete
+                BEFORE DELETE ON crm_email_verification_events BEGIN SELECT RAISE(ABORT,'Email verification events are immutable'); END;
                 CREATE TRIGGER IF NOT EXISTS prevent_crm_event_update
                 BEFORE UPDATE ON crm_events BEGIN SELECT RAISE(ABORT,'CRM events are immutable'); END;
                 CREATE TRIGGER IF NOT EXISTS prevent_crm_event_delete
@@ -143,6 +161,63 @@ class CRMRepository:
                 "SELECT 1 FROM crm_suppressions WHERE project_id=? AND email_hash=?",
                 (project_id,email_hash),
             ).fetchone())
+
+    def create_email_verification_token(self, contact_id, experiment_id):
+        contact = self.contact(contact_id)
+        if not contact:
+            raise ValueError("CRM contact not found")
+        with self.db() as db:
+            experiment = db.execute(
+                "SELECT project_id FROM demand_experiments WHERE id=?",
+                (experiment_id,),
+            ).fetchone()
+            if not experiment or experiment["project_id"] != contact["project_id"]:
+                raise ValueError("Demand experiment does not belong to this contact's project")
+        token = secrets.token_urlsafe(32)
+        token_hash = hashlib.sha256(token.encode()).hexdigest()
+        with self.db() as db:
+            db.execute("INSERT INTO crm_email_verification_tokens VALUES(?,?,?,?,?,?)", (
+                str(uuid.uuid4()),contact["project_id"],contact_id,
+                experiment_id,token_hash,_now(),
+            ))
+        return token
+
+    def verify_email_token(self, token):
+        if not token or len(token)>256:
+            raise ValueError("Email verification token is invalid")
+        token_hash=hashlib.sha256(token.encode()).hexdigest()
+        with self.db() as db:
+            row=db.execute("""
+                SELECT t.project_id,t.contact_id,t.experiment_id,c.email_hash
+                FROM crm_email_verification_tokens t JOIN crm_contacts c ON c.id=t.contact_id
+                WHERE t.token_hash=?
+            """,(token_hash,)).fetchone()
+            if not row:
+                raise ValueError("Email verification token is invalid")
+            existing=db.execute(
+                "SELECT id FROM crm_email_verification_events WHERE token_hash=?",
+                (token_hash,),
+            ).fetchone()
+            if existing:
+                return {"status":"already_verified","experiment_id":row["experiment_id"]}
+            if db.execute(
+                "SELECT 1 FROM crm_suppressions WHERE project_id=? AND email_hash=?",
+                (row["project_id"],row["email_hash"]),
+            ).fetchone():
+                raise PermissionError("Suppressed contacts cannot be counted as verified demand")
+            source_hash=hashlib.sha256(("email-verification:"+token_hash).encode()).hexdigest()
+            event_id="email-verify:"+token_hash
+            db.execute("INSERT INTO demand_events VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", (
+                str(uuid.uuid4()),row["project_id"],row["experiment_id"],event_id,
+                "email_verified","verified_waitlist","{}",None,row["email_hash"],
+                1,"one_time_email_token",source_hash,_now(),
+            ))
+            db.execute("INSERT INTO crm_email_verification_events VALUES(?,?,?,?,?,?,?)", (
+                str(uuid.uuid4()),row["project_id"],row["contact_id"],
+                row["experiment_id"],token_hash,source_hash,_now(),
+            ))
+        return {"status":"email_verified","experiment_id":row["experiment_id"],
+                "source_hash":source_hash}
 
     def create_unsubscribe_token(self, contact_id):
         contact = self.contact(contact_id)
