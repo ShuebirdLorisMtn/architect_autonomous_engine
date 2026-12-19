@@ -14,7 +14,7 @@ All tables are created with idempotent `CREATE TABLE IF NOT EXISTS` migrations i
 | Sourcing | `supplier_quotes`, `supplier_quote_verifications` | RFQ intake, supplier/source identity, quote document hash, owner verification |
 | Dataset promotion | `dataset_promotion_decisions`, `dataset_promotions` | Versioned Trusted-project schema/anomaly decisions and immutable successful promotions |
 | Deployment | `deployments`, `deployment_health_checks` | Release/rollback target, scheduled health, TLS, smoke status and failure streak |
-| Commerce | `commerce_orders`, `commerce_events`, `commerce_checkout_sessions`, `commerce_order_transitions` | Order state machine, signed event deduplication, Stripe session linkage and immutable transition history |
+| Commerce | `commerce_orders`, `commerce_events`, `commerce_checkout_sessions`, `commerce_order_transitions`, `commerce_order_supply`, `digital_assets`, `digital_fulfillments`, `digital_download_events` | Order state machine, signed event deduplication, Stripe session linkage, quote-bound purchase orders, signed download licenses and immutable transition/download history |
 | Ledger | `ledger_accounts`, `ledger_transactions`, `ledger_entries` | Double-entry, integer-minor-unit, source-hash-linked financial events |
 | CRM | `crm_contacts`, `crm_suppressions`, `crm_unsubscribe_tokens`, `crm_email_verification_tokens`, `crm_email_verification_events`, `crm_events`, `crm_messages`, `crm_message_events` | Hashed contact identifiers, consent, suppression, one-time tokens, immutable provider events and send reservations |
 | Attribution | `attribution_touchpoints`, `channel_metric_snapshots` | UTM-to-lead-to-order-to-ledger attribution, verified ROAS/CAC snapshots |
@@ -76,7 +76,7 @@ The search-intent provider contract returns `source_url` and a `keywords` array 
 - Supplier and finance: `POST /api/suppliers/quotes`, `POST /api/suppliers/quotes/{id}/verify`, `POST /api/suppliers/compare`, `POST /api/suppliers/rfq`, `POST /api/finance/unit-economics`.
 - Dataset policy: `POST /api/opportunities/{opportunity_id}/evidence/{evidence_id}/promote`.
 - Infrastructure: `POST /api/infrastructure/actions`, deployment/health routes, `GET /api/providers`, `GET /api/observability`.
-- Commerce: `POST /api/checkout-sessions`, order/session/transition reads, `POST /api/webhooks/stripe`, `POST /api/webhooks/fulfillment`, `POST /api/webhooks/provider-receipt`.
+- Commerce: `POST /api/checkout-sessions`, `POST /api/digital-assets`, public token-based `GET /api/digital-download/{token}`, order/session/transition reads, `POST /api/webhooks/stripe`, `POST /api/webhooks/fulfillment`, `POST /api/webhooks/provider-receipt`.
 - CRM: `POST /api/crm/contacts`, contact send/token routes, `POST /api/webhooks/crm`, `GET /api/unsubscribe/{token}`, `GET /api/verify-email/{token}`, `POST /api/attribution`, channel performance reads.
 - Exit readiness: business continuity, `GET /api/business-continuity/{id}/exit-readiness`, `GET /api/business-continuity/{id}/data-room`, `POST /api/business-continuity/{id}/sops/generate`.
 
@@ -86,7 +86,7 @@ Webhook and one-click token endpoints are public by design but authenticate usin
 
 - Dataset auto-promotion is disabled by default. When enabled, it requires a Trusted business workspace, latest structured source fetch, source SHA-256, configured field-to-claim mapping, minimum records and missing/outlier thresholds. This is deterministic schema/anomaly validation; it is not semantic fact-checking of a claim.
 - Finance API inputs must match project-scoped payment ledger entries, owner-verified supplier quotes, provider-receipt ledger entries, verified CAC snapshots or a field-mapped owner/policy-verified dataset. Missing CAC/payback inputs remain null; they are not assumed to be zero.
-- Only signed provider events create payment/refund/dispute/receipt ledger entries. Ledger postings are double-entry and append-only.
+- Only signed provider events create payment/refund/dispute/receipt ledger entries. Ledger postings are double-entry and append-only. Digital licenses are issued by an ActionGateway provider, token hashes are stored, downloads expire after 30 days, download counts are bounded, and file integrity is checked before consumption. Physical/hybrid purchase orders require an owner-verified supplier quote, MOQ compliance, exact deterministic quote cost and an owner approval/budget reservation through ActionGateway.
 - Public landing-page tracking tokens are stored as hashes, rotate on owner request, and accept only unverified page/waitlist-interest events; per-session/per-experiment rate limits and exact landing-page-origin CORS apply. Verified email and signed checkout events are separate conversions.
 - CRM stores hashed email identifiers, requires consent for lifecycle sends, enforces project/contact rate limits, suppresses bounce/complaint/unsubscribed contacts and attributes revenue only after ledger reconciliation.
 - Provider clients are implemented, but live connectivity is not claimed until the corresponding endpoint and credential are supplied. No live provider credentials are included in the repository. Sandbox transports are deterministic and do not call external services.
