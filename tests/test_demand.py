@@ -4,7 +4,7 @@ from pathlib import Path
 
 from architect.actions import ActionGateway
 from architect.demand import DemandRepository
-from architect.providers import SandboxTransport, SocialProvider
+from architect.providers import SandboxTransport, SocialProvider, SearchIntentProvider
 from architect.store import Store
 
 
@@ -75,7 +75,30 @@ class DemandTests(unittest.TestCase):
         self.assertEqual(result["status"], "sandbox_accepted")
         self.assertEqual(len(self.transport.calls), 1)
 
-    def test_paid_test_cannot_exceed_experiment_budget(self):
+
+    def test_search_intent_cpc_feed_is_fetched_through_budgeted_gateway(self):
+        class SearchTransport:
+            def request(self,method,url,token,payload,content_type="application/json"):
+                return {
+                    "source_url":"https://keywords.example/results",
+                    "keywords":[{"keyword":"industrial calibration","monthly_searches":1200,
+                                 "cpc_minor":350,"currency":"USD"}],
+                }
+        provider=SearchIntentProvider(transport=SearchTransport())
+        self.gateway.register("fetch_search_intent",provider)
+        payload={
+            "keyword":"industrial calibration","geo":"US",
+            "idempotency_key":"keyword-query-1",
+            "approved_cost_amount":0,"approved_cost_currency":"USD",
+        }
+        approval=self.store.request_action_approval(
+            self.project["id"],"fetch_search_intent",payload,"Query keyword intent feed"
+        )
+        self.store.decide_approval(approval,"approved")
+        result=self.repo.fetch_search_intent(self.project["id"],approval,payload)
+        self.assertEqual(result["status"],"search_intent_snapshot_recorded")
+        self.assertEqual(result["records"][0]["status"],"recorded_as_search_intent_not_demand")
+\n    def test_paid_test_cannot_exceed_experiment_budget(self):
         exp = self.repo.create_experiment(
             self.project["id"], "paid_micro_test", "https://example.org/test",
             approved_test_budget_minor=500,
