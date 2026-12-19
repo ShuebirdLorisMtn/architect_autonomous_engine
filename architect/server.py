@@ -1,5 +1,8 @@
 import json
 import logging
+import os
+import re
+import mimetypes
 import threading
 import time
 import uuid
@@ -14,7 +17,7 @@ from .scheduler import Scheduler
 from .performance import AgentPerformanceRepository
 from .business_lifecycle import calculate_profit_allocation
 from .actions import ActionGateway
-from .providers import (SupplierProvider, CommerceProvider, SocialProvider, DeploymentProvider, CRMProvider, GitHubRepositoryProvider, DNSProvider, HostingProvider, StripeProvider, SearchIntentProvider)
+from .providers import (SupplierProvider, CommerceProvider, SocialProvider, DeploymentProvider, CRMProvider, GitHubRepositoryProvider, DNSProvider, HostingProvider, StripeProvider, SearchIntentProvider, DigitalFulfillmentProvider)
 from .commerce import CommerceService
 from .ledger import LedgerRepository
 from .deployment import DeploymentService
@@ -55,7 +58,7 @@ def make_handler(manager):
     }
     manager.action_gateway.register("supplier_rfq", supplier_provider)
     manager.action_gateway.register("supplier_purchase_order", supplier_provider)
-    manager.action_gateway.register("fulfill_digital", commerce_provider)
+    manager.action_gateway.register("fulfill_physical", commerce_provider)
     manager.action_gateway.register("deploy_staging", deployment_provider)
     manager.action_gateway.register("production_deploy", deployment_provider)
     manager.action_gateway.register("rollback_deployment", deployment_provider)
@@ -83,7 +86,13 @@ def make_handler(manager):
     manager.commerce = CommerceService(
         manager.store.path, action_gateway=manager.action_gateway,
         ledger=manager.ledger, store=manager.store, crm=manager.crm,
+        digital_asset_root=os.getenv("ARCHITECT_DIGITAL_ASSET_ROOT","assets/digital"),
+        digital_license_secret=os.getenv("ARCHITECT_DIGITAL_LICENSE_SECRET",""),
     )
+    digital_fulfillment_provider=DigitalFulfillmentProvider(
+        manager.commerce.repository,os.getenv("ARCHITECT_DIGITAL_LICENSE_SECRET",""))
+    manager.provider_adapters["digital_fulfillment"]=digital_fulfillment_provider
+    manager.action_gateway.register("fulfill_digital",digital_fulfillment_provider)
     manager.deployment = DeploymentService(
         manager.store.path, manager.action_gateway,
         failure_threshold=SETTINGS.policy_health_failures_before_rollback,
@@ -161,8 +170,43 @@ def make_handler(manager):
             self.send_response(405)
             self.end_headers()
 
+        def log_message(self, format, *args):
+            message=format % args
+            message=re.sub(r"(/api/digital-download/)[0-9a-f]{64}",r"\\1[REDACTED]",message)
+            LOG.info(message,extra={"request_id":getattr(self,"request_id",None)})
+
         def do_GET(self):
             path=self.path.split("?",1)[0]
+            if path.startswith("/api/digital-download/"):
+                token=path.rsplit("/",1)[-1]
+                try:
+                    content,filename=manager.commerce.download_digital_asset(token)
+                except PermissionError:
+                    status=403; content=b"Digital download unavailable"; filename="download.bin"
+                except (ValueError,FileNotFoundError):
+                    status=404; content=b"Digital download unavailable"; filename="download.bin"
+                except Exception:
+                    LOG.exception("Digital download failed")
+                    status=500; content=b"Digital download unavailable"; filename="download.bin"
+                else:
+                    status=200
+                try:
+                    manager.observability.record_request(
+                        "/api/digital-download/[REDACTED]",self.command,status,
+                        max(0.0,(time.monotonic()-self._request_started)*1000),
+                    )
+                except Exception:
+                    LOG.exception("Could not persist digital download telemetry")
+                safe_name=re.sub(r"[^A-Za-z0-9._-]","_",Path(filename).name)[:120] or "download.bin"
+                self.send_response(status)
+                self.send_header("Content-Type",mimetypes.guess_type(safe_name)[0] or "application/octet-stream")
+                self.send_header("Content-Length",str(len(content)))
+                self.send_header("Content-Disposition",'attachment; filename="'+safe_name+'"')
+                self.send_header("Cache-Control","no-store")
+                self.send_header("X-Content-Type-Options","nosniff")
+                self.end_headers()
+                self.wfile.write(content)
+                return
             if path=="/":
                 page=Path(__file__).resolve().parents[1]/"dashboard.html"
                 data=page.read_bytes()
