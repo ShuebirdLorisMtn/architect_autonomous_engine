@@ -1,0 +1,271 @@
+"""Signed commerce webhooks, strict order transitions and ledger reconciliation."""
+import hashlib
+import hmac
+import json
+import sqlite3
+import time
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+from .ledger import LedgerRepository, VerifiedProviderEvent
+
+
+ORDER_TRANSITIONS = {
+    "created": {"authorized"},
+    "authorized": {"paid"},
+    "paid": {"fulfilling", "refunded", "disputed"},
+    "fulfilling": {"fulfilled", "refunded", "disputed"},
+    "fulfilled": {"refunded", "disputed"},
+    "refunded": set(),
+    "disputed": set(),
+}
+
+
+def _now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def verify_stripe_signature(raw_body, signature_header, secret, tolerance=300, now=None):
+    if not secret or not isinstance(raw_body, bytes) or not signature_header:
+        raise ValueError("Webhook signing secret, raw body and Stripe-Signature header are required")
+    parts = {}
+    for part in signature_header.split(","):
+        if "=" in part:
+            key, value = part.split("=", 1)
+            parts.setdefault(key.strip(), []).append(value.strip())
+    try:
+        timestamp = int(parts["t"][0])
+    except (KeyError, ValueError, IndexError):
+        raise ValueError("Malformed Stripe-Signature header")
+    current = int(time.time() if now is None else now)
+    if abs(current - timestamp) > int(tolerance):
+        raise ValueError("Stripe webhook timestamp is outside the allowed replay window")
+    signed = str(timestamp).encode("ascii") + b"." + raw_body
+    expected = hmac.new(secret.encode("utf-8"), signed, hashlib.sha256).hexdigest()
+    if not any(hmac.compare_digest(expected, candidate) for candidate in parts.get("v1", [])):
+        raise ValueError("Invalid Stripe webhook signature")
+    return hashlib.sha256(raw_body).hexdigest()
+
+
+def verify_hmac_signature(raw_body, signature_header, secret):
+    if not secret or not isinstance(raw_body, bytes) or not signature_header:
+        raise ValueError("Webhook signing secret, raw body and signature are required")
+    supplied = signature_header.removeprefix("sha256=").strip()
+    expected = hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected, supplied):
+        raise ValueError("Invalid fulfillment webhook signature")
+    return hashlib.sha256(raw_body).hexdigest()
+
+
+class CommerceRepository:
+    def __init__(self, database_path):
+        self.path = Path(database_path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self.db() as db:
+            db.executescript("""
+                CREATE TABLE IF NOT EXISTS commerce_orders(
+                    id TEXT PRIMARY KEY, project_id TEXT NOT NULL, order_reference TEXT NOT NULL,
+                    state TEXT NOT NULL, amount_minor INTEGER NOT NULL CHECK(amount_minor>0),
+                    currency TEXT NOT NULL, customer_ref TEXT NOT NULL, sku TEXT NOT NULL,
+                    fulfillment_kind TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_commerce_orders_project
+                    ON commerce_orders(project_id,state,created_at);
+                CREATE TABLE IF NOT EXISTS commerce_events(
+                    id TEXT PRIMARY KEY, project_id TEXT NOT NULL, order_id TEXT NOT NULL,
+                    provider_event_id TEXT NOT NULL, event_type TEXT NOT NULL,
+                    target_state TEXT, source_hash TEXT NOT NULL, verification_method TEXT NOT NULL,
+                    received_at TEXT NOT NULL, UNIQUE(project_id,provider_event_id)
+                );
+                CREATE INDEX IF NOT EXISTS idx_commerce_events_order
+                    ON commerce_events(order_id,received_at);
+                CREATE TRIGGER IF NOT EXISTS prevent_commerce_event_update
+                BEFORE UPDATE ON commerce_events BEGIN
+                    SELECT RAISE(ABORT,'Commerce event history is immutable');
+                END;
+                CREATE TRIGGER IF NOT EXISTS prevent_commerce_event_delete
+                BEFORE DELETE ON commerce_events BEGIN
+                    SELECT RAISE(ABORT,'Commerce event history is immutable');
+                END;
+            """)
+
+    def db(self):
+        db = sqlite3.connect(self.path, timeout=30)
+        db.execute("PRAGMA journal_mode=WAL")
+        db.execute("PRAGMA foreign_keys=ON")
+        db.row_factory = sqlite3.Row
+        return _Connection(db)
+
+    def create_order(self, project_id, order_reference, amount_minor, currency,
+                     customer_ref, sku, fulfillment_kind="digital"):
+        if not project_id or not order_reference or not customer_ref or not sku:
+            raise ValueError("Project, order reference, customer reference and SKU are required")
+        if isinstance(amount_minor, bool) or not isinstance(amount_minor, int) or amount_minor <= 0:
+            raise ValueError("Order amount must be positive integer minor units")
+        currency = str(currency or "").upper()
+        if len(currency) != 3 or not currency.isalpha():
+            raise ValueError("Currency must be a three-letter code")
+        if fulfillment_kind not in ("digital", "physical", "hybrid"):
+            raise ValueError("Fulfillment kind must be digital, physical or hybrid")
+        order_id, stamp = str(uuid.uuid4()), _now()
+        with self.db() as db:
+            db.execute("INSERT INTO commerce_orders VALUES(?,?,?,?,?,?,?,?,?,?,?)", (
+                order_id, project_id, str(order_reference), "created", amount_minor,
+                currency, str(customer_ref), str(sku), fulfillment_kind, stamp, stamp,
+            ))
+        return self.get_order(order_id)
+
+    def get_order(self, order_id):
+        with self.db() as db:
+            row = db.execute("SELECT * FROM commerce_orders WHERE id=?", (order_id,)).fetchone()
+        return dict(row) if row else None
+
+    def apply_verified_event(self, *, project_id, order_id, provider_event_id,
+                             event_type, target_state, source_hash, verification_method):
+        with self.db() as db:
+            order = db.execute(
+                "SELECT * FROM commerce_orders WHERE id=? AND project_id=?",
+                (order_id, project_id),
+            ).fetchone()
+            if not order:
+                raise ValueError("Order does not exist in the verified project workspace")
+            existing = db.execute(
+                "SELECT id FROM commerce_events WHERE project_id=? AND provider_event_id=?",
+                (project_id, provider_event_id),
+            ).fetchone()
+            if existing:
+                return {"status": "duplicate", "order": dict(order)}
+            if target_state and target_state not in ORDER_TRANSITIONS[order["state"]]:
+                raise ValueError("Invalid order transition: " + order["state"] + " -> " + target_state)
+            db.execute("INSERT INTO commerce_events VALUES(?,?,?,?,?,?,?,?,?)", (
+                str(uuid.uuid4()), project_id, order_id, provider_event_id,
+                event_type, target_state, source_hash, verification_method, _now(),
+            ))
+            if target_state:
+                db.execute("UPDATE commerce_orders SET state=?,updated_at=? WHERE id=? AND state=?",
+                           (target_state, _now(), order_id, order["state"]))
+        return {"status": "processed", "order": self.get_order(order_id)}
+
+    def list_orders(self, project_id):
+        with self.db() as db:
+            rows = db.execute(
+                "SELECT * FROM commerce_orders WHERE project_id=? ORDER BY created_at DESC",
+                (project_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+
+class CommerceService:
+    def __init__(self, database_path, action_gateway=None, ledger=None,
+                 stripe_secret=None, fulfillment_secret=None, store=None):
+        import os
+        self.repository = CommerceRepository(database_path)
+        self.ledger = ledger or LedgerRepository(database_path)
+        self.action_gateway = action_gateway
+        self.store = store
+        self.stripe_secret = stripe_secret if stripe_secret is not None else os.getenv("ARCHITECT_STRIPE_WEBHOOK_SECRET", "")
+        self.fulfillment_secret = fulfillment_secret if fulfillment_secret is not None else os.getenv("ARCHITECT_FULFILLMENT_WEBHOOK_SECRET", "")
+
+    def create_order(self, **kwargs):
+        if self.store and not self.store.project(kwargs.get("project_id")):
+            raise ValueError("Project not found")
+        return self.repository.create_order(**kwargs)
+
+    def dispatch_fulfillment(self, project_id, approval_id, order_id, idempotency_key):
+        order = self.repository.get_order(order_id)
+        if not order or order["project_id"] != project_id:
+            raise ValueError("Order not found in this project")
+        if order["state"] != "paid":
+            raise ValueError("Only paid orders may be fulfilled")
+        if not self.action_gateway:
+            raise RuntimeError("Fulfillment requires ActionGateway")
+        action = "fulfill_digital" if order["fulfillment_kind"] == "digital" else "supplier_purchase_order"
+        payload = {
+            "order_id": order_id, "sku": order["sku"], "amount_minor": order["amount_minor"],
+            "currency": order["currency"], "fulfillment_kind": order["fulfillment_kind"],
+            "idempotency_key": idempotency_key,
+            "approved_cost_amount": 0, "approved_cost_currency": "USD",
+        }
+        return self.action_gateway.execute(project_id, action, approval_id, payload)
+
+    def _process_event(self, event, source_hash, verification_method):
+        event_id = str(event.get("id") or "").strip()
+        event_type = str(event.get("type") or "").strip()
+        obj = (event.get("data") or {}).get("object") or event.get("object") or {}
+        metadata = obj.get("metadata") or {}
+        project_id = str(metadata.get("project_id") or event.get("project_id") or "").strip()
+        order_id = str(metadata.get("order_id") or event.get("order_id") or "").strip()
+        if not all((event_id, event_type, project_id, order_id)):
+            raise ValueError("Verified webhook must identify provider event, project and order")
+        if self.store and not self.store.project(project_id):
+            raise ValueError("Webhook project does not exist")
+        mapping = {
+            "payment_intent.amount_capturable_updated": ("authorized", None),
+            "order.authorized": ("authorized", None),
+            "payment_intent.succeeded": ("paid", "payment_succeeded"),
+            "checkout.session.completed": ("paid", "payment_succeeded"),
+            "charge.refunded": ("refunded", "refund_succeeded"),
+            "charge.dispute.created": ("disputed", "dispute_opened"),
+            "fulfillment.started": ("fulfilling", None),
+            "fulfillment.completed": ("fulfilled", None),
+        }
+        if event_type not in mapping:
+            raise ValueError("Unsupported provider webhook event type")
+        target_state, ledger_type = mapping[event_type]
+        result = self.repository.apply_verified_event(
+            project_id=project_id, order_id=order_id, provider_event_id=event_id,
+            event_type=event_type, target_state=target_state, source_hash=source_hash,
+            verification_method=verification_method,
+        )
+        if ledger_type:
+            amount = obj.get("amount_received", obj.get("amount_total", obj.get("amount_refunded", obj.get("amount"))))
+            if not isinstance(amount, int) or isinstance(amount, bool) or amount <= 0:
+                raise ValueError("Signed payment event must contain a positive integer amount in minor units")
+            order = self.repository.get_order(order_id)
+            if ledger_type == "payment_succeeded" and amount != order["amount_minor"]:
+                raise ValueError("Signed payment amount does not match the order total")
+            fee = obj.get("fee_minor", 0)
+            verified = VerifiedProviderEvent(
+                event_id=event_id, event_type=ledger_type, project_id=project_id,
+                order_id=order_id, amount_minor=amount, currency=str(obj.get("currency") or order["currency"]).upper(),
+                source_hash=source_hash, verification_method=verification_method,
+                fee_minor=fee if isinstance(fee, int) and not isinstance(fee, bool) else 0,
+            )
+            ledger_result = self.ledger.post_verified_event(verified)
+            result["ledger"] = ledger_result
+        return result
+
+    def handle_stripe_webhook(self, raw_body, signature_header):
+        source_hash = verify_stripe_signature(raw_body, signature_header, self.stripe_secret)
+        try:
+            event = json.loads(raw_body.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            raise ValueError("Stripe webhook body must be valid JSON")
+        if not isinstance(event, dict):
+            raise ValueError("Stripe webhook body must be a JSON object")
+        return self._process_event(event, source_hash, "stripe_hmac_sha256")
+
+    def handle_fulfillment_webhook(self, raw_body, signature_header):
+        source_hash = verify_hmac_signature(raw_body, signature_header, self.fulfillment_secret)
+        try:
+            event = json.loads(raw_body.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            raise ValueError("Fulfillment webhook body must be valid JSON")
+        if not isinstance(event, dict):
+            raise ValueError("Fulfillment webhook body must be a JSON object")
+        event.setdefault("type", "fulfillment.completed")
+        return self._process_event(event, source_hash, "fulfillment_hmac_sha256")
+
+
+class _Connection:
+    def __init__(self, connection):
+        self.connection = connection
+    def __enter__(self):
+        return self.connection
+    def __exit__(self, kind, value, traceback):
+        if kind:
+            self.connection.rollback()
+        else:
+            self.connection.commit()
+        self.connection.close()
