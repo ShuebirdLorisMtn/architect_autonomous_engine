@@ -53,7 +53,7 @@ class ExitReadinessTests(unittest.TestCase):
             self.assertEqual(verified["verification_status"], "verified")
         asset = self.exit.add_asset(
             self.business_id, "domain", "Business domain", "example-business.test",
-            "domain-registration-proof", ownership_status="business_owned",
+            self.transaction_ids[0], ownership_status="business_owned",
             secret_reference="vault://business/domain-account",
         )
         self.assertEqual(self.exit.verify_asset(asset["id"], "Ownership checked")["status"], "verified")
