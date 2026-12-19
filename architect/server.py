@@ -141,6 +141,9 @@ def make_handler(manager):
             if path.startswith("/api/unsubscribe/"):
                 token=path.split("/")[-1]
                 return self.send_json(manager.crm.unsubscribe(token))
+            if path.startswith("/api/verify-email/"):
+                token=path.split("/")[-1]
+                return self.send_json(manager.crm.repository.verify_email_token(token))
             if path.startswith("/api/") and not self.require_owner(): return
             if path=="/api/status": return self.send_json(manager.dashboard())
             if path=="/api/observability": return self.send_json(manager.observability.summary())
@@ -338,6 +341,11 @@ def make_handler(manager):
                     contact_id=request_path.split("/")[-2]
                     token=manager.crm.repository.create_unsubscribe_token(contact_id)
                     return self.send_json({"unsubscribe_url":"/api/unsubscribe/"+token})
+                if request_path.startswith("/api/crm/contacts/") and request_path.endswith("/verification-token"):
+                    contact_id=request_path.split("/")[-2]
+                    token=manager.crm.repository.create_email_verification_token(
+                        contact_id,data.get("experiment_id"))
+                    return self.send_json({"verification_url":"/api/verify-email/"+token})
                 if request_path.startswith("/api/crm/contacts/") and request_path.endswith("/send"):
                     contact_id=request_path.split("/")[-2]
                     result=manager.crm.send_message(
