@@ -39,6 +39,16 @@ class Scheduler:
             recovered = work_packages.recover_interrupted()
             if recovered:
                 LOG.warning("Recovered %s interrupted work packages", len(recovered))
+        deployment_monitor = getattr(self.manager, "deployment", None)
+        if deployment_monitor is not None:
+            try:
+                health_results = deployment_monitor.check_due_health()
+                for health in health_results:
+                    LOG.info("Scheduled deployment health check %s: %s",
+                             health.get("deployment_id"), health.get("overall_status"))
+            except Exception:
+                LOG.exception("Scheduled deployment health monitoring failed")
+
         interval = max(5, SETTINGS.discovery_interval_minutes)
         if self.manager.venture.discovery_due(interval):
             try:
