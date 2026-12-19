@@ -102,7 +102,7 @@ def make_handler(manager):
             self._request_started = time.monotonic()
             self.request_id = uuid.uuid4().hex
             super().__init__(*args, **kwargs)
-        def send_json(self,data,status=200):
+        def send_json(self,data,status=200,cors_origin=None):
             try:
                 manager.observability.record_request(
                     urlparse(self.path).path, self.command, status,
@@ -115,6 +115,9 @@ def make_handler(manager):
             self.send_header("Content-Type","application/json; charset=utf-8")
             self.send_header("Content-Length",str(len(body)))
             self.send_header("Cache-Control","no-store")
+            if cors_origin:
+                self.send_header("Access-Control-Allow-Origin",cors_origin)
+                self.send_header("Vary","Origin")
             self.end_headers()
             self.wfile.write(body)
 
@@ -133,6 +136,30 @@ def make_handler(manager):
             size=int(self.headers.get("Content-Length","0"))
             if size>1_000_000: raise ValueError("Request body exceeds 1 MB")
             return json.loads(self.rfile.read(size) or b"{}")
+
+        def do_OPTIONS(self):
+            request_path=urlparse(self.path).path
+            if request_path.startswith("/api/public/demand/") and request_path.endswith("/events"):
+                parts=request_path.strip("/").split("/")
+                if len(parts)!=5:
+                    self.send_response(400); self.end_headers(); return
+                origin=self.headers.get("Origin","")
+                try:
+                    expected=manager.demand.tracking_origin(parts[3])
+                except ValueError:
+                    self.send_response(404); self.end_headers(); return
+                if origin!=expected:
+                    self.send_response(403); self.end_headers(); return
+                self.send_response(204)
+                self.send_header("Access-Control-Allow-Origin",expected)
+                self.send_header("Vary","Origin")
+                self.send_header("Access-Control-Allow-Methods","POST, OPTIONS")
+                self.send_header("Access-Control-Allow-Headers","Content-Type")
+                self.send_header("Access-Control-Max-Age","600")
+                self.end_headers()
+                return
+            self.send_response(405)
+            self.end_headers()
 
         def do_GET(self):
             path=self.path.split("?",1)[0]
@@ -319,12 +346,16 @@ def make_handler(manager):
                     parts=request_path.strip("/").split("/")
                     if len(parts)!=5 or parts[1]!="public" or parts[2]!="demand":
                         return self.send_json({"error":"Invalid public tracking route"},400)
+                    origin=self.headers.get("Origin","")
+                    expected=manager.demand.tracking_origin(parts[3])
+                    if origin and origin!=expected:
+                        return self.send_json({"error":"Tracking origin is not allowed"},403)
                     data=self.read_body()
                     result=manager.demand.record_public_event(
                         parts[3],data.get("tracking_token"),data.get("event_id"),
                         data.get("event_type"),data.get("source"),data.get("utm"),
                         data.get("session_id"))
-                    return self.send_json(result,201)
+                    return self.send_json(result,201,cors_origin=expected if origin else None)
                 if request_path=="/api/webhooks/stripe":
                     raw=self.read_raw_body()
                     result=manager.commerce.handle_stripe_webhook(raw,self.headers.get("Stripe-Signature",""))
