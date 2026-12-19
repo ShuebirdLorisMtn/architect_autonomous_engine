@@ -564,6 +564,11 @@ class Store:
         with self.db() as c:
             if not c.execute("SELECT 1 FROM projects WHERE id=?", (project_id,)).fetchone():
                 raise ValueError("Project not found")
+            c.execute(
+                "INSERT INTO action_policies VALUES(?,?,?,?,?) "
+                "ON CONFLICT(policy_id,version) DO UPDATE SET enabled=excluded.enabled,rules_json=excluded.rules_json,updated_at=excluded.updated_at",
+                (policy_id, policy_version, 1, json.dumps({"allowed_action":action_name,"reason":reason},sort_keys=True), created.isoformat()),
+            )
             c.execute("INSERT INTO approvals VALUES(?,?,?,?,?,?,?)", (
                 approval_id, project_id, action_name, details, "approved",
                 created.isoformat(), created.isoformat(),
@@ -575,6 +580,18 @@ class Store:
             ))
         self.event(project_id, "policy_action.authorized", action_name + ":" + policy_id)
         return approval_id
+
+    def record_policy_decision(self, project_id, action_name, payload,
+                                policy_id, policy_version, allowed, reason, evidence=None):
+        serialized = json.dumps(payload if isinstance(payload,dict) else {}, sort_keys=True,
+                                separators=(",",":"), default=str)
+        payload_hash = hashlib.sha256(serialized.encode()).hexdigest()
+        with self.db() as c:
+            c.execute("INSERT INTO policy_decisions VALUES(?,?,?,?,?,?,?,?,?,?)", (
+                str(uuid.uuid4()), project_id, action_name, policy_id, policy_version,
+                payload_hash, 1 if allowed else 0, str(reason),
+                json.dumps(evidence or {},sort_keys=True), utcnow(),
+            ))
 
     def approval_actor(self, approval_id):
         with self.db() as c:
