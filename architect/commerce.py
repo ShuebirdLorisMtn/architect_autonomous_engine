@@ -702,70 +702,110 @@ class CommerceService:
         )
         return {"order":order,"checkout_session":session,"provider_result":result}
 
-    def dispatch_fulfillment(self, project_id, approval_id, order_id, idempotency_key):
-        order = self.repository.get_order(order_id)
-        if not order or order["project_id"] != project_id:
+    def _finalize_digital_license(self, project_id, order, result):
+        order_id=order["id"]
+        transition=self.repository.record_local_digital_fulfillment(
+            project_id,order_id,result["fulfillment_id"])
+        result["download_url"]="/api/digital-download/"+self.repository.digital_download_token(
+            result["fulfillment_id"],self.digital_license_secret)
+        result["order"]=self.repository.get_order(order_id)
+        if self.store:
+            self.store.record_learning(
+                scope="project",project_id=project_id,event_type="success",
+                trigger="Digital license fulfillment completed",
+                action_taken="Issued a signed, expiring download license through ActionGateway",
+                observed_result="Fulfillment "+result["fulfillment_id"]+" recorded; order state "+result["order"]["state"],
+                lesson="Digital fulfillment was completed and recorded; monitor actual download and refund outcomes separately.",
+                evidence_ref=transition["event_id"],evidence_class="verified_fact",
+            )
+        result["customer_notification"]="owner_delivery_required"
+        if self.crm:
+            contact=self.crm.repository.contact_for_provider_contact_id(
+                project_id,order["customer_ref"])
+            from .config import SETTINGS
+            if contact and SETTINGS.policy_autonomy_enabled and "send_transactional_email" in SETTINGS.policy_allowed_actions:
+                try:
+                    self.crm.send_message(
+                        project_id,contact["id"],"transactional","digital_delivery",
+                        {"download_url":result["download_url"],"sku":order["sku"]},
+                        None,"digital-delivery:"+result["fulfillment_id"],
+                    )
+                    result["customer_notification"]="sent"
+                except Exception:
+                    result["customer_notification"]="blocked_by_consent_budget_or_action_policy"
+        return result
+
+    def dispatch_fulfillment(self, project_id, approval_id, order_id, idempotency_key,
+                             digital_approval_id=None):
+        order=self.repository.get_order(order_id)
+        if not order or order["project_id"]!=project_id:
             raise ValueError("Order not found in this project")
-        if order["state"] != "paid":
-            raise ValueError("Only paid orders may be fulfilled")
         if not self.action_gateway:
             raise RuntimeError("Fulfillment requires ActionGateway")
-        action = "fulfill_digital" if order["fulfillment_kind"] == "digital" else "supplier_purchase_order"
-        if order["fulfillment_kind"] in ("physical","hybrid"):
-            supply=self.repository.supplier_quote_for_order(order_id)
-            if not supply:
-                raise ValueError("Physical/hybrid fulfillment requires a verified supplier quote linked to the order")
-            payload = {
-                "project_id":project_id,"order_id":order_id,"sku":order["sku"],"fulfillment_kind":order["fulfillment_kind"],
-                "supplier_quote_id":supply["supplier_quote_id"],"supplier_name":supply["supplier_name"],
-                "supplier_domain":supply["supplier_domain"],"quantity":supply["quantity"],
-                "unit_cost_minor":supply["unit_cost_minor"],
+        kind=order["fulfillment_kind"]
+        if kind=="digital":
+            if order["state"]!="paid":
+                raise ValueError("Only paid digital orders may be fulfilled")
+            payload={
+                "project_id":project_id,"order_id":order_id,"sku":order["sku"],
+                "fulfillment_kind":kind,"idempotency_key":idempotency_key,
+                "approved_cost_amount":0,"approved_cost_currency":"USD",
+            }
+            result=self.action_gateway.execute(
+                project_id,"fulfill_digital",approval_id,payload)
+            if isinstance(result,dict) and result.get("status")=="digital_license_issued":
+                return self._finalize_digital_license(project_id,order,result)
+            return result
+
+        if kind not in ("physical","hybrid"):
+            raise ValueError("Unsupported fulfillment kind")
+        if order["state"] not in ("paid","fulfilling"):
+            raise ValueError("Physical/hybrid fulfillment requires a paid order")
+        supply=self.repository.supplier_quote_for_order(order_id)
+        if not supply:
+            raise ValueError("Physical/hybrid fulfillment requires a verified supplier quote linked to the order")
+        physical_result={"status":"already_dispatched"}
+        if not self.repository.has_local_fulfillment_started(project_id,order_id):
+            physical_payload={
+                "project_id":project_id,"order_id":order_id,"sku":order["sku"],
+                "fulfillment_kind":kind,"supplier_quote_id":supply["supplier_quote_id"],
+                "supplier_name":supply["supplier_name"],"supplier_domain":supply["supplier_domain"],
+                "quantity":supply["quantity"],"unit_cost_minor":supply["unit_cost_minor"],
                 "purchase_order_total_minor":supply["total_cost_minor"],
                 "lead_time_days":supply["lead_time_days"],"sla":supply["sla"],
                 "quote_source_hash":supply["source_hash"],"currency":supply["currency"],
-                "idempotency_key":idempotency_key,
+                "idempotency_key":str(idempotency_key)+":physical",
                 "approved_cost_amount":str(Decimal(supply["total_cost_minor"])/Decimal("100")),
                 "approved_cost_currency":supply["currency"],
             }
-        else:
-            payload = {
-                "project_id":project_id,"order_id": order_id, "sku": order["sku"], "amount_minor": order["amount_minor"],
-                "currency": order["currency"], "fulfillment_kind": order["fulfillment_kind"],
-                "idempotency_key": idempotency_key,
-                "approved_cost_amount": 0, "approved_cost_currency": "USD",
-            }
-        result=self.action_gateway.execute(project_id, action, approval_id, payload)
-        if order["fulfillment_kind"]=="digital" and isinstance(result,dict) and result.get("status")=="digital_license_issued":
-            transition=self.repository.record_local_digital_fulfillment(
-                project_id,order_id,result["fulfillment_id"])
-            result["download_url"]="/api/digital-download/"+self.repository.digital_download_token(
-                result["fulfillment_id"],self.digital_license_secret)
-            result["order"]=self.repository.get_order(order_id)
-            if self.store:
-                self.store.record_learning(
-                    scope="project",project_id=project_id,event_type="success",
-                    trigger="Digital license fulfillment completed",
-                    action_taken="Issued a signed, expiring download license through ActionGateway",
-                    observed_result="Fulfillment "+result["fulfillment_id"]+" completed; order state "+result["order"]["state"],
-                    lesson="Digital fulfillment was completed and recorded; monitor actual download and refund outcomes separately.",
-                    evidence_ref=transition["event_id"],evidence_class="verified_fact",
-                )
-            result["customer_notification"]="owner_delivery_required"
-            if self.crm:
-                contact=self.crm.repository.contact_for_provider_contact_id(
-                    project_id,order["customer_ref"])
-                from .config import SETTINGS
-                if contact and SETTINGS.policy_autonomy_enabled and "send_transactional_email" in SETTINGS.policy_allowed_actions:
-                    try:
-                        self.crm.send_message(
-                            project_id,contact["id"],"transactional","digital_delivery",
-                            {"download_url":result["download_url"],"sku":order["sku"]},
-                            None,"digital-delivery:"+result["fulfillment_id"],
-                        )
-                        result["customer_notification"]="sent"
-                    except Exception:
-                        result["customer_notification"]="blocked_by_consent_budget_or_action_policy"
-        return result
+            physical_result=self.action_gateway.execute(
+                project_id,"supplier_purchase_order",approval_id,physical_payload)
+            self.repository.record_local_fulfillment_started(
+                project_id,order_id,physical_payload["idempotency_key"],physical_result)
+        if kind=="physical":
+            physical_result["order"]=self.repository.get_order(order_id)
+            return physical_result
+
+        digital_payload={
+            "project_id":project_id,"order_id":order_id,"sku":order["sku"],
+            "fulfillment_kind":"hybrid","idempotency_key":str(idempotency_key)+":digital",
+            "approved_cost_amount":0,"approved_cost_currency":"USD",
+        }
+        try:
+            digital_result=self.action_gateway.execute(
+                project_id,"fulfill_digital",digital_approval_id,digital_payload)
+        except Exception:
+            return {"status":"partial_fulfillment","physical":physical_result,
+                    "digital_status":"blocked_by_approval_budget_or_policy",
+                    "order":self.repository.get_order(order_id)}
+        if isinstance(digital_result,dict) and digital_result.get("status")=="digital_license_issued":
+            digital_result=self._finalize_digital_license(project_id,order,digital_result)
+            return {"status":"hybrid_fulfillment_started","physical":physical_result,
+                    "digital":digital_result,"download_url":digital_result["download_url"],
+                    "order":self.repository.get_order(order_id)}
+        return {"status":"partial_fulfillment","physical":physical_result,
+                "digital_status":"provider_did_not_issue_license",
+                "order":self.repository.get_order(order_id)}
 
     def register_digital_asset(self, project_id, sku, asset_path, max_downloads=3):
         candidate=Path(asset_path)
