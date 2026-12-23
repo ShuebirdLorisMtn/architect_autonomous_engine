@@ -945,21 +945,40 @@ class CommerceService:
         if ledger_type != "provider_receipt" and (not order or order["project_id"] != project_id):
             raise ValueError("Order does not exist in the verified project workspace")
         verified = None
+        ledger_amount = None
+        refund_reconciliation = None
         if ledger_type:
             amount = obj.get("amount_minor") if ledger_type == "provider_receipt" else obj.get("amount_received", obj.get("amount_total", obj.get("amount_refunded", obj.get("amount"))))
             if not isinstance(amount, int) or isinstance(amount, bool) or amount <= 0:
                 raise ValueError("Signed financial event must contain a positive integer amount in minor units")
+            ledger_amount = amount
+            if ledger_type == "refund_succeeded":
+                prior_refunds = self.ledger.refunded_amount_minor(project_id,order_id,order["currency"])
+                if amount < prior_refunds:
+                    raise ValueError("Cumulative provider refund amount is older than the already reconciled refund total")
+                if amount > order["amount_minor"]:
+                    raise ValueError("Cumulative provider refunds cannot exceed the original order total")
+                ledger_amount = amount - prior_refunds
+                refund_reconciliation = {
+                    "provider_cumulative_refunds_minor":amount,
+                    "previously_reconciled_refunds_minor":prior_refunds,
+                    "new_refund_minor":ledger_amount,
+                    "remaining_refundable_minor":order["amount_minor"]-amount,
+                }
+                target_state = (
+                    "refunded" if amount == order["amount_minor"] else order["state"]
+                )
             currency = str(obj.get("currency") or (order["currency"] if order else "")).upper()
             if order and currency != order["currency"]:
                 raise ValueError("Signed financial event currency does not match the order")
-            if ledger_type in ("payment_succeeded", "refund_succeeded") and amount != order["amount_minor"]:
-                raise ValueError("Payment or refund amount does not match the full order total")
+            if ledger_type == "payment_succeeded" and amount != order["amount_minor"]:
+                raise ValueError("Payment amount does not match the full order total")
             fee = obj.get("fee_minor", 0)
             if not isinstance(fee, int) or isinstance(fee, bool) or fee < 0:
                 raise ValueError("Provider fee must be a non-negative integer minor-unit amount")
             verified = VerifiedProviderEvent(
                 event_id=event_id, event_type=ledger_type, project_id=project_id,
-                order_id=order_id, amount_minor=amount, currency=currency,
+                order_id=order_id, amount_minor=ledger_amount, currency=currency,
                 source_hash=source_hash, verification_method=verification_method,
                 fee_minor=fee,
                 expense_category=str(obj.get("expense_category") or "operating_expense"),
@@ -973,9 +992,13 @@ class CommerceService:
                 event_type=event_type, target_state=target_state, source_hash=source_hash,
                 verification_method=verification_method,
             )
-        if verified:
+        if refund_reconciliation is not None:
+            result["refund_reconciliation"] = refund_reconciliation
+        if verified and ledger_amount > 0:
             ledger_result = self.ledger.post_verified_event(verified)
             result["ledger"] = ledger_result
+        elif refund_reconciliation is not None:
+            result["ledger"] = {"status":"no_new_refund_delta","provider_event_id":event_id}
             if ledger_result.get("status") == "posted" and self.crm:
                 if ledger_type == "provider_receipt":
                     if verified.expense_category.startswith("ad_spend") and verified.attribution_campaign:
