@@ -6,7 +6,7 @@ import time
 import unittest
 from pathlib import Path
 
-from architect.commerce import CommerceService
+from architect.commerce import CommerceService, verify_stripe_signature
 from architect.actions import ActionGateway
 from architect.providers import StripeProvider, DigitalFulfillmentProvider
 from architect.store import Store
@@ -175,6 +175,17 @@ class CommerceTests(unittest.TestCase):
         })
         with self.assertRaisesRegex(ValueError,"cannot exceed the original order total"):
             self.send_stripe(excessive)
+
+    def test_stripe_signature_requires_original_raw_bytes_and_valid_configuration(self):
+        with self.assertRaisesRegex(PermissionError, "original raw request bytes"):
+            verify_stripe_signature("{}", "t=1,v1=bad", "stripe-test-secret", now=1)
+        with self.assertRaisesRegex(PermissionError, "header is missing or invalid"):
+            verify_stripe_signature(b"{}", "", "stripe-test-secret", now=1)
+        with self.assertRaisesRegex(PermissionError, "secret is not configured"):
+            verify_stripe_signature(b"{}", "t=1,v1=bad", "", now=1)
+        with self.assertRaisesRegex(ValueError, "non-negative integer"):
+            verify_stripe_signature(b"{}", "t=1,v1=bad", "stripe-test-secret",
+                                     tolerance_seconds=-1, now=1)
 
     def test_stripe_signature_rejects_stale_timestamp_and_forgery(self):
         body=self.stripe_event("evt-stale","payment_intent.succeeded",{
