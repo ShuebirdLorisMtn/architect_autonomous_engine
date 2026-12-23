@@ -189,6 +189,20 @@ class LedgerRepository:
         return {"status": "posted", "transaction_id": transaction_id,
                 "provider_event_id": event.event_id, "source_hash": event.source_hash}
 
+    def refunded_amount_minor(self, project_id, order_id, currency="USD"):
+        """Return refunds already posted for one project-scoped order."""
+        with self.db() as db:
+            row=db.execute("""
+                SELECT COALESCE(SUM(e.debit_minor-e.credit_minor),0) AS refunded_minor
+                FROM ledger_transactions t
+                JOIN ledger_entries e ON e.transaction_id=t.id
+                JOIN ledger_accounts a ON a.id=e.account_id
+                WHERE t.project_id=? AND t.order_id=? AND t.currency=?
+                  AND t.event_type='refund_succeeded'
+                  AND a.account_code='refunds'
+            """,(project_id,order_id,str(currency).upper())).fetchone()
+        return int(row["refunded_minor"] or 0)
+
     def summary(self, project_id, currency="USD"):
         currency = str(currency).upper()
         with self.db() as db:
