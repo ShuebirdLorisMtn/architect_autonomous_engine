@@ -320,6 +320,8 @@ class ExitReadinessRepository:
             blockers.append("insufficient_verified_transaction_history")
         if not ledger["gross_revenue"]:
             blockers.append("no_verified_revenue")
+        if not ledger["verified_expense_transaction_count"]:
+            blockers.append("operating_cost_coverage_missing")
         if len(covered) < len(self.REQUIRED_FUNCTIONS):
             blockers.append("verified_sops_missing_for_core_functions")
         if not assets:
