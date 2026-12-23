@@ -57,7 +57,7 @@ class AgencyManager:
         self.store=store or Store()
         self.venture=VentureRepository(self.store.path)
         self.work_packages=WorkPackageRepository(self.store.path)
-        self.supervisor=AgencyManagerSupervisor(self.work_packages)
+        self.supervisor=AgencyManagerSupervisor(self.work_packages, venture_repository=self.venture)
         self.performance=AgentPerformanceRepository(self.store.path)
         self.opportunity_planner=OpportunityWorkPlanner(self.venture,self.work_packages)
         self.business_continuity=BusinessContinuityRepository(self.store.path)
