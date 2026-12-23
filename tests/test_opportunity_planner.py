@@ -48,6 +48,17 @@ class OpportunityPlannerTests(unittest.TestCase):
             self.assertEqual(package["status"], "queued")
             self.assertTrue(package["deliverable"])
 
+    def test_creative_and_initiative_roles_have_explicit_reviewable_criteria(self):
+        self.add_evidence()
+        packages = self.planner.plan(self.opportunity["id"])["work_packages"]
+        brand = next(p for p in packages if p["lead_agent"] == "brand")
+        content = next(p for p in packages if p["lead_agent"] == "content")
+        growth = next(p for p in packages if p["lead_agent"] == "growth")
+        self.assertTrue(any("distinctive positioning" in item.lower() for item in brand["acceptance_criteria"]))
+        self.assertTrue(any("original creative concepts" in item.lower() for item in content["acceptance_criteria"]))
+        self.assertTrue(any("original low-cost experiment" in item.lower() for item in growth["acceptance_criteria"]))
+        self.assertTrue(any("overlooked distribution opportunity" in item.lower() for item in growth["acceptance_criteria"]))
+
     def test_plan_dependencies_reference_prior_work_packages(self):
         self.add_evidence()
         packages = self.planner.plan(self.opportunity["id"])["work_packages"]
