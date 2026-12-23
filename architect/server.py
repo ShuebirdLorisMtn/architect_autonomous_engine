@@ -298,8 +298,10 @@ def make_handler(manager):
                     business=manager.venture.business(item["business_id"])
                     if business and business.get("project_id"):
                         item["financials"]=manager.ledger.summary(business["project_id"])
+                        item["commerce_operations"]=manager.commerce.repository.operating_summary(business["project_id"])
                     else:
                         item["financials"]={"status":"no_isolated_workspace"}
+                        item["commerce_operations"]={"status":"no_isolated_workspace"}
                 return self.send_json(items)
             if path.startswith("/api/business-continuity/") and path.endswith("/data-room"):
                 bid=path.split("/")[-2]
