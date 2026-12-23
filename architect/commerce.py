@@ -615,7 +615,7 @@ class CommerceRepository:
                 WHERE project_id=? AND verification_method IN
                     ('stripe_signature_hmac_sha256','provider_receipt_hmac_sha256')
             """,(project_id,)).fetchone()[0]
-        by_state={row["state"]:row for row in rows}
+        by_state={row["state"]:dict(row) for row in rows}
         def count(state):
             return int(by_state.get(state,{}).get("order_count",0))
         def amount(state):
