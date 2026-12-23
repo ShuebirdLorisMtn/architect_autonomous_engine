@@ -152,5 +152,62 @@ class AgentPerformanceTests(unittest.TestCase):
                 "audit:shared-43", "Chief Architect")
 
 
+    def test_internal_work_package_reviews_are_recorded_without_claiming_real_world_results(self):
+        first = self.repo.record_work_outcome(
+            "Market Research", "Business Strategy", "work-package-1",
+            True, 3, 3, "All three internal acceptance criteria passed.",
+        )
+        repeated = self.repo.record_work_outcome(
+            "Market Research", "Business Strategy", "work-package-1",
+            True, 3, 3, "All three internal acceptance criteria passed.",
+        )
+        self.assertEqual(first["id"], repeated["id"])
+        self.assertTrue(first["accepted"])
+        profile = self.repo.profile("Market Research")
+        self.assertEqual(profile["work_package_review_count"], 1)
+        self.assertEqual(profile["accepted_work_packages"], 1)
+        self.assertEqual(profile["revision_required_work_packages"], 0)
+        self.assertEqual(profile["work_package_acceptance_rate"], 1.0)
+        self.assertEqual(profile["verified_outcomes"], 0)
+        self.assertEqual(profile["evaluation_count"], 0)
+
+    def test_rejected_internal_review_is_visible_and_cannot_be_rewritten(self):
+        item = self.repo.record_work_outcome(
+            "Product & Offer", "Business Strategy", "work-package-2",
+            False, 1, 4, "Three criteria were not demonstrated.",
+        )
+        profile = self.repo.profile("Product & Offer")
+        self.assertEqual(profile["accepted_work_packages"], 0)
+        self.assertEqual(profile["revision_required_work_packages"], 1)
+        self.assertEqual(profile["work_package_acceptance_rate"], 0.0)
+        with self.assertRaises(ValueError):
+            self.repo.record_work_outcome(
+                "Product & Offer", "Business Strategy", "work-package-2",
+                True, 4, 4, "Attempt to overwrite the review.",
+            )
+        with self.repo.db() as db:
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.execute(
+                    "UPDATE agent_work_outcomes SET accepted=1 WHERE id=?",
+                    (item["id"],),
+                )
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.execute(
+                    "DELETE FROM agent_work_outcomes WHERE id=?",
+                    (item["id"],),
+                )
+
+    def test_internal_work_outcome_validation_rejects_invalid_counts_and_self_review(self):
+        with self.assertRaises(ValueError):
+            self.repo.record_work_outcome(
+                "Market Research", "market research", "work-package-3",
+                True, 2, 2, "Self review.",
+            )
+        with self.assertRaises(ValueError):
+            self.repo.record_work_outcome(
+                "Market Research", "Business Strategy", "work-package-4",
+                True, 3, 2, "Invalid criterion count.",
+            )
+
 if __name__ == "__main__":
     unittest.main()
