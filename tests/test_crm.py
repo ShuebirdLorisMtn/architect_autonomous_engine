@@ -259,6 +259,33 @@ class CRMTests(unittest.TestCase):
         self.assertEqual(channel["roas"],2.5)
         self.assertEqual(channel["verified_leads"],1)
 
+        repeat_order=commerce.create_order(
+            project_id=self.project["id"],order_reference="order-b",
+            amount_minor=3000,currency="USD",customer_ref="provider-contact-1",
+            sku="sku-a",fulfillment_kind="digital",
+        )
+        repeat_payment=ledger.post_verified_event(VerifiedProviderEvent(
+            event_id="payment-b",event_type="payment_succeeded",
+            project_id=self.project["id"],order_id=repeat_order["id"],
+            amount_minor=3000,currency="USD",source_hash="e"*64,
+            verification_method="signed_webhook",
+        ))
+        repo.attribute_reconciled_revenue(
+            self.project["id"],self.contact["email_hash"],repeat_order["id"],
+            repeat_payment["transaction_id"],3000,"e"*64,
+        )
+        customers=repo.customer_performance_summary(self.project["id"])
+        self.assertEqual(customers["identified_purchasing_customers"],1)
+        self.assertEqual(customers["reconciled_paid_orders"],2)
+        self.assertEqual(customers["repeat_purchasing_customers"],1)
+        self.assertEqual(customers["repeat_customer_rate_pct"],100.0)
+        self.assertEqual(customers["reconciled_customer_net_revenue"],80.0)
+        campaigns=repo.campaign_performance_summary(self.project["id"])
+        self.assertEqual(len(campaigns["campaigns"]),1)
+        self.assertEqual(campaigns["campaigns"][0]["reconciled_net_revenue"],80.0)
+        self.assertEqual(campaigns["campaigns"][0]["verified_ad_spend"],20.0)
+        self.assertEqual(campaigns["campaigns"][0]["revenue_to_ad_spend_ratio"],4.0)
+
 
 if __name__ == "__main__":
     unittest.main()
