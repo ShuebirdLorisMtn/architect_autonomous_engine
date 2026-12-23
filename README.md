@@ -17,7 +17,7 @@ Its objective is not maximum company size. It is the right business, at the righ
 - **Trust framework:** Training → Proven → Trusted. Trust is explicit and visible; it never automatically authorizes purchases, outbound messages, publishing, account changes, billing, customer-data processing or deployment.
 - **Recurring internal reviews:** optional schedules can rerun internal planning work. They do not perform external actions.
 - **Approval records and audit log:** owner decisions and consequential workflow events are recorded.
-- **Action Gateway:** future external adapters must be explicitly registered and present a matching owner-approved record before execution. No external adapter is active by default.
+- **Action Gateway:** registered external actions pass through a single policy, trust, emergency-stop, approval, budget, idempotency and audit gate. Provider adapters are present, but live execution still requires real provider configuration and owner-controlled authorization.
 - **Provider adapters:** supplier, commerce, social, deployment, CRM, Stripe, DNS, hosting, GitHub and search-intent adapters are implemented behind the Action Gateway; live use remains disabled until real provider accounts, endpoints, credentials and owner policy are configured.
 - **Optional model provider:** any OpenAI-compatible chat-completions endpoint, including a local Ollama endpoint.
 - **Offline mode:** works without paid services using clearly labelled planning templates.
@@ -69,7 +69,7 @@ Copy `.env.example` to `.env` and export the values in your shell or deployment 
 - `ARCHITECT_DB_PATH` — optional SQLite database path.
 - `ARCHITECT_WORKSPACE` — optional generated workspace directory.
 - `ARCHITECT_MODEL_BASE_URL`, `ARCHITECT_MODEL`, `ARCHITECT_MODEL_API_KEY`.
-- `ARCHITECT_OWNER_TOKEN` — optional bearer token required for API access.
+- `ARCHITECT_OWNER_TOKEN` — required bearer token; the server refuses to start without a unique value of at least 32 characters.
 - `ARCHITECT_ALLOW_REMOTE` — must be explicitly set to `true` to bind beyond loopback; remote access also requires an owner token and an authenticated HTTPS reverse proxy.
 
 **Do not expose the dashboard directly to the public internet.** It is intended for localhost or a properly secured private deployment. The owner token is a simple access gate, not a substitute for a full identity provider, CSRF strategy, rate limiting, HTTPS and production security review.
@@ -114,7 +114,7 @@ Business creation is not a one-click opportunity promotion. The backend now requ
 
 ## Live activation requirements
 
-Phases 1–8 have implementation coverage on the review branch and the current GitHub Actions run passes 207 unittest cases plus 207 pytest cases (including 17 subtests). These are automated code and deterministic sandbox checks; they do not establish that a live venture has been launched or transacted.
+The review branch has implementation coverage across Phases 1–8, and its latest recorded GitHub Actions run passed compilation, unittest discovery and pytest (215 tests in each runner, including 17 subtests). These are automated code and deterministic sandbox checks; they do not establish that a live venture has been launched or transacted.
 
 The following owner-controlled activation work remains before real-world operation:
 
