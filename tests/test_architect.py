@@ -922,17 +922,18 @@ class ArchitectPlatformTests(unittest.TestCase):
             history = request("/api/business-continuity/api-business/sale-history")
             self.assertEqual(history[0]["evidence_ref"], "listing://verified")
 
-            request("/api/business-continuity/api-business/financial-allocation", {
-                "period": "2026-Q4",
-                "reconciliation_confirmed": True,
-                "evidence_ref": "ledger://verified/2026-Q4",
-                "net_profit": 1000, "taxes_due": 100,
-                "debt_obligations": 50, "working_capital_need": 100,
-                "maintenance_and_capex": 50, "reserve_contribution": 100,
-            })
+            with self.assertRaises(urllib.error.HTTPError) as unlinked:
+                request("/api/business-continuity/api-business/financial-allocation", {
+                    "period": "2026-Q4",
+                    "reconciliation_confirmed": True,
+                    "evidence_ref": "ledger://verified/2026-Q4",
+                    "taxes_due": 100, "debt_obligations": 50,
+                    "working_capital_need": 100, "maintenance_and_capex": 50,
+                    "reserve_contribution": 100,
+                })
+            self.assertEqual(unlinked.exception.code, 404)
             records = request("/api/business-continuity/api-business/financial-allocations")
-            self.assertEqual(len(records), 1)
-            self.assertEqual(records[0]["inputs"]["evidence_ref"], "ledger://verified/2026-Q4")
+            self.assertEqual(records, [])
         finally:
             server.shutdown()
             server.server_close()
