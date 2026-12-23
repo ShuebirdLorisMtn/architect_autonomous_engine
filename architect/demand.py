@@ -38,6 +38,14 @@ class DemandRepository:
                     project_id TEXT NOT NULL,
                     created_at TEXT NOT NULL
                 );
+                CREATE TRIGGER IF NOT EXISTS prevent_demand_workspace_update
+                BEFORE UPDATE ON demand_opportunity_workspaces BEGIN
+                    SELECT RAISE(ABORT,'Opportunity demand workspace binding is immutable');
+                END;
+                CREATE TRIGGER IF NOT EXISTS prevent_demand_workspace_delete
+                BEFORE DELETE ON demand_opportunity_workspaces BEGIN
+                    SELECT RAISE(ABORT,'Opportunity demand workspace binding is immutable');
+                END;
                 CREATE TABLE IF NOT EXISTS demand_events(
                     id TEXT PRIMARY KEY, project_id TEXT NOT NULL, experiment_id TEXT NOT NULL,
                     event_id TEXT NOT NULL, event_type TEXT NOT NULL, source TEXT NOT NULL,
@@ -130,11 +138,6 @@ class DemandRepository:
                     ).fetchone()
                     if business and business["project_id"] and business["project_id"] != project_id:
                         raise PermissionError("Demand experiment project does not match the opportunity's operating workspace")
-                db.execute(
-                    "INSERT OR IGNORE INTO demand_opportunity_workspaces "
-                    "(opportunity_id,project_id,created_at) VALUES(?,?,?)",
-                    (opportunity_id,project_id,_now()),
-                )
         if experiment_type not in ("waitlist", "pre_sale", "paid_micro_test", "cpc_intent"):
             raise ValueError("Unsupported demand experiment type")
         parsed = urlparse(str(landing_page_url or "").strip())
@@ -153,6 +156,18 @@ class DemandRepository:
         tracking_token=secrets.token_urlsafe(32)
         tracking_hash=hashlib.sha256(tracking_token.encode()).hexdigest()
         with self.db() as db:
+            if opportunity_id is not None:
+                db.execute(
+                    "INSERT OR IGNORE INTO demand_opportunity_workspaces "
+                    "(opportunity_id,project_id,created_at) VALUES(?,?,?)",
+                    (opportunity_id,project_id,_now()),
+                )
+                bound = db.execute(
+                    "SELECT project_id FROM demand_opportunity_workspaces WHERE opportunity_id=?",
+                    (opportunity_id,),
+                ).fetchone()
+                if not bound or bound["project_id"] != project_id:
+                    raise PermissionError("Demand experiment project does not match the opportunity's isolated research workspace")
             db.execute("INSERT INTO demand_experiments VALUES(?,?,?,?,?,?,?,?,?,?,?)", (
                 experiment_id, project_id, opportunity_id, experiment_type,
                 landing_page_url, target_price_minor, currency,
