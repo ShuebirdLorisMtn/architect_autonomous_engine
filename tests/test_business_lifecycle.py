@@ -7,6 +7,7 @@ from architect.business_lifecycle import (
     BusinessContinuityRepository, calculate_profit_allocation,
 )
 from architect.store import Store
+from architect.ledger import LedgerRepository, VerifiedProviderEvent
 
 
 class BusinessContinuityTests(unittest.TestCase):
@@ -15,6 +16,15 @@ class BusinessContinuityTests(unittest.TestCase):
         path = Path(self.tmp.name) / "business.db"
         self.repo = BusinessContinuityRepository(path)
         self.store = Store(path)
+        project = self.store.create_project("Business workspace", "Verified ledger allocation tests")
+        self.project_id = project["id"]
+        self.ledger = LedgerRepository(path)
+        self.ledger.post_verified_event(VerifiedProviderEvent(
+            event_id="payment-fixture-1", event_type="payment_succeeded",
+            project_id=self.project_id, order_id="order-fixture-1",
+            amount_minor=100000, currency="USD", source_hash="a" * 64,
+            verification_method="signed_test_webhook",
+        ))
         self.profile = self.repo.register("business-1", 0.30)
 
     def tearDown(self):
@@ -151,9 +161,9 @@ class BusinessContinuityTests(unittest.TestCase):
         self.repo.update_reinvestment_rate("business-1", 0.65)
         result = self.repo.record_period_allocation(
             "business-1", "2026-Q4",
-            reconciliation_confirmed=True,
+            ledger_project_id=self.project_id, reconciliation_confirmed=True,
             evidence_ref="ledger://reconciled/2026-Q4",
-            net_profit=1000, taxes_due=0, debt_obligations=0,
+            taxes_due=0, debt_obligations=0,
             working_capital_need=0, maintenance_and_capex=0,
             reserve_contribution=0,
         )
@@ -173,25 +183,29 @@ class BusinessContinuityTests(unittest.TestCase):
             self.repo.record_period_allocation("business-1", "2026-Q4", **inputs)
         with self.assertRaises(ValueError):
             self.repo.record_period_allocation(
-                "business-1", "2026-Q4", reconciliation_confirmed=True, **inputs
+                "business-1", "2026-Q4", ledger_project_id=self.project_id,
+                reconciliation_confirmed=True, **inputs
             )
         recorded = self.repo.record_period_allocation(
-            "business-1", "2026-Q4", reconciliation_confirmed=True,
+            "business-1", "2026-Q4", ledger_project_id=self.project_id,
+            reconciliation_confirmed=True,
             evidence_ref="ledger://reconciled/2026-Q4", **inputs
         )
         self.assertEqual(recorded["evidence_ref"], "ledger://reconciled/2026-Q4")
         with self.assertRaises(ValueError):
             self.repo.record_period_allocation(
-                "business-1", "2026-Q4", reconciliation_confirmed=True,
+                "business-1", "2026-Q4", ledger_project_id=self.project_id,
+                reconciliation_confirmed=True,
                 evidence_ref="ledger://duplicate", **inputs
             )
 
     def test_recorded_financial_allocations_are_immutable_and_readable(self):
         self.activate_business()
         self.repo.record_period_allocation(
-            "business-1", "2026-Q4", reconciliation_confirmed=True,
+            "business-1", "2026-Q4", ledger_project_id=self.project_id,
+            reconciliation_confirmed=True,
             evidence_ref="ledger://reconciled/2026-Q4",
-            net_profit=1000, taxes_due=100, debt_obligations=50,
+            taxes_due=100, debt_obligations=50,
             working_capital_need=100, maintenance_and_capex=50,
             reserve_contribution=100,
         )
