@@ -38,6 +38,7 @@ class AgencyManagerSupervisor:
         packages = self.work_packages.list()
         by_id = {item["id"]: item for item in packages}
         ready, blocked, stalled, review, exhausted = [], [], [], [], []
+        retryable_failed, revision_required = [], []
         workload = Counter()
         active_by_agent = defaultdict(list)
         conflicts = []
@@ -63,8 +64,13 @@ class AgencyManagerSupervisor:
                     })
             elif status == "in_review":
                 review.append(item["id"])
-            elif status == "failed" and int(item.get("attempt_count") or 0) >= int(item.get("max_attempts") or 1):
-                exhausted.append(item["id"])
+            elif status == "failed":
+                if int(item.get("attempt_count") or 0) >= int(item.get("max_attempts") or 1):
+                    exhausted.append(item["id"])
+                else:
+                    retryable_failed.append(item["id"])
+            elif status == "revision_required":
+                revision_required.append(item["id"])
             elif status == "queued":
                 dependencies = item.get("dependencies") or []
                 unresolved = [
@@ -110,6 +116,24 @@ class AgencyManagerSupervisor:
                 "work_package_id": item["work_package_id"],
                 "reason": item["reason"],
             })
+        for package_id in revision_required:
+            next_actions.append({
+                "priority": "high", "action": "return_for_revision",
+                "work_package_id": package_id,
+                "reason": "Independent review identified changes required before acceptance",
+            })
+        for package_id in retryable_failed:
+            next_actions.append({
+                "priority": "normal", "action": "inspect_failed_work_before_retry",
+                "work_package_id": package_id,
+                "reason": "A retry remains within budget; inspect failure evidence before requeueing",
+            })
+        for package_id in exhausted:
+            next_actions.append({
+                "priority": "high", "action": "escalate_exhausted_work",
+                "work_package_id": package_id,
+                "reason": "Retry budget is exhausted; do not silently reset attempts",
+            })
         for package_id in ready:
             next_actions.append({
                 "priority": "normal", "action": "execute_ready_work",
@@ -134,6 +158,8 @@ class AgencyManagerSupervisor:
                 "blocked": len(blocked),
                 "stalled": len(stalled),
                 "attempts_exhausted": len(exhausted),
+                "retryable_failed": len(retryable_failed),
+                "revision_required": len(revision_required),
                 "capacity_conflicts": len(conflicts),
             },
             "ready_work_package_ids": ready,
@@ -141,6 +167,8 @@ class AgencyManagerSupervisor:
             "stalled": stalled,
             "awaiting_review": review,
             "attempts_exhausted": exhausted,
+            "retryable_failed": retryable_failed,
+            "revision_required": revision_required,
             "capacity_conflicts": conflicts,
             "agent_workload": [
                 {"agent": agent, "active_or_queued_packages": count}
