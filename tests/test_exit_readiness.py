@@ -95,6 +95,22 @@ class ExitReadinessTests(unittest.TestCase):
             enriched_room["manifest"]["commerce_operations"]["status"],"no_orders"
         )
 
+    def test_financial_health_is_read_only_and_flags_missing_cost_coverage(self):
+        before=self.exit.financial_health(self.project["id"],self.ledger.summary(self.project["id"]))
+        self.assertEqual(before["profitability_status"],"positive_verified_net_profit")
+        self.assertEqual(before["expense_evidence_status"],"no_verified_expense_history")
+        self.assertIn("operating_cost_coverage_missing",before["warnings"])
+        with self.exit.db() as db:
+            assessment_count_before=db.execute(
+                "SELECT COUNT(*) FROM exit_assessments WHERE business_id=?",(self.business_id,)
+            ).fetchone()[0]
+        self.exit.financial_health(self.project["id"],self.ledger.summary(self.project["id"]))
+        with self.exit.db() as db:
+            assessment_count_after=db.execute(
+                "SELECT COUNT(*) FROM exit_assessments WHERE business_id=?",(self.business_id,)
+            ).fetchone()[0]
+        self.assertEqual(assessment_count_before,assessment_count_after)
+
     def test_sop_verification_requires_real_action_or_ledger_evidence(self):
         sop = self.exit.create_sop(
             self.business_id, "Unsupported SOP", "finance",
