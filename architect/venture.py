@@ -68,8 +68,9 @@ def score_bootstrap_fit(profile, capital_evidence=None, verified_evidence_ids=No
     numeric = ("startup_capital", "monthly_burn", "time_to_first_revenue_days", "gross_margin_pct")
     for key in numeric:
         value = profile[key]
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
-            raise ValueError(key + " must be a non-negative number")
+        if (isinstance(value, bool) or not isinstance(value, (int, float))
+                or not math.isfinite(value) or value < 0):
+            raise ValueError(key + " must be a finite non-negative number")
     if profile["gross_margin_pct"] > 100:
         raise ValueError("gross_margin_pct cannot exceed 100")
     if not isinstance(profile["organic_acquisition"], bool) or not isinstance(profile["recurring_revenue"], bool):
@@ -252,12 +253,25 @@ def classify_business_scale(facts):
     missing = [k for k in ("reachable_customers", "owner_capacity", "available_capital",
                             "market_reach", "operational_complexity", "repeatable_delivery")
                if k not in facts or facts[k] is None]
-    if demand is not None and (not isinstance(demand, (int, float)) or demand < 0):
-        raise ValueError("reachable_customers must be a non-negative number")
-    if capacity is not None and (not isinstance(capacity, (int, float)) or capacity < 1):
-        raise ValueError("owner_capacity must be a positive number")
-    if capital is not None and (not isinstance(capital, (int, float)) or capital < 0):
-        raise ValueError("available_capital must be a non-negative number")
+    if demand is not None and (
+        isinstance(demand, bool) or not isinstance(demand, (int, float))
+        or not math.isfinite(demand) or demand < 0
+    ):
+        raise ValueError("reachable_customers must be a finite non-negative number")
+    if capacity is not None and (
+        isinstance(capacity, bool) or not isinstance(capacity, (int, float))
+        or not math.isfinite(capacity) or capacity < 1
+    ):
+        raise ValueError("owner_capacity must be a finite positive number")
+    if capital is not None and (
+        isinstance(capital, bool) or not isinstance(capital, (int, float))
+        or not math.isfinite(capital) or capital < 0
+    ):
+        raise ValueError("available_capital must be a finite non-negative number")
+    if "repeatable_delivery" in facts and facts["repeatable_delivery"] is not None and not isinstance(
+        facts["repeatable_delivery"], bool
+    ):
+        raise ValueError("repeatable_delivery must be an explicit boolean")
     if market not in ("local", "regional", "national", "global", "unknown"):
         raise ValueError("market_reach is invalid")
     if complexity not in ("low", "medium", "high", "unknown"):
