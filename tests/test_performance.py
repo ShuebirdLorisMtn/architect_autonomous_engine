@@ -197,6 +197,34 @@ class AgentPerformanceTests(unittest.TestCase):
                     (item["id"],),
                 )
 
+    def test_manager_guidance_reduces_scope_after_repeated_revision_required_reviews(self):
+        for index, accepted in enumerate([True, False, False], start=1):
+            self.repo.record_work_outcome(
+                "Market Research", "Business Strategy", "poor-work-" + str(index),
+                accepted, 3 if accepted else 1, 3,
+                "Independent artifact review.",
+            )
+        profile = self.repo.profile("Market Research")
+        self.assertEqual(
+            profile["recommended_management_action"],
+            "reduce_responsibility_and_coach",
+        )
+        self.assertIn("internal artifact quality only", profile["management_note"])
+        self.assertFalse(profile["autonomy_permissions_changed"])
+
+    def test_manager_guidance_considers_expanded_scope_after_consistent_acceptance(self):
+        for index in range(5):
+            self.repo.record_work_outcome(
+                "Content & Creative", "Business Strategy", "strong-work-" + str(index),
+                True, 3, 3, "Independent artifact review.",
+            )
+        profile = self.repo.profile("Content & Creative")
+        self.assertEqual(
+            profile["recommended_management_action"],
+            "consider_expanded_responsibility",
+        )
+        self.assertFalse(profile["autonomy_permissions_changed"])
+
     def test_internal_work_outcome_validation_rejects_invalid_counts_and_self_review(self):
         with self.assertRaises(ValueError):
             self.repo.record_work_outcome(
