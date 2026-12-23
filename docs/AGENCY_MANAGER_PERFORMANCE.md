@@ -126,3 +126,14 @@ reachability, reviewing unverified claims, running an assessment, resolving
 readiness blockers, requesting owner review, and handling an already-approved
 build. The board never creates evidence, verifies claims, approves an
 assessment, authorizes a build, or performs external actions.
+
+## Stalled-worker recovery boundary
+
+The scheduler no longer automatically requeues a stale `in_progress` package.
+A missed heartbeat is ambiguous: the worker may be slow, disconnected, or still
+running. The manager board exposes an explicit resolution control that requires
+an inspection reason and evidence reference, checks the configured stale
+threshold, and records an immutable work-package event when the package is
+marked failed. This action does not stop or restart a worker. A retry remains
+a separate attempt-budget-controlled operation; the scheduler may requeue a
+package only after it has been explicitly marked failed.
