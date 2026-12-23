@@ -52,6 +52,16 @@ class WorkPackageRepository:
                 );
                 CREATE INDEX IF NOT EXISTS idx_work_package_events
                     ON work_package_events(work_package_id, created_at);
+                CREATE TABLE IF NOT EXISTS work_package_reassignments (
+                    idempotency_key TEXT PRIMARY KEY,
+                    work_package_id TEXT NOT NULL,
+                    previous_agent TEXT NOT NULL,
+                    new_agent TEXT NOT NULL,
+                    reason TEXT NOT NULL,
+                    evidence_ref TEXT NOT NULL,
+                    actor TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
             """)
             columns = {row["name"] for row in db.execute("PRAGMA table_info(work_packages)")}
             migrations = {
@@ -273,6 +283,76 @@ class WorkPackageRepository:
                             + str(row["attempt_count"]) + " of " + str(row["max_attempts"]))
                 recovered.append(row["id"])
         return recovered
+
+    def reassign(self, package_id, new_lead_agent, reason, evidence_ref, idempotency_key,
+                 actor="agency_manager"):
+        """Explicitly reassign safe, non-running work with an immutable idempotency record."""
+        reason = str(reason or "").strip()
+        evidence_ref = str(evidence_ref or "").strip()
+        idempotency_key = str(idempotency_key or "").strip()
+        actor = str(actor or "").strip()
+        if not reason or not evidence_ref or not idempotency_key or not actor:
+            raise ValueError("Reason, evidence reference, idempotency key, and actor are required")
+        if new_lead_agent not in self._roles():
+            raise ValueError("New lead must be a registered specialist role")
+        with self._db() as db:
+            prior = db.execute(
+                "SELECT * FROM work_package_reassignments WHERE idempotency_key=?",
+                (idempotency_key,),
+            ).fetchone()
+            if prior:
+                same = (
+                    prior["work_package_id"] == package_id
+                    and prior["new_agent"] == new_lead_agent
+                    and prior["reason"] == reason
+                    and prior["evidence_ref"] == evidence_ref
+                    and prior["actor"] == actor
+                )
+                if not same:
+                    raise ValueError("Idempotency key was already used for a different reassignment")
+                row = db.execute("SELECT * FROM work_packages WHERE id=?", (package_id,)).fetchone()
+                return self._decode(row) if row else None
+
+            row = db.execute("SELECT * FROM work_packages WHERE id=?", (package_id,)).fetchone()
+            if not row:
+                raise ValueError("Work package not found")
+            if row["status"] not in ("queued", "failed", "revision_required"):
+                raise ValueError("Only queued, failed, or revision-required work can be reassigned; running and terminal work are protected")
+            previous = row["lead_agent"]
+            if previous == new_lead_agent:
+                raise ValueError("New lead must differ from the current lead")
+            if row["reviewer_agent"] == new_lead_agent:
+                raise ValueError("The independent reviewer cannot become the accountable lead")
+            collaborators = json.loads(row["collaborators"])
+            if new_lead_agent in collaborators:
+                raise ValueError("Remove the new lead from collaborators before reassignment")
+            if db.execute(
+                "SELECT 1 FROM work_packages WHERE lead_agent=? AND status='in_progress' LIMIT 1",
+                (new_lead_agent,),
+            ).fetchone():
+                raise ValueError("New lead already owns active work; inspect capacity before reassignment")
+            if not self._dependencies_satisfied(db, row):
+                raise ValueError("Blocked work cannot be reassigned until dependencies are accepted")
+            stamp = _now()
+            db.execute(
+                "INSERT INTO work_package_reassignments VALUES(?,?,?,?,?,?,?,?)",
+                (idempotency_key, package_id, previous, new_lead_agent, reason,
+                 evidence_ref, actor, stamp),
+            )
+            db.execute(
+                "UPDATE work_packages SET lead_agent=?,status='queued',started_at=NULL,"
+                "heartbeat_at=NULL,updated_at=? WHERE id=?",
+                (new_lead_agent, stamp, package_id),
+            )
+            self._event(
+                db, package_id, "lead_reassigned", actor,
+                json.dumps({
+                    "previous_agent": previous, "new_agent": new_lead_agent,
+                    "reason": reason, "evidence_ref": evidence_ref,
+                    "idempotency_key": idempotency_key,
+                }, sort_keys=True),
+            )
+        return self.get(package_id)
 
     def retry(self, package_id, actor="chief_architect"):
         with self._db() as db:
