@@ -145,6 +145,24 @@ class DemandTests(unittest.TestCase):
         self.assertEqual(len(summary["experiments"]), 2)
         self.assertIn("not proof", summary["warning"])
 
+    def test_invalid_experiment_does_not_claim_an_opportunity_workspace(self):
+        venture = VentureRepository(self.path)
+        opportunity = venture.create_opportunity(
+            "No premature binding", "Only valid experiments claim workspaces",
+            "Customers", "United States",
+        )
+        with self.assertRaisesRegex(ValueError, "Unsupported demand experiment type"):
+            self.repo.create_experiment(
+                self.project["id"], "unsupported", "https://example.org/invalid",
+                opportunity_id=opportunity["id"],
+            )
+        other_project = self.store.create_project("Valid research project", "valid")
+        accepted = self.repo.create_experiment(
+            other_project["id"], "waitlist", "https://example.org/valid",
+            opportunity_id=opportunity["id"],
+        )
+        self.assertEqual(accepted["project_id"], other_project["id"])
+
     def test_opportunity_research_workspace_is_bound_by_first_experiment(self):
         venture = VentureRepository(self.path)
         opportunity = venture.create_opportunity(
