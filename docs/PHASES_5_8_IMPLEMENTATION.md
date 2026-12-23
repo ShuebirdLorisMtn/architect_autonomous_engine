@@ -178,3 +178,5 @@ The business-continuity board now combines three distinct evidence layers:
 - Campaign performance aggregates reconciled net revenue and verified provider-receipt ad spend by campaign/source/medium. Revenue-to-ad-spend ratio is not a full profit or contribution-margin calculation; product, fulfillment, payroll, overhead, tax and other operating costs remain separate.
 
 These views never invent missing data. Unlinked or inconsistent customer identities can understate repeat purchasing; incomplete attribution can understate campaign results. No campaign is automatically increased, paused, or funded by these summary calculations. Any external action remains subject to existing policy, ActionGateway, budget and approval controls.
+
+Exit-readiness assessments and buyer data-room manifests also carry the same verified commerce pipeline, customer repeat-purchase evidence and campaign-attribution summaries. These are informational evidence sections, not automatic sale-readiness gates: repeat purchasing is not appropriate or yet measurable for every business model, and campaign ROAS is not net profit.
