@@ -418,6 +418,38 @@ class AgencyManager:
                 "confidence": item["confidence"],
                 "source_fetch_checks": fetch_checks,
             })
+        agent_profile = self.performance.profile(agent.title)
+        recent_agent_work = self.performance.work_outcomes(agent.title, limit=3)
+        manager_guidance = {
+            "standing": agent_profile["level"],
+            "accepted_work_packages": agent_profile["accepted_work_packages"],
+            "revision_required_work_packages": agent_profile["revision_required_work_packages"],
+            "recent_review_history": [
+                {
+                    "accepted": item["accepted"],
+                    "passed_criteria": item["passed_criteria"],
+                    "total_criteria": item["total_criteria"],
+                    "notes": item["notes"][:1200],
+                }
+                for item in recent_agent_work
+            ],
+            "management_recommendation": agent_profile["recommended_management_action"],
+            "management_note": agent_profile["management_note"],
+            "instructions": (
+                "MANAGER COACHING: break the deliverable into smaller verifiable sections; "
+                "address prior review failures explicitly; cite only supplied evidence; "
+                "self-check every acceptance criterion before submission."
+                if agent_profile["recommended_management_action"] == "reduce_responsibility_and_coach"
+                else (
+                    "MANAGER TRUST: demonstrate initiative and useful creativity within the "
+                    "assigned deliverable. Surface better alternatives and explain their evidence, "
+                    "trade-offs, and feasibility. Do not expand scope or take external actions."
+                    if agent_profile["recommended_management_action"] == "consider_expanded_responsibility"
+                    else "MANAGER STANDARD: complete the assigned role carefully and meet every criterion."
+                )
+            ),
+            "external_permissions_changed": False,
+        }
         previous_artifact_path = self.work_package_artifact_path(package_id)
         previous_artifact = (
             previous_artifact_path.read_text(encoding="utf-8")
@@ -438,6 +470,7 @@ class AgencyManager:
             "acceptance_criteria": package["acceptance_criteria"],
             "previous_review_notes": package.get("review_notes", ""),
             "previous_work_product_for_revision": previous_artifact,
+            "agency_manager_guidance": manager_guidance,
             "instruction": (
                 "Use only the supplied evidence and accepted dependency handoffs. "
                 "Do not imply that a URL was opened or independently verified unless it was. "
@@ -446,7 +479,8 @@ class AgencyManager:
                 "Mark missing information unknown. Do not fabricate research, citations, quotes, "
                 "customers, supplier data, market size, prices, or financial results. "
                 "Federal award-recipient leads are unclassified market participants; do not assume their role "
-                "as supplier, competitor, customer, or partner without separate source-backed evidence."
+                "as supplier, competitor, customer, or partner without separate source-backed evidence. "
+                "Follow the Agency Manager guidance above while remaining within this package's exact scope."
             ),
         }, indent=2, sort_keys=True)
         started = self.work_packages.start(package_id)
@@ -592,15 +626,66 @@ class AgencyManager:
             (agent for agent in self.agents if agent.key == package["lead_agent"]),
             None,
         )
+        accountable_agent = lead_agent.title if lead_agent else package["lead_agent"]
+        accepted_outcome = reviewed_package["status"] == "accepted"
         self.performance.record_work_outcome(
-            agent=lead_agent.title if lead_agent else package["lead_agent"],
+            agent=accountable_agent,
             reviewer=reviewer.title,
             work_package_id=package_id,
-            accepted=reviewed_package["status"] == "accepted",
+            accepted=accepted_outcome,
             passed_criteria=passed_criteria_count,
             total_criteria=total_criteria_count,
             notes=notes,
         )
+        evidence_ref = "work-package:" + str(package_id)
+        if accepted_outcome:
+            self.performance.record_recognition(
+                accountable_agent,
+                "quality",
+                "Independently accepted work package: " + package["deliverable"],
+                evidence_ref,
+                "Agency Manager",
+            )
+            if any("creativ" in criterion.lower() for criterion in package["acceptance_criteria"]):
+                self.performance.record_recognition(
+                    accountable_agent,
+                    "creativity",
+                    "Met an explicit creativity criterion in independently accepted work.",
+                    evidence_ref + ":creativity",
+                    "Agency Manager",
+                )
+            if any("initiative" in criterion.lower() for criterion in package["acceptance_criteria"]):
+                self.performance.record_recognition(
+                    accountable_agent,
+                    "initiative",
+                    "Met an explicit initiative criterion in independently accepted work.",
+                    evidence_ref + ":initiative",
+                    "Agency Manager",
+                )
+        latest_profile = self.performance.profile(accountable_agent)
+        if latest_profile["recommended_management_action"] == "reduce_responsibility_and_coach":
+            self.performance.record_management_action(
+                accountable_agent,
+                "coach",
+                "Repeated independent work-package reviews indicate a need for narrower assignments and explicit improvement steps.",
+                evidence_ref,
+                "Agency Manager",
+            )
+            self.performance.record_management_action(
+                accountable_agent,
+                "reduce_responsibility",
+                "At least two of the three latest independent work-package reviews required revision; narrow internal assignment scope pending improvement.",
+                evidence_ref + ":scope",
+                "Agency Manager",
+            )
+        elif latest_profile["recommended_management_action"] == "consider_expanded_responsibility":
+            self.performance.record_management_action(
+                accountable_agent,
+                "expand_responsibility",
+                "At least five independently accepted work packages support broader internal assignments; external permissions remain unchanged.",
+                evidence_ref,
+                "Agency Manager",
+            )
         learning_project_id = package.get("project_id")
         if (
             learning_project_id
