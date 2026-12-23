@@ -765,7 +765,7 @@ def make_handler(manager):
                         oid, data.get("source_name"), data.get("source_url"),
                         data.get("observed_at"), data.get("claim"),
                         data.get("evidence_type", "observation"),
-                        float(data.get("confidence", 0.5)))
+                        data.get("confidence", 0.5))
                     return self.send_json({"id":eid,"status":"evidence_recorded"},201)
                 if self.path.startswith("/api/opportunities/") and self.path.endswith("/assess-auto"):
                     oid=self.path.split("/")[-2]
