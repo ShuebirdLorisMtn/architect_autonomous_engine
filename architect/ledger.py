@@ -203,10 +203,15 @@ class LedgerRepository:
                 WHERE a.project_id=? AND a.currency=?
                 GROUP BY a.id
             """, (project_id, currency)).fetchall()
-            tx_count = db.execute(
-                "SELECT COUNT(*) FROM ledger_transactions WHERE project_id=? AND currency=?",
-                (project_id, currency),
-            ).fetchone()[0]
+            tx_stats = db.execute("""
+                SELECT COUNT(*) AS total_count,
+                       SUM(CASE WHEN event_type='payment_succeeded' THEN 1 ELSE 0 END) AS revenue_count,
+                       SUM(CASE WHEN event_type IN ('provider_receipt','dispute_opened') THEN 1 ELSE 0 END) AS expense_count,
+                       MIN(posted_at) AS first_posted_at,
+                       MAX(posted_at) AS last_posted_at
+                FROM ledger_transactions WHERE project_id=? AND currency=?
+            """, (project_id, currency)).fetchone()
+            tx_count = int(tx_stats["total_count"] or 0)
         totals = {row["account_code"]: dict(row) for row in rows}
         def amount(code):
             row = totals.get(code, {})
@@ -225,10 +230,20 @@ class LedgerRepository:
                   AND a.account_type='expense'
             """, (project_id, currency, cutoff)).fetchone()[0] / 100
         monthly_burn = burn / 3
+        history_days = None
+        if tx_stats["first_posted_at"] and tx_stats["last_posted_at"]:
+            first = datetime.fromisoformat(tx_stats["first_posted_at"])
+            last = datetime.fromisoformat(tx_stats["last_posted_at"])
+            history_days = max(0, (last - first).days)
         net_revenue = revenue - contra
         net_profit = net_revenue - expenses
         return {
             "project_id": project_id, "currency": currency, "verified_transaction_count": tx_count,
+            "verified_revenue_transaction_count": int(tx_stats["revenue_count"] or 0),
+            "verified_expense_transaction_count": int(tx_stats["expense_count"] or 0),
+            "first_verified_transaction_at": tx_stats["first_posted_at"],
+            "last_verified_transaction_at": tx_stats["last_posted_at"],
+            "verified_history_days": history_days,
             "gross_revenue": round(revenue, 2), "refunds": round(contra, 2),
             "verified_expenses_and_fees": round(expenses, 2),
             "net_profit": round(net_profit, 2), "net_margin_pct": round((net_profit / net_revenue * 100), 2) if net_revenue else None,
