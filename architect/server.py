@@ -705,6 +705,12 @@ def make_handler(manager):
                 if self.path.startswith("/api/work-packages/") and self.path.endswith("/execute"):
                     wid=self.path.split("/")[-2]
                     return self.send_json(manager.execute_work_package(wid),201)
+                if self.path.startswith("/api/work-packages/") and self.path.endswith("/resolve-stalled"):
+                    wid=self.path.split("/")[-2]
+                    item=manager.work_packages.resolve_stalled(
+                        wid, data.get("reason"), data.get("evidence_ref"),
+                        data.get("stale_after_seconds",900), actor="agency_manager")
+                    return self.send_json(item)
                 if self.path.startswith("/api/work-packages/") and self.path.endswith("/reassign"):
                     wid=self.path.split("/")[-2]
                     item=manager.work_packages.reassign(
