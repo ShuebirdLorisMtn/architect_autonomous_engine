@@ -47,7 +47,27 @@ class DemandTests(unittest.TestCase):
         )
         summary = self.repo.summary(exp["id"])
         self.assertEqual(summary["verified_conversions"], 1)
-        self.assertEqual(summary["verified_conversion_rate_pct"], 50.0)
+        self.assertEqual(summary["verified_leads"], 1)
+        self.assertEqual(summary["paid_preorders"], 0)
+        self.assertEqual(summary["verified_lead_rate_pct"], 50.0)
+        self.assertEqual(summary["paid_preorder_rate_pct"], 0.0)
+        self.assertEqual(summary["verified_conversion_rate_pct"], 0.0)
+        self.assertEqual(summary["demand_status"], "verified_lead_evidence_not_paid_demand")
+
+    def test_paid_preorder_is_reported_separately_from_verified_email_leads(self):
+        exp = self.repo.create_experiment(
+            self.project["id"], "pre_sale", "https://example.org/preorder"
+        )
+        self.repo.record_event(exp["id"], "view-1", "page_view", "organic")
+        self.repo.record_verified_conversion(
+            exp["id"], "paid-1", "preorder_paid", "stripe_webhook",
+            "d" * 64, "e" * 64, "verified_signed_payment_webhook",
+        )
+        summary = self.repo.summary(exp["id"])
+        self.assertEqual(summary["verified_leads"], 0)
+        self.assertEqual(summary["paid_preorders"], 1)
+        self.assertEqual(summary["paid_preorder_rate_pct"], 100.0)
+        self.assertEqual(summary["demand_status"], "paid_demand_evidence")
 
     def test_search_cpc_snapshot_is_not_misrepresented_as_demand(self):
         result = self.repo.record_search_intent(
