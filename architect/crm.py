@@ -425,6 +425,85 @@ class CRMRepository:
             int(net),0,
         )
 
+    def customer_performance_summary(self, project_id):
+        """Calculate repeat purchasing from ledger-reconciled, customer-attributed orders only."""
+        with self.db() as db:
+            rows=db.execute("""
+                SELECT customer_hash,order_id,net_revenue_minor,created_at
+                FROM attribution_touchpoints
+                WHERE project_id=? AND event_type='reconciled_revenue' AND order_id IS NOT NULL
+                ORDER BY created_at, id
+            """,(project_id,)).fetchall()
+        by_customer={}
+        for row in rows:
+            customer=by_customer.setdefault(row["customer_hash"],{})
+            order=customer.setdefault(row["order_id"],{"net":0,"first_seen":row["created_at"]})
+            order["net"]+=int(row["net_revenue_minor"])
+            order["first_seen"]=min(order["first_seen"],row["created_at"])
+        customers=[]
+        for customer_hash,orders in by_customer.items():
+            paid_orders=[(order_id,data) for order_id,data in orders.items() if data["net"]>0]
+            if paid_orders:
+                customers.append((customer_hash,sorted(paid_orders,key=lambda item:(item[1]["first_seen"],item[0]))))
+        repeat=[item for item in customers if len(item[1])>=2]
+        net_revenue=sum(data["net"] for _,orders in customers for _,data in orders)
+        repeat_revenue=sum(data["net"] for _,orders in repeat for _,data in orders)
+        order_count=sum(len(orders) for _,orders in customers)
+        return {
+            "project_id":project_id,
+            "status":"verified_customer_history" if customers else "insufficient_verified_customer_history",
+            "identified_purchasing_customers":len(customers),
+            "reconciled_paid_orders":order_count,
+            "repeat_purchasing_customers":len(repeat),
+            "repeat_customer_rate_pct":round(len(repeat)/len(customers)*100,2) if customers else None,
+            "reconciled_customer_net_revenue":round(net_revenue/100,2),
+            "average_reconciled_revenue_per_purchasing_customer":round(net_revenue/len(customers)/100,2) if customers else None,
+            "revenue_from_repeat_customers":round(repeat_revenue/100,2),
+            "measurement":"Repeat means at least two distinct orders with positive net reconciled revenue per hashed customer identity. Refunds reduce each order's net amount.",
+            "warning":"This is observed repeat purchasing, not a mature retention or churn rate. It excludes customers who cannot be consistently linked across provider identities and does not establish future retention or profitability."
+        }
+
+    def campaign_performance_summary(self, project_id):
+        """Aggregate campaign-attributed revenue and ad spend from reconciled ledger evidence."""
+        with self.db() as db:
+            rows=db.execute("""
+                SELECT campaign,source,medium,event_type,order_id,
+                       net_revenue_minor,cost_minor,created_at
+                FROM attribution_touchpoints
+                WHERE project_id=? AND event_type IN ('reconciled_revenue','ad_spend')
+                ORDER BY created_at,id
+            """,(project_id,)).fetchall()
+        groups={}
+        for row in rows:
+            key=(row["campaign"],row["source"],row["medium"])
+            item=groups.setdefault(key,{"revenue":0,"cost":0,"orders":set(),"last_seen":None})
+            if row["event_type"]=="reconciled_revenue":
+                item["revenue"]+=int(row["net_revenue_minor"])
+                if row["order_id"]:
+                    item["orders"].add(row["order_id"])
+            else:
+                item["cost"]+=int(row["cost_minor"])
+            item["last_seen"]=row["created_at"]
+        campaigns=[]
+        for (campaign,source,medium),item in sorted(groups.items()):
+            revenue,cost=item["revenue"],item["cost"]
+            campaigns.append({
+                "campaign":campaign,"source":source,"medium":medium,
+                "reconciled_net_revenue":round(revenue/100,2),
+                "verified_ad_spend":round(cost/100,2),
+                "reconciled_orders":len(item["orders"]),
+                "revenue_to_ad_spend_ratio":round(revenue/cost,2) if cost>0 else None,
+                "revenue_less_ad_spend":round((revenue-cost)/100,2) if cost else None,
+                "last_observed_at":item["last_seen"],
+                "status":"measured_with_verified_ad_spend" if cost>0 else "revenue_attributed_no_verified_ad_spend"
+            })
+        return {
+            "project_id":project_id,
+            "status":"verified_campaign_attribution" if campaigns else "no_verified_campaign_attribution",
+            "campaigns":campaigns,
+            "warning":"Revenue less ad spend is not profit. It excludes product costs, fulfillment, payroll, overhead, taxes, and other operating expenses. Campaign attribution may be incomplete."
+        }
+
     def record_ad_spend_from_ledger(self, project_id, campaign, ledger_transaction_id,
                                    source="paid", medium="advertising"):
         with self.db() as db:
