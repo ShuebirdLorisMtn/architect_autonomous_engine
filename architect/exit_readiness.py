@@ -378,9 +378,11 @@ class ExitReadinessRepository:
         if not opportunity:
             raise ValueError("Opportunity provenance is missing for this business")
         ledger_hash = hashlib.sha256("|".join(row["source_hash"] for row in transactions).encode()).hexdigest()
+        ledger_summary = self.ledger.summary(business["project_id"])
         manifest = {
             "business":business,"opportunity":dict(opportunity),
-            "ledger_summary":self.ledger.summary(business["project_id"]),
+            "ledger_summary":ledger_summary,
+            "financial_health":self.financial_health(business["project_id"],ledger_summary),
             "commerce_operations":(
                 self.commerce_repository.operating_summary(business["project_id"])
                 if self.commerce_repository else {"status":"not_configured"}
