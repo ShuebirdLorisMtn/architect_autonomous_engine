@@ -206,7 +206,12 @@ class LedgerRepository:
             tx_stats = db.execute("""
                 SELECT COUNT(*) AS total_count,
                        SUM(CASE WHEN event_type='payment_succeeded' THEN 1 ELSE 0 END) AS revenue_count,
-                       SUM(CASE WHEN event_type IN ('provider_receipt','dispute_opened') THEN 1 ELSE 0 END) AS expense_count,
+                       SUM(CASE WHEN EXISTS (
+                           SELECT 1 FROM ledger_entries e
+                           JOIN ledger_accounts a ON a.id=e.account_id
+                           WHERE e.transaction_id=ledger_transactions.id
+                             AND a.account_type='expense'
+                       ) THEN 1 ELSE 0 END) AS expense_count,
                        MIN(posted_at) AS first_posted_at,
                        MAX(posted_at) AS last_posted_at
                 FROM ledger_transactions WHERE project_id=? AND currency=?
