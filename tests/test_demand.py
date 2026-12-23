@@ -145,6 +145,27 @@ class DemandTests(unittest.TestCase):
         self.assertEqual(len(summary["experiments"]), 2)
         self.assertIn("not proof", summary["warning"])
 
+    def test_opportunity_research_workspace_is_bound_by_first_experiment(self):
+        venture = VentureRepository(self.path)
+        opportunity = venture.create_opportunity(
+            "Research isolation", "Keep customer evidence separate",
+            "Customers", "United States",
+        )
+        first = self.repo.create_experiment(
+            self.project["id"], "waitlist", "https://example.org/first",
+            opportunity_id=opportunity["id"],
+        )
+        other_project = self.store.create_project("Unrelated project", "other opportunity")
+        with self.assertRaisesRegex(PermissionError, "research workspace"):
+            self.repo.create_experiment(
+                other_project["id"], "waitlist", "https://example.org/other",
+                opportunity_id=opportunity["id"],
+            )
+        self.assertEqual(
+            self.repo.opportunity_summary(opportunity["id"])["experiment_count"], 1
+        )
+        self.assertEqual(first["project_id"], self.project["id"])
+
     def test_opportunity_summary_rejects_experiments_from_another_business_workspace(self):
         venture = VentureRepository(self.path)
         opportunity = venture.create_opportunity(
