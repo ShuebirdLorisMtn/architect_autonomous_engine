@@ -796,7 +796,7 @@ class ArchitectPlatformTests(unittest.TestCase):
             connected = True
             base = "http://127.0.0.1:11434"
             def complete(self, system, prompt, timeout=90):
-                criteria_text = prompt.split("Acceptance criteria: ", 1)[1].split("\\nSubmitted artifact:", 1)[0]
+                criteria_text = prompt.split("Acceptance criteria: ", 1)[1].split("\nSubmitted artifact:", 1)[0]
                 criteria = json.loads(criteria_text)
                 return json.dumps({
                     "decision": "accept",
