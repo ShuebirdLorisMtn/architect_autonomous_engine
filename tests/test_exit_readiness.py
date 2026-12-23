@@ -98,6 +98,31 @@ class ExitReadinessTests(unittest.TestCase):
             enriched_room["manifest"]["commerce_operations"]["status"],"no_orders"
         )
 
+    def test_monthly_ledger_performance_nets_refunds_and_verified_expenses(self):
+        self.ledger.post_verified_event(VerifiedProviderEvent(
+            event_id="receipt-verified",event_type="provider_receipt",
+            project_id=self.project["id"],order_id="expense-1",
+            amount_minor=2000,currency="USD",source_hash="a"*64,
+            verification_method="provider_receipt_hmac_sha256",
+            expense_category="fulfillment",
+        ))
+        self.ledger.post_verified_event(VerifiedProviderEvent(
+            event_id="refund-verified",event_type="refund_succeeded",
+            project_id=self.project["id"],order_id="order-0",
+            amount_minor=1000,currency="USD",source_hash="b"*64,
+            verification_method="test_hmac",
+        ))
+        summary=self.ledger.summary(self.project["id"])
+        month=summary["monthly_performance"][0]
+        self.assertEqual(month["gross_revenue"],300.0)
+        self.assertEqual(month["refunds"],10.0)
+        self.assertEqual(month["net_revenue"],290.0)
+        self.assertEqual(month["verified_expenses"],20.0)
+        self.assertEqual(month["net_profit"],270.0)
+        self.assertEqual(summary["cash_balance"],270.0)
+        self.assertEqual(summary["verified_revenue_transaction_count"],3)
+        self.assertEqual(summary["verified_expense_transaction_count"],1)
+
     def test_financial_health_is_read_only_and_flags_missing_cost_coverage(self):
         before=self.exit.financial_health(self.project["id"],self.ledger.summary(self.project["id"]))
         self.assertEqual(before["profitability_status"],"positive_verified_net_profit")
