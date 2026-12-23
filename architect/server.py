@@ -691,7 +691,11 @@ def make_handler(manager):
                 if self.path.startswith("/api/business-continuity/") and self.path.endswith("/financial-allocation"):
                     bid=self.path.split("/")[-2]
                     period=data.pop("period",None)
-                    return self.send_json(manager.business_continuity.record_period_allocation(bid,period,**data),201)
+                    business=manager.venture.business(bid)
+                    if not business or not business.get("project_id"):
+                        return self.send_json({"error":"Business operating workspace not found"},404)
+                    return self.send_json(manager.business_continuity.record_period_allocation(
+                        bid,period,ledger_project_id=business["project_id"],**data),201)
                 if self.path.startswith("/api/opportunities/") and self.path.endswith("/request-assessment-approval"):
                     oid=self.path.split("/")[-2]
                     approval=manager.request_assessment_approval(oid,data.get("assessment_id"))
