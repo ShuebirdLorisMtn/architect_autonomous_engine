@@ -245,16 +245,8 @@ class WorkPackageRepository:
             self._event(db, package_id, "heartbeat", actor, stamp)
         return True
 
-    def recover_interrupted(self, stale_after_seconds=900, actor="scheduler"):
-        """Requeue failed or abandoned work only while retry budget remains."""
-        try:
-            age = float(stale_after_seconds)
-        except (TypeError, ValueError) as exc:
-            raise ValueError("Stale timeout must be at least 30 seconds") from exc
-        if age < 30:
-            raise ValueError("Stale timeout must be at least 30 seconds")
-        from datetime import timedelta
-        cutoff = (datetime.now(timezone.utc) - timedelta(seconds=age)).isoformat()
+    def recover_interrupted(self, actor="scheduler"):
+        """Requeue explicitly failed work within budget; stale active work needs manager inspection."""
         recovered = []
         with self._db() as db:
             rows = db.execute(
