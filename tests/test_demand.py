@@ -104,6 +104,69 @@ class DemandTests(unittest.TestCase):
         self.assertEqual(summary["paid_preorder_rate_pct"], 100.0)
         self.assertEqual(summary["demand_status"], "paid_demand_evidence")
 
+    def test_opportunity_summary_aggregates_only_verified_demand_outcomes(self):
+        venture = VentureRepository(self.path)
+        opportunity = venture.create_opportunity(
+            "Opportunity demand", "Measure actual buyer behavior",
+            "Small business owners", "United States",
+        )
+        first = self.repo.create_experiment(
+            self.project["id"], "pre_sale", "https://example.org/first",
+            opportunity_id=opportunity["id"],
+        )
+        second = self.repo.create_experiment(
+            self.project["id"], "pre_sale", "https://example.org/second",
+            opportunity_id=opportunity["id"],
+        )
+        for event_id in ("view-1", "view-2", "view-3", "view-4"):
+            target = first if event_id in ("view-1", "view-2") else second
+            self.repo.record_event(target["id"], event_id, "page_view", "organic")
+        self.repo.record_verified_conversion(
+            first["id"], "lead-1", "email_verified", "email",
+            "a" * 64, "b" * 64, "verified_email_challenge",
+        )
+        self.repo.record_verified_conversion(
+            first["id"], "paid-1", "preorder_paid", "payment_provider",
+            "c" * 64, "d" * 64, "verified_signed_payment_webhook",
+        )
+        self.repo.record_verified_conversion(
+            second["id"], "paid-2", "preorder_paid", "payment_provider",
+            "e" * 64, "f" * 64, "verified_signed_payment_webhook",
+        )
+        summary = self.repo.opportunity_summary(opportunity["id"])
+        self.assertEqual(summary["experiment_count"], 2)
+        self.assertEqual(summary["page_views"], 4)
+        self.assertEqual(summary["verified_leads"], 1)
+        self.assertEqual(summary["paid_preorders"], 2)
+        self.assertEqual(summary["verified_lead_rate_pct"], 25.0)
+        self.assertEqual(summary["paid_preorder_rate_pct"], 50.0)
+        self.assertEqual(summary["demand_status"], "paid_demand_evidence")
+        self.assertEqual(len(summary["paid_demand_evidence"]), 2)
+        self.assertEqual(len(summary["experiments"]), 2)
+        self.assertIn("not proof", summary["warning"])
+
+    def test_opportunity_summary_rejects_experiments_from_another_business_workspace(self):
+        venture = VentureRepository(self.path)
+        opportunity = venture.create_opportunity(
+            "Isolated demand", "Protect business-specific demand",
+            "Customers", "United States",
+        )
+        self.repo.create_experiment(
+            self.project["id"], "waitlist", "https://example.org/waitlist",
+            opportunity_id=opportunity["id"],
+        )
+        other_project = self.store.create_project("Different operating workspace", "isolated")
+        with self.repo.db() as db:
+            db.execute(
+                "INSERT INTO venture_businesses "
+                "(id,opportunity_id,name,scale_type,stage,created_at,project_id) "
+                "VALUES(?,?,?,?,?,?,?)",
+                ("business-isolated", opportunity["id"], "Isolated business",
+                 "owner_operated", "operating", "2026-12-23T00:00:00Z", other_project["id"]),
+            )
+        with self.assertRaisesRegex(PermissionError, "outside the opportunity's operating workspace"):
+            self.repo.opportunity_summary(opportunity["id"])
+
     def test_search_cpc_snapshot_is_not_misrepresented_as_demand(self):
         result = self.repo.record_search_intent(
             self.project["id"], "industrial calibration service",
