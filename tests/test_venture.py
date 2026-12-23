@@ -313,6 +313,50 @@ class VentureFoundationTests(unittest.TestCase):
         self.assertEqual(built["stage"], "building")
         self.assertEqual(built["opportunity_id"], opp["id"])
 
+    def test_evidence_rejects_nonfinite_or_out_of_range_confidence(self):
+        opportunity = self.repo.create_opportunity(
+            "Evidence validation", "Test evidence confidence bounds",
+            "Test operators", "United States",
+        )
+        for value in (float("nan"), float("inf"), float("-inf"), -0.01, 1.01, True, "not-a-number"):
+            with self.subTest(confidence=value):
+                with self.assertRaisesRegex(ValueError, "confidence must be a finite number"):
+                    self.repo.add_evidence(
+                        opportunity["id"], "Publisher", "https://publisher.example/report",
+                        "2026-12-20", "A sourced statement requiring review.",
+                        "observation", value,
+                    )
+
+    def test_evidence_rejects_unsafe_or_malformed_source_urls(self):
+        opportunity = self.repo.create_opportunity(
+            "Evidence URL validation", "Test source URL restrictions",
+            "Test operators", "United States",
+        )
+        for url in (
+            "http://publisher.example/report",
+            "https://user:password@publisher.example/report",
+            "https://publisher.example:8443/report",
+            "https://publisher.example/report#fragment",
+            "https://publisher.example:bad/report",
+        ):
+            with self.subTest(url=url):
+                with self.assertRaisesRegex(ValueError, "public HTTPS URLs"):
+                    self.repo.add_evidence(
+                        opportunity["id"], "Publisher", url, "2026-12-20",
+                        "A sourced statement requiring review.",
+                    )
+
+    def test_evidence_rejects_invalid_observation_timestamp(self):
+        opportunity = self.repo.create_opportunity(
+            "Evidence timestamp validation", "Test evidence timestamp parsing",
+            "Test operators", "United States",
+        )
+        with self.assertRaisesRegex(ValueError, "ISO-8601"):
+            self.repo.add_evidence(
+                opportunity["id"], "Publisher", "https://publisher.example/report",
+                "yesterday-ish", "A sourced statement requiring review.",
+            )
+
     def test_source_reachability_is_persisted_without_upgrading_claim_confidence(self):
         opp = self.repo.create_opportunity(
             "Evidence-backed candidate", "Unverified problem hypothesis",
