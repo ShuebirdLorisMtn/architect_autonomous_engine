@@ -87,6 +87,11 @@ class WorkPackageTests(unittest.TestCase):
         self.assertEqual(self.repo.get(package["id"])["status"], "in_progress")
         with self.assertRaisesRegex(ValueError, "Inspection reason, evidence reference"):
             self.repo.resolve_stalled(package["id"], "Worker process absent", "")
+        with self.assertRaisesRegex(ValueError, "Stale timeout"):
+            self.repo.resolve_stalled(
+                package["id"], "Worker process absent", "inspection://worker-check",
+                stale_after_seconds=float("nan"),
+            )
         with self.assertRaisesRegex(ValueError, "not stale"):
             self.repo.resolve_stalled(
                 package["id"], "Worker process absent", "inspection://worker-check",
