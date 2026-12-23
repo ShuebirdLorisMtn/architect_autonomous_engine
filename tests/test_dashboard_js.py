@@ -66,6 +66,12 @@ class DashboardJavaScriptTests(unittest.TestCase):
         self.assertIn('id="recordManagementAction"', html)
         self.assertIn("managementHistory", html)
         self.assertIn("/api/agent-performance/management-actions", html)
+        self.assertIn("renderOpportunityManagerBoard", html)
+        self.assertIn("/api/agency-manager/opportunity-board", html)
+        self.assertIn("resolveStalledWork", html)
+        self.assertIn("/resolve-stalled", html)
+        self.assertIn("Manager reassign lead", html)
+        self.assertIn("never automatically restarted", html)
 
     def test_inline_dashboard_script_parses(self):
         root = Path(__file__).resolve().parents[1]
