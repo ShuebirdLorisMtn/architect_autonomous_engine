@@ -268,6 +268,15 @@ class AgentPerformanceRepository:
         awarded_by = _required(awarded_by, "awarded_by")
         rid = str(uuid.uuid4())
         with self.db() as conn:
+            existing = conn.execute(
+                "SELECT id,description,awarded_by FROM agent_recognitions "
+                "WHERE agent=? AND category=? AND evidence_ref=?",
+                (agent, category, evidence_ref),
+            ).fetchone()
+            if existing:
+                if existing["description"] != description or existing["awarded_by"] != awarded_by:
+                    raise ValueError("Recognition evidence is already recorded with different details")
+                return existing["id"]
             conn.execute("INSERT INTO agent_recognitions VALUES(?,?,?,?,?,?,?)",
                          (rid, agent, category, description, evidence_ref, awarded_by, _now()))
         return rid
@@ -300,6 +309,14 @@ class AgentPerformanceRepository:
         decided_by = _required(decided_by, "decided_by")
         action_id = str(uuid.uuid4())
         with self.db() as conn:
+            existing = conn.execute(
+                "SELECT * FROM agent_management_actions WHERE agent=? AND action=? AND evidence_ref=?",
+                (agent, action, evidence_ref),
+            ).fetchone()
+            if existing:
+                if existing["reason"] != reason or existing["decided_by"] != decided_by:
+                    raise ValueError("Management evidence is already recorded with different details")
+                return dict(existing)
             conn.execute(
                 "INSERT INTO agent_management_actions VALUES(?,?,?,?,?,?,?)",
                 (action_id, agent, action, reason, evidence_ref, decided_by, _now()),
