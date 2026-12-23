@@ -20,6 +20,8 @@ class ExitReadinessRepository:
         self.path = Path(database_path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.ledger = LedgerRepository(database_path)
+        self.crm_repository = None
+        self.commerce_repository = None
         with self.db() as db:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS operational_sops(
@@ -268,6 +270,18 @@ class ExitReadinessRepository:
         business = self._business(business_id)
         project_id = business["project_id"]
         ledger = self.ledger.summary(project_id)
+        customer_performance = (
+            self.crm_repository.customer_performance_summary(project_id)
+            if self.crm_repository else {"status":"not_configured"}
+        )
+        campaign_performance = (
+            self.crm_repository.campaign_performance_summary(project_id)
+            if self.crm_repository else {"status":"not_configured","campaigns":[]}
+        )
+        commerce_operations = (
+            self.commerce_repository.operating_summary(project_id)
+            if self.commerce_repository else {"status":"not_configured"}
+        )
         sops = self.sops(business_id, verified_only=True)
         assets = self.assets(business_id, verified_only=True)
         covered = {row["function_key"] for row in sops}
@@ -303,7 +317,11 @@ class ExitReadinessRepository:
             "id":assessment_id,"business_id":business_id,
             "founder_dependency_score":founder_dependency,
             "readiness_status":status,"sale_ready":False,
-            "blockers":blockers,"ledger":ledger,"verified_sop_count":len(sops),
+            "blockers":blockers,"ledger":ledger,
+            "commerce_operations":commerce_operations,
+            "customer_performance":customer_performance,
+            "campaign_performance":campaign_performance,
+            "verified_sop_count":len(sops),
             "verified_asset_count":len(assets),"ledger_hash":ledger_hash,
             "note":"This is a documented readiness assessment, not a valuation or assurance that a buyer will transact.",
         }
@@ -331,6 +349,18 @@ class ExitReadinessRepository:
         manifest = {
             "business":business,"opportunity":dict(opportunity),
             "ledger_summary":self.ledger.summary(business["project_id"]),
+            "commerce_operations":(
+                self.commerce_repository.operating_summary(business["project_id"])
+                if self.commerce_repository else {"status":"not_configured"}
+            ),
+            "customer_performance":(
+                self.crm_repository.customer_performance_summary(business["project_id"])
+                if self.crm_repository else {"status":"not_configured"}
+            ),
+            "campaign_performance":(
+                self.crm_repository.campaign_performance_summary(business["project_id"])
+                if self.crm_repository else {"status":"not_configured","campaigns":[]}
+            ),
             "ledger_transactions":transactions,"ledger_entries":entries,
             "verified_sops":self.sops(business_id, verified_only=True),
             "verified_assets":self.assets(business_id, verified_only=True),
