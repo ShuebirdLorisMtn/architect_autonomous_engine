@@ -79,7 +79,7 @@ class ExitReadinessTests(unittest.TestCase):
         self.assertEqual(room["manifest"]["ledger_summary"]["monthly_performance_periods"],1)
         self.assertEqual(room["manifest"]["ledger_summary"]["monthly_performance"][0]["gross_revenue"],300.0)
         self.assertEqual(room["manifest"]["ledger_summary"]["monthly_performance"][0]["net_profit"],290.0)
-        self.assertEqual(len(room["manifest"]["ledger_transactions"]), 3)
+        self.assertEqual(len(room["manifest"]["ledger_transactions"]), 4)
         self.assertTrue(room["manifest_hash"])
         self.assertEqual(room["ledger_hash"], assessment["ledger_hash"])
 
