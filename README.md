@@ -1,3 +1,5 @@
+> **PROPRIETARY — ALL RIGHTS RESERVED.** No general software license is granted. See [LICENSE](LICENSE) and [Intellectual Property Protection](docs/INTELLECTUAL_PROPERTY_PROTECTION.md). This repository is currently public; GitHub's Terms of Service permit users to view and fork public repositories. The notice does not override those platform terms. The legal copyright-owner placeholder must be completed and verified before treating this as a finalized ownership record.
+
 # The Architect — Opportunity-First Venture Development Engine
 
 The Architect is intended to discover real market opportunities, assess and compare them with source-level evidence, recommend the right business scale, build only approved opportunities, establish and prove real operations, and prepare successful businesses for sale.
