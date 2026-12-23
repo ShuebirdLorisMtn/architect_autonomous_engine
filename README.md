@@ -26,7 +26,7 @@ Its objective is not maximum company size. It is the right business, at the righ
 - **Integration registry:** reports configured, available and not-configured connectors honestly.
 - **Public signal discovery:** Google Trends RSS plus 22 independent Google News query families covering local services, physical industries, digital services, supply constraints, property, infrastructure, manufacturing, acquisitions and more. Individual query failures do not abort the remaining scan. Signals remain leads, never proof of demand or automatic opportunities.
 - **Opportunity repository:** separate opportunity, source evidence, assessment, and business records; new databases start empty.
-- **Evidence gate:** a candidate with no sourced evidence is deferred. Business creation requires sourced evidence and a recorded owner-reviewed assessment.
+- **Evidence gate:** a candidate with no sourced evidence is deferred. Evidence inputs enforce public HTTPS source URLs, ISO-8601 observation dates, and finite confidence values. Owner claim verification is bound to the exact evidence source and latest structured fetch hash; metadata-only pages and mismatched or malformed provenance cannot pass.
 - **Scale-fit engine:** provisional recommendations across micro/local, owner-operated specialist, scalable small, high-growth, and enterprise archetypes. Missing facts are disclosed.
 - **Build-to-sell checks:** records documentation gaps in financials, repeatable revenue, operations, founder independence, transferable assets, relationships, compliance and risks. A checklist never declares a business sale-ready.
 
@@ -90,6 +90,7 @@ Business creation is not a one-click opportunity promotion. The backend now requ
 - `POST /api/opportunities/<id>/evidence` — attach source evidence
 - `POST /api/opportunities/<id>/evidence/<evidence_id>/verify` — safely check public HTTPS reachability and capture page metadata; this does not verify the claim.
 - `GET /api/opportunities/<id>/evidence/<evidence_id>/fetches` — retrieve immutable source-fetch history.
+- `POST /api/opportunities/<id>/evidence/<evidence_id>/verify-claim` — owner-review a claim against the exact latest structured source record and content hash.
 - `GET /api/opportunities/<id>/market-participants` — unclassified federal award-recipient leads tied to the opportunity's public-data evidence.
 - `POST /api/opportunities/<id>/assess` — record a conservative assessment/defer decision
 - `POST /api/opportunities/<id>/assess-auto` — run a structured evidence assessment using a reachable local/loopback model only; it cannot trigger remote model spend or create a business.
