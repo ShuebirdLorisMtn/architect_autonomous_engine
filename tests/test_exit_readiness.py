@@ -45,6 +45,13 @@ class ExitReadinessTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_exit_assessment_and_data_room_use_verified_ledger_and_sops(self):
+        self.ledger.post_verified_event(VerifiedProviderEvent(
+            event_id="verified-operating-cost",event_type="provider_receipt",
+            project_id=self.project["id"],order_id="cost-setup",
+            amount_minor=1000,currency="USD",source_hash="c"*64,
+            verification_method="provider_receipt_hmac_sha256",
+            expense_category="software",
+        ))
         for function in self.exit.REQUIRED_FUNCTIONS:
             sop = self.exit.create_sop(
                 self.business_id, function.title() + " SOP", function,
@@ -71,7 +78,7 @@ class ExitReadinessTests(unittest.TestCase):
         self.assertEqual(room["manifest"]["ledger_summary"]["gross_revenue"], 300.0)
         self.assertEqual(room["manifest"]["ledger_summary"]["monthly_performance_periods"],1)
         self.assertEqual(room["manifest"]["ledger_summary"]["monthly_performance"][0]["gross_revenue"],300.0)
-        self.assertEqual(room["manifest"]["ledger_summary"]["monthly_performance"][0]["net_profit"],300.0)
+        self.assertEqual(room["manifest"]["ledger_summary"]["monthly_performance"][0]["net_profit"],290.0)
         self.assertEqual(len(room["manifest"]["ledger_transactions"]), 3)
         self.assertTrue(room["manifest_hash"])
         self.assertEqual(room["ledger_hash"], assessment["ledger_hash"])
@@ -122,6 +129,12 @@ class ExitReadinessTests(unittest.TestCase):
         self.assertEqual(summary["cash_balance"],270.0)
         self.assertEqual(summary["verified_revenue_transaction_count"],3)
         self.assertEqual(summary["verified_expense_transaction_count"],1)
+
+    def test_exit_readiness_requires_verified_operating_cost_coverage(self):
+        assessment=self.exit.assess(self.business_id)
+        self.assertIn("operating_cost_coverage_missing",assessment["blockers"])
+        self.assertEqual(assessment["readiness_status"],"developing")
+        self.assertIn("operating_cost_coverage_missing",assessment["financial_health"]["warnings"])
 
     def test_financial_health_is_read_only_and_flags_missing_cost_coverage(self):
         before=self.exit.financial_health(self.project["id"],self.ledger.summary(self.project["id"]))
