@@ -75,7 +75,7 @@ class WorkPackageTests(unittest.TestCase):
         self.repo.review(parent["id"], "strategy", True, "Criteria satisfied")
         self.assertEqual(self.repo.start(child["id"])["status"], "in_progress")
 
-    def test_interrupted_and_failed_work_retries_only_within_attempt_budget(self):
+    def test_stale_work_requires_evidence_backed_manager_resolution_before_retry(self):
         package = self.make(max_attempts=2)
         self.repo.start(package["id"])
         with self.repo._db() as db:
@@ -83,9 +83,23 @@ class WorkPackageTests(unittest.TestCase):
                 "UPDATE work_packages SET heartbeat_at=?,started_at=? WHERE id=?",
                 ("2000-01-01T00:00:00+00:00", "2000-01-01T00:00:00+00:00", package["id"]),
             )
-        recovered = self.repo.recover_interrupted(stale_after_seconds=30)
-        self.assertEqual(recovered, [package["id"]])
-        self.assertEqual(self.repo.get(package["id"])["status"], "queued")
+        self.assertEqual(self.repo.recover_interrupted(), [])
+        self.assertEqual(self.repo.get(package["id"])["status"], "in_progress")
+        with self.assertRaisesRegex(ValueError, "Inspection reason, evidence reference"):
+            self.repo.resolve_stalled(package["id"], "Worker process absent", "")
+        with self.assertRaisesRegex(ValueError, "not stale"):
+            self.repo.resolve_stalled(
+                package["id"], "Worker process absent", "inspection://worker-check",
+                stale_after_seconds=999999999,
+            )
+        resolved = self.repo.resolve_stalled(
+            package["id"], "Confirmed worker process absent after inspection",
+            "inspection://worker-check", stale_after_seconds=30,
+        )
+        self.assertEqual(resolved["status"], "failed")
+        self.assertEqual(self.repo.events(package["id"])[-1]["event_type"],
+                         "stalled_work_resolved_as_failed")
+        self.assertEqual(self.repo.recover_interrupted(), [package["id"]])
         self.assertEqual(self.repo.start(package["id"])["attempt_count"], 2)
         self.repo.fail(package["id"], "research", "Worker stopped")
         self.assertEqual(self.repo.recover_interrupted(), [])
@@ -96,7 +110,7 @@ class WorkPackageTests(unittest.TestCase):
         package = self.make()
         self.repo.start(package["id"])
         self.assertTrue(self.repo.heartbeat(package["id"], "research"))
-        self.assertEqual(self.repo.recover_interrupted(stale_after_seconds=30), [])
+        self.assertEqual(self.repo.recover_interrupted(), [])
         self.assertFalse(self.repo.heartbeat("missing-package"))
 
     def test_terminal_work_states_are_never_reclaimed(self):
