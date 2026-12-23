@@ -376,6 +376,115 @@ class DemandRepository:
         }
 
 
+    def opportunity_summary(self, opportunity_id):
+        """Aggregate direct demand evidence for one opportunity without blending workspaces."""
+        if not isinstance(opportunity_id, str) or not opportunity_id.strip():
+            raise ValueError("Opportunity ID is required")
+        with self.db() as db:
+            tables = {
+                row["name"] for row in db.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                ).fetchall()
+            }
+            if "opportunities" not in tables or not db.execute(
+                "SELECT 1 FROM opportunities WHERE id=?", (opportunity_id,)
+            ).fetchone():
+                raise ValueError("Opportunity not found")
+            experiments = db.execute(
+                "SELECT id,project_id,experiment_type,status,created_at,target_price_minor,currency "
+                "FROM demand_experiments WHERE opportunity_id=? ORDER BY created_at",
+                (opportunity_id,),
+            ).fetchall()
+            business = None
+            if "venture_businesses" in tables:
+                business = db.execute(
+                    "SELECT project_id,name,stage,scale_type FROM venture_businesses "
+                    "WHERE opportunity_id=?", (opportunity_id,)
+                ).fetchone()
+            if business:
+                mismatched = [
+                    row["id"] for row in experiments
+                    if row["project_id"] != business["project_id"]
+                ]
+                if mismatched:
+                    raise PermissionError(
+                        "Demand evidence includes experiments outside the opportunity's operating workspace"
+                    )
+            experiment_summaries = []
+            total_views = total_leads = total_paid = 0
+            for experiment in experiments:
+                rows = db.execute(
+                    "SELECT event_type,verified,COUNT(*) AS count FROM demand_events "
+                    "WHERE experiment_id=? GROUP BY event_type,verified",
+                    (experiment["id"],),
+                ).fetchall()
+                counts = {
+                    row["event_type"] + ("_verified" if row["verified"] else "_unverified"): row["count"]
+                    for row in rows
+                }
+                views = counts.get("page_view_unverified", 0)
+                leads = counts.get("email_verified_verified", 0)
+                paid = counts.get("preorder_paid_verified", 0)
+                total_views += views
+                total_leads += leads
+                total_paid += paid
+                experiment_summaries.append({
+                    "experiment_id": experiment["id"],
+                    "project_id": experiment["project_id"],
+                    "experiment_type": experiment["experiment_type"],
+                    "status": experiment["status"],
+                    "created_at": experiment["created_at"],
+                    "target_price_minor": experiment["target_price_minor"],
+                    "currency": experiment["currency"],
+                    "page_views": views,
+                    "verified_leads": leads,
+                    "paid_preorders": paid,
+                    "paid_preorder_rate_pct": round(paid / views * 100, 2) if views else None,
+                    "demand_status": (
+                        "paid_demand_evidence" if paid else
+                        "verified_lead_evidence_not_paid_demand" if leads else
+                        "insufficient_direct_conversion_evidence"
+                    ),
+                })
+            paid_rows = db.execute(
+                "SELECT e.id,e.event_id,e.source,e.source_hash,e.verification_method,e.created_at "
+                "FROM demand_events e JOIN demand_experiments x ON x.id=e.experiment_id "
+                "WHERE x.opportunity_id=? AND e.event_type='preorder_paid' AND e.verified=1 "
+                "ORDER BY e.created_at DESC LIMIT 50", (opportunity_id,)
+            ).fetchall()
+        return {
+            "opportunity_id": opportunity_id,
+            "operating_business": dict(business) if business else None,
+            "experiment_count": len(experiment_summaries),
+            "page_views": total_views,
+            "verified_leads": total_leads,
+            "paid_preorders": total_paid,
+            "verified_lead_rate_pct": round(total_leads / total_views * 100, 2) if total_views else None,
+            "paid_preorder_rate_pct": round(total_paid / total_views * 100, 2) if total_views else None,
+            "demand_status": (
+                "paid_demand_evidence" if total_paid else
+                "verified_lead_evidence_not_paid_demand" if total_leads else
+                "insufficient_direct_conversion_evidence"
+            ),
+            "paid_demand_evidence": [
+                {
+                    "evidence_ref": row["id"],
+                    "event_id": row["event_id"],
+                    "source": row["source"],
+                    "source_hash": row["source_hash"],
+                    "verification_method": row["verification_method"],
+                    "created_at": row["created_at"],
+                } for row in paid_rows
+            ],
+            "experiments": experiment_summaries,
+            "warning": (
+                "This is an opportunity-scoped evidence summary, not proof of market-wide demand, "
+                "profitability, repeat purchase, or sustainable unit economics. Paid evidence is "
+                "limited to independently verified preorder events recorded for these experiments."
+            ),
+        }
+
+
 class _Connection:
     def __init__(self, connection):
         self.connection = connection
