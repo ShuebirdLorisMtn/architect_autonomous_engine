@@ -36,12 +36,12 @@ POST: business-continuity register/approval/activation/sale/wind-down/financial-
 7. Transferability/learning/exit: performance.py, business_lifecycle.py, store.py, venture.py; outcome-linked learning, SOP verification, asset inventory, data-room and valuation modules/tests required.
 
 ## Findings confirmed by source inspection
-- Supplier, commerce, social, deployment and CRM adapters are explicit `not_configured` placeholders; they refuse execution.
+- Provider adapters now exist for supplier, commerce, social, deployment and CRM operations. They are generic endpoint/token transports rather than complete vendor-specific integrations; they remain unusable until real provider APIs, scoped credentials, payload contracts and supervised tests are configured.
 - ActionGateway now enforces Trusted status, persistent emergency stop, exact payload-bound single-use expiring approval, stable idempotency key and a configured per-project budget for every external action. Immutable audit records include actor, trust tier, payload/result hashes, safe result summary and approved cost reservation.
 - TrustLevel remains a simple tier enum/helper, but ActionGateway now enforces the tier; Proven and Training cannot execute external actions.
 - Scheduler remains an in-process polling daemon, but persisted owner leases and heartbeats prevent concurrent scheduler workers from polling simultaneously; this is not a distributed queue service.
 - SourceVerifier is substantially hardened: HTTPS-only, public-IP validation, pinned HTTPS connection, redirect revalidation, 8-second timeout and 1.5 MB body cap. It extracts bounded JSON/CSV/TSV datasets. Source reachability alone is not claim verification; build readiness requires current owner claim verification bound to a structured source content hash.
-- Local tests were not run in this audit environment because outbound GitHub cloning failed at DNS resolution. GitHub Actions run #961 for the branch head completed successfully: 135 tests passed. CI verifies the test suite, not live third-party integrations or end-to-end production operation.
+- This historical 2026-12-18 audit did not run local tests because outbound GitHub cloning failed at DNS resolution. A later GitHub Actions run (#1465, PR event on commit `e4c015c8e454df839594776ee92c4d7317f14d15`) completed successfully; its job logs reported 215 unittest tests and 215 pytest tests, including 17 subtests. Subsequent documentation-only commits must receive their own CI run before being called verified. CI verifies code tests, not live third-party integrations or end-to-end production operation.
 
 
 ## Implementation addendum — 2026-12-18
