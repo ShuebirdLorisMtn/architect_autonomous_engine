@@ -451,6 +451,11 @@ class DemandRepository:
                 "FROM demand_experiments WHERE opportunity_id=? ORDER BY created_at",
                 (opportunity_id,),
             ).fetchall()
+            experiment_projects = {row["project_id"] for row in experiments}
+            if len(experiment_projects) > 1:
+                raise PermissionError(
+                    "Demand evidence cannot combine legacy experiments from multiple isolated workspaces"
+                )
             workspace = None
             if "demand_opportunity_workspaces" in tables:
                 workspace = db.execute(
