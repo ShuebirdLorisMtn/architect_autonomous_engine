@@ -245,6 +245,9 @@ def make_handler(manager):
                 if not project_id or not manager.store.project(project_id):
                     return self.send_json({"error":"A valid project_id is required"},400)
                 return self.send_json(manager.crm.repository.channel_performance(project_id))
+            if path.startswith("/api/opportunities/") and path.endswith("/demand-summary"):
+                opportunity_id=path.split("/")[-2]
+                return self.send_json(manager.demand.opportunity_summary(opportunity_id))
             if path=="/api/demand/experiments":
                 project_id=parse_qs(urlparse(self.path).query).get("project_id",[None])[0]
                 if not project_id or not manager.store.project(project_id):
