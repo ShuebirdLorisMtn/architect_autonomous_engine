@@ -37,6 +37,14 @@ class AgencyManagerSupervisorTests(unittest.TestCase):
                 "dependencies": [], "attempt_count": 1, "max_attempts": 3,
             },
             {
+                "id": "retryable", "lead_agent": "sales", "status": "failed",
+                "dependencies": [], "attempt_count": 1, "max_attempts": 3,
+            },
+            {
+                "id": "revise", "lead_agent": "analytics", "status": "revision_required",
+                "dependencies": [], "attempt_count": 1, "max_attempts": 3,
+            },
+            {
                 "id": "stalled", "lead_agent": "content", "status": "in_progress",
                 "dependencies": [], "heartbeat_at": "2026-12-23T11:30:00+00:00",
                 "started_at": "2026-12-23T11:20:00+00:00",
@@ -53,9 +61,15 @@ class AgencyManagerSupervisorTests(unittest.TestCase):
         self.assertEqual(board["summary"]["ready"], 1)
         self.assertEqual(board["summary"]["blocked"], 1)
         self.assertEqual(board["summary"]["stalled"], 1)
+        self.assertEqual(board["retryable_failed"], ["retryable"])
+        self.assertEqual(board["revision_required"], ["revise"])
+        self.assertEqual(board["summary"]["retryable_failed"], 1)
+        self.assertEqual(board["summary"]["revision_required"], 1)
         self.assertEqual(board["next_actions"][0]["action"], "independent_review")
         self.assertEqual(board["next_actions"][1]["action"], "inspect_stalled_work")
-        self.assertEqual(board["next_actions"][2]["action"], "execute_ready_work")
+        self.assertEqual(board["next_actions"][2]["action"], "return_for_revision")
+        self.assertEqual(board["next_actions"][3]["action"], "inspect_failed_work_before_retry")
+        self.assertEqual(board["next_actions"][4]["action"], "execute_ready_work")
         self.assertIn("Read-only", board["autonomy_boundary"])
         self.assertEqual(repository.list_calls, 1)
 
