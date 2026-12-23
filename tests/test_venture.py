@@ -5,7 +5,7 @@ from pathlib import Path
 
 from architect.venture import (
     VentureRepository, classify_business_scale, evaluate_exit_readiness,
-    score_bootstrap_fit,
+    score_bootstrap_fit, score_opportunity_fit, OPPORTUNITY_FIT_DIMENSIONS,
 )
 
 
