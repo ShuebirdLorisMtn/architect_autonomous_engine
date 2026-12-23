@@ -89,3 +89,24 @@ repository operation, and every external side effect remains behind ActionGatewa
 and its existing owner-approval, policy, budget, idempotency, and emergency-stop
 controls. The dashboard labels these recommendations as guidance, not completed
 work.
+
+## Controlled lead handoff
+
+The manager can explicitly reassign a queued, failed, or revision-required work
+package through
+`POST /api/work-packages/{work_package_id}/reassign`. The request must include
+`new_lead_agent`, a substantive `reason`, an `evidence_ref`, and a unique
+`idempotency_key`. The server records the old and new lead, reason, evidence,
+actor, and timestamp in an append-only reassignment ledger and also adds a
+work-package event.
+
+The handoff is rejected for running work, terminal work, blocked dependencies,
+unknown specialist roles, a reviewer/collaborator conflict, or a new lead who
+already owns active work. Acceptance criteria, dependencies, reviewer, and
+collaborators are preserved. A valid handoff returns the package to the queued
+state; it does not execute it. Replaying the same idempotency key with the same
+request is safe; reusing the key for a different request is rejected.
+
+This is a controlled internal assignment operation only. It cannot stop a
+worker process, alter owner trust, authorize an external action, or bypass
+ActionGateway.
