@@ -266,6 +266,34 @@ class ExitReadinessRepository:
             rows = db.execute(query + " ORDER BY s.created_at", (business_id,)).fetchall()
         return [dict(row) for row in rows]
 
+    @staticmethod
+    def financial_health(project_id, ledger):
+        """Read-only financial evidence profile; never creates an assessment or ledger entry."""
+        return {
+            "profitability_status": (
+                "positive_verified_net_profit" if ledger["net_profit"] > 0
+                else "negative_verified_net_profit" if ledger["net_profit"] < 0
+                else "break_even_or_no_verified_profit"
+            ),
+            "cash_status": "positive_verified_cash" if ledger["cash_balance"] > 0
+                else "non_positive_verified_cash",
+            "expense_evidence_status": "verified_expenses_present"
+                if ledger["verified_expense_transaction_count"] else "no_verified_expense_history",
+            "history_status": "history_window_observed"
+                if (ledger["verified_history_days"] or 0) > 0 else "single_date_or_no_history_window",
+            "verified_history_days": ledger["verified_history_days"],
+            "verified_revenue_transaction_count": ledger["verified_revenue_transaction_count"],
+            "verified_expense_transaction_count": ledger["verified_expense_transaction_count"],
+            "warnings": [
+                warning for condition,warning in (
+                    (ledger["net_profit"] <= 0,"sustainable_positive_profit_not_yet_demonstrated"),
+                    (ledger["cash_balance"] <= 0,"positive_cash_position_not_demonstrated"),
+                    (not ledger["verified_expense_transaction_count"],"operating_cost_coverage_missing"),
+                    ((ledger["verified_history_days"] or 0) < 90,"less_than_90_days_of_separated_transaction_history"),
+                ) if condition
+            ],
+        }
+
     def assess(self, business_id):
         business = self._business(business_id)
         project_id = business["project_id"]
@@ -286,31 +314,7 @@ class ExitReadinessRepository:
         assets = self.assets(business_id, verified_only=True)
         covered = {row["function_key"] for row in sops}
         founder_dependency = round(100 * (1 - len(covered) / len(self.REQUIRED_FUNCTIONS)), 2)
-        financial_health = {
-            "profitability_status": (
-                "positive_verified_net_profit" if ledger["net_profit"] > 0
-                else "negative_verified_net_profit" if ledger["net_profit"] < 0
-                else "break_even_or_no_verified_profit"
-            ),
-            "cash_status": "positive_verified_cash" if ledger["cash_balance"] > 0
-                else "non_positive_verified_cash",
-            "expense_evidence_status": "verified_expenses_present"
-                if ledger["verified_expense_transaction_count"] else "no_verified_expense_history",
-            "history_status": "history_window_observed"
-                if (ledger["verified_history_days"] or 0) > 0 else "single_date_or_no_history_window",
-            "verified_history_days": ledger["verified_history_days"],
-            "verified_revenue_transaction_count": ledger["verified_revenue_transaction_count"],
-            "verified_expense_transaction_count": ledger["verified_expense_transaction_count"],
-            "warnings": [],
-        }
-        if ledger["net_profit"] <= 0:
-            financial_health["warnings"].append("sustainable_positive_profit_not_yet_demonstrated")
-        if ledger["cash_balance"] <= 0:
-            financial_health["warnings"].append("positive_cash_position_not_demonstrated")
-        if not ledger["verified_expense_transaction_count"]:
-            financial_health["warnings"].append("operating_cost_coverage_missing")
-        if (ledger["verified_history_days"] or 0) < 90:
-            financial_health["warnings"].append("less_than_90_days_of_separated_transaction_history")
+        financial_health = self.financial_health(project_id, ledger)
         blockers = []
         if ledger["verified_transaction_count"] < 3:
             blockers.append("insufficient_verified_transaction_history")
