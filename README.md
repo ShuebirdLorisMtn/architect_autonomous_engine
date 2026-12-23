@@ -121,7 +121,7 @@ Business creation is not a one-click opportunity promotion. The backend now requ
 
 ## Live activation requirements
 
-The review branch has implementation coverage across Phases 1–8, and its latest recorded GitHub Actions run passed compilation, unittest discovery and pytest (215 tests in each runner, including 17 subtests). These are automated code and deterministic sandbox checks; they do not establish that a live venture has been launched or transacted.
+The review branch has implementation coverage across Phases 1–8, and its latest recorded GitHub Actions run passed compilation, unittest discovery and pytest (237 tests in each runner, including 29 subtests). These are automated code and deterministic sandbox checks; they do not establish that a live venture has been launched or transacted.
 
 The following owner-controlled activation work remains before real-world operation:
 
