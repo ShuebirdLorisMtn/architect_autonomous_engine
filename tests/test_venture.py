@@ -315,6 +315,28 @@ class VentureFoundationTests(unittest.TestCase):
                     score_bootstrap_fit({**base, key: value}, evidence, verified)
 
 
+    def test_opportunity_fit_is_persisted_and_exposed_in_portfolio(self):
+        opportunity = self.repo.create_opportunity(
+            "Portfolio fit candidate", "A sourced customer problem",
+            "Target customers", "United States",
+        )
+        records, _ = self.add_build_readiness_evidence(opportunity["id"])
+        profile = {key: 75 for key in OPPORTUNITY_FIT_DIMENSIONS}
+        refs = {key: [records["buyer_one"]] for key in OPPORTUNITY_FIT_DIMENSIONS}
+        assessment = self.repo.assess(opportunity["id"], {
+            "opportunity_fit": profile,
+            "opportunity_fit_evidence": refs,
+        })
+        self.assertEqual(assessment["opportunity_fit"]["status"], "rankable")
+        self.assertEqual(assessment["opportunity_fit"]["score"], 75)
+        portfolio_item = next(
+            item for item in self.repo.opportunities()
+            if item["id"] == opportunity["id"]
+        )
+        self.assertEqual(
+            portfolio_item["assessments"][0]["opportunity_fit"]["score"], 75
+        )
+
     def test_opportunity_fit_requires_verified_evidence_for_every_dimension(self):
         from architect.venture import score_opportunity_fit, OPPORTUNITY_FIT_DIMENSIONS
         profile = {key: 80 for key in OPPORTUNITY_FIT_DIMENSIONS}
