@@ -318,6 +318,8 @@ class WorkPackageRepository:
                 raise ValueError("Work package not found")
             if row["status"] not in ("queued", "failed", "revision_required"):
                 raise ValueError("Only queued, failed, or revision-required work can be reassigned; running and terminal work are protected")
+            if row["status"] == "failed" and row["attempt_count"] >= row["max_attempts"]:
+                raise ValueError("Maximum work-package attempts exhausted; reassignment cannot reset the retry budget")
             previous = row["lead_agent"]
             if previous == new_lead_agent:
                 raise ValueError("New lead must differ from the current lead")
