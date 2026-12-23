@@ -436,20 +436,29 @@ class DemandRepository:
                 "FROM demand_experiments WHERE opportunity_id=? ORDER BY created_at",
                 (opportunity_id,),
             ).fetchall()
+            workspace = None
+            if "demand_opportunity_workspaces" in tables:
+                workspace = db.execute(
+                    "SELECT project_id FROM demand_opportunity_workspaces WHERE opportunity_id=?",
+                    (opportunity_id,),
+                ).fetchone()
             business = None
             if "venture_businesses" in tables:
                 business = db.execute(
                     "SELECT project_id,name,stage,scale_type FROM venture_businesses "
                     "WHERE opportunity_id=?", (opportunity_id,)
                 ).fetchone()
-            if business:
+            expected_project = business["project_id"] if business else (
+                workspace["project_id"] if workspace else None
+            )
+            if expected_project:
                 mismatched = [
                     row["id"] for row in experiments
-                    if row["project_id"] != business["project_id"]
+                    if row["project_id"] != expected_project
                 ]
                 if mismatched:
                     raise PermissionError(
-                        "Demand evidence includes experiments outside the opportunity's operating workspace"
+                        "Demand evidence includes experiments outside the opportunity's isolated workspace"
                     )
             experiment_summaries = []
             total_views = total_leads = total_paid = 0
