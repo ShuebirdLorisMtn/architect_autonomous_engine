@@ -140,6 +140,42 @@ class CommerceTests(unittest.TestCase):
         )
         self.assertEqual(service.ledger.summary(self.project["id"])["gross_revenue"],25.0)
 
+    def test_cumulative_partial_refunds_reconcile_only_new_delta(self):
+        payment=self.stripe_event("evt-refund-payment","payment_intent.succeeded",{
+            "metadata":{"project_id":self.project["id"],"order_id":self.order["id"]},
+            "amount_received":5000,"currency":"usd",
+        })
+        self.send_stripe(payment)
+        first=self.stripe_event("evt-refund-partial","charge.refunded",{
+            "metadata":{"project_id":self.project["id"],"order_id":self.order["id"]},
+            "amount_refunded":2000,"currency":"usd",
+        })
+        partial=self.send_stripe(first)
+        self.assertEqual(partial["order"]["state"],"paid")
+        self.assertEqual(partial["refund_reconciliation"]["new_refund_minor"],2000)
+        self.assertEqual(self.service.ledger.summary(self.project["id"])["refunds"],20.0)
+        final=self.stripe_event("evt-refund-final","charge.refunded",{
+            "metadata":{"project_id":self.project["id"],"order_id":self.order["id"]},
+            "amount_refunded":5000,"currency":"usd",
+        })
+        completed=self.send_stripe(final)
+        self.assertEqual(completed["order"]["state"],"refunded")
+        self.assertEqual(completed["refund_reconciliation"]["new_refund_minor"],3000)
+        self.assertEqual(self.service.ledger.summary(self.project["id"])["refunds"],50.0)
+        repeated=self.stripe_event("evt-refund-repeat","charge.refunded",{
+            "metadata":{"project_id":self.project["id"],"order_id":self.order["id"]},
+            "amount_refunded":5000,"currency":"usd",
+        })
+        replay=self.send_stripe(repeated)
+        self.assertEqual(replay["ledger"]["status"],"no_new_refund_delta")
+        self.assertEqual(self.service.ledger.summary(self.project["id"])["refunds"],50.0)
+        excessive=self.stripe_event("evt-refund-excess","charge.refunded",{
+            "metadata":{"project_id":self.project["id"],"order_id":self.order["id"]},
+            "amount_refunded":6000,"currency":"usd",
+        })
+        with self.assertRaisesRegex(ValueError,"cannot exceed the original order total"):
+            self.send_stripe(excessive)
+
     def test_stripe_signature_rejects_stale_timestamp_and_forgery(self):
         body=self.stripe_event("evt-stale","payment_intent.succeeded",{
             "metadata":{"project_id":self.project["id"],"order_id":self.order["id"]},
