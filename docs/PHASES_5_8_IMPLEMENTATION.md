@@ -153,3 +153,7 @@ approval and ActionGateway.
 ## Evidence-referenced opportunity comparison
 
 Opportunity assessments can include an eight-dimension weighted fit score covering buyer demand, market access, unit economics, delivery feasibility, competitive advantage, capital efficiency, transferability, and risk control. The weights total 100. Every dimension requires a finite 0–100 analyst assessment and at least one independently verified evidence reference. Missing dimensions or references suppress the score rather than treating unknown values as zero. This is an advisory comparison only: it does not prove demand or profitability, approve construction, authorize spending, or replace the separate build-readiness and owner-review gates.
+
+## Demand evidence semantics
+
+Demand experiment summaries deliberately separate verified email leads from paid preorders. A one-time email verification proves control of a reachable email address and is recorded as a verified lead; it does not establish willingness to pay or a paying customer. Only independently verified paid-preorder events contribute to the paid-preorder rate and the `paid_demand_evidence` status. Page views, unverified waitlist events, search volume and CPC remain non-demand signals. The legacy `verified_conversion_rate_pct` field is retained for compatibility but now reports the stricter paid-preorder rate; consumers should prefer the explicit `verified_lead_rate_pct` and `paid_preorder_rate_pct` fields.
