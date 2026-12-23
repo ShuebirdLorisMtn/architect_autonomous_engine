@@ -643,6 +643,7 @@ class VentureFoundationTests(unittest.TestCase):
         result = self.repo.assess(opp["id"], {"market_size": "unknown"})
         self.assertEqual(result["decision"], "defer")
         self.assertEqual(result["status"], "insufficient_evidence")
+        self.assertEqual(result["opportunity_fit"]["status"], "not_assessed")
 
 
 if __name__ == "__main__":
