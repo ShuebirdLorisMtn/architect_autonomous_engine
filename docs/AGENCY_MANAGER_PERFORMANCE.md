@@ -112,3 +112,17 @@ request is safe; reusing the key for a different request is rejected.
 This is a controlled internal assignment operation only. It cannot stop a
 worker process, alter owner trust, authorize an external action, or bypass
 ActionGateway.
+
+## Opportunity research triage
+
+The Agency Manager also exposes a read-only portfolio view at
+`GET /api/agency-manager/opportunity-board`. It summarizes each persisted
+opportunity's evidence count, reachable sources, verified claims, latest
+assessment, build-readiness blockers, and recommended next internal step.
+The dashboard displays this beside the public-signal and opportunity pipeline.
+
+Recommendations distinguish collecting sourced evidence, checking source
+reachability, reviewing unverified claims, running an assessment, resolving
+readiness blockers, requesting owner review, and handling an already-approved
+build. The board never creates evidence, verifies claims, approves an
+assessment, authorizes a build, or performs external actions.
