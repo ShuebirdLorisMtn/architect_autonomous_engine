@@ -86,6 +86,10 @@ Business creation is not a one-click opportunity promotion. The backend now requ
 
 - `GET /api/status`
 - `GET /api/opportunities`
+- `GET /api/agency-manager/opportunity-board` — read-only portfolio triage for evidence, assessments, and owner-review blockers.
+- `GET /api/agency-manager/board` — read-only specialist queue and capacity diagnostics.
+- `POST /api/work-packages/<id>/resolve-stalled` — mark a stale worker failed only after manager inspection with a reason and evidence reference; does not restart the worker.
+- `POST /api/work-packages/<id>/reassign` — audited, idempotent manager handoff for eligible non-running work.
 - `POST /api/opportunities` — intentionally disabled; public market signals cannot be manually promoted into opportunities.
 - `POST /api/opportunities/<id>/evidence` — attach source evidence
 - `POST /api/opportunities/<id>/evidence/<evidence_id>/verify` — safely check public HTTPS reachability and capture page metadata; this does not verify the claim.
