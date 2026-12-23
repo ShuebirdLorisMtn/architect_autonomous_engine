@@ -121,3 +121,28 @@ The sandbox lifecycle is verified; live production operation is not claimed. Bef
 7. Configure search-intent and social/ad providers; CPC/traffic feeds remain intent signals and never become demand proof without verified conversions.
 
 Provider adapters use a common pinned-HTTPS client for configurable endpoints; several vendor-specific workflows still require the relevant provider account, endpoint contract and credential. The tests use deterministic transports and do not make real purchases, deploy real infrastructure, email customers or create revenue. Data-room exports are JSON manifests with evidence hashes, not a ZIP archive or legal/valuation opinion.
+
+## Agency Manager oversight additions
+
+The later supervisor work adds two read-only coordination views and controlled
+internal management operations:
+
+- `GET /api/agency-manager/board` reports ready, blocked, review, revision,
+  retryable-failed, exhausted, stalled, and capacity-conflict work.
+- `GET /api/agency-manager/opportunity-board` reports opportunity evidence,
+  claim verification, assessment status, readiness blockers, and next research
+  or owner-review steps.
+- `POST /api/work-packages/{id}/reassign` performs an audited, idempotent
+  lead handoff only for eligible non-running packages. It preserves task scope
+  and cannot reset the attempt budget.
+- `POST /api/work-packages/{id}/resolve-stalled` records an evidence-backed
+  manager inspection and marks stale work failed. The scheduler no longer
+  automatically requeues a stale `in_progress` task; a retry is separate and
+  remains within the attempt budget.
+
+Evidence intake now rejects non-finite confidence values, invalid ISO-8601
+observation dates, and unsafe or malformed source URLs. Claim verification is
+bound to the exact evidence source URL and latest structured fetch, and rejects
+malformed SHA-256/record/field provenance. These controls improve integrity;
+they do not turn source reachability into proof of a claim or bypass owner
+approval and ActionGateway.
