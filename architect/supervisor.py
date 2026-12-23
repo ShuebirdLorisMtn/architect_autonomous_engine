@@ -68,8 +68,8 @@ class AgencyManagerSupervisor:
                 if not item.get("latest_fetch_status")
             ]
             if opportunity.get("stage") == "approved_to_build":
-                action = "owner_authorized_build_review"
-                reason = "Opportunity has passed assessment approval; build still requires its separate owner authorization."
+                action = "request_separate_build_approval"
+                reason = "Opportunity has passed assessment approval; business creation still requires separate owner authorization."
             elif not evidence:
                 action = "collect_sourced_evidence"
                 reason = "No evidence records are attached; do not plan a business from an unsupported lead."
