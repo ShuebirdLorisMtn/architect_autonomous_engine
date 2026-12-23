@@ -152,6 +152,33 @@ class AgentPerformanceTests(unittest.TestCase):
                 "audit:shared-43", "Chief Architect")
 
 
+    def test_recognition_and_management_actions_are_idempotent_per_evidence(self):
+        first = self.repo.record_recognition(
+            "Market Research", "quality", "Accepted research artifact",
+            "work-package:review-100", "Agency Manager",
+        )
+        repeated = self.repo.record_recognition(
+            "Market Research", "quality", "Accepted research artifact",
+            "work-package:review-100", "Agency Manager",
+        )
+        self.assertEqual(first, repeated)
+        self.assertEqual(self.repo.profile("Market Research")["recognition_count"], 1)
+        action = self.repo.record_management_action(
+            "Market Research", "coach", "Improve source-backed reasoning",
+            "work-package:review-100", "Agency Manager",
+        )
+        repeated_action = self.repo.record_management_action(
+            "Market Research", "coach", "Improve source-backed reasoning",
+            "work-package:review-100", "Agency Manager",
+        )
+        self.assertEqual(action["id"], repeated_action["id"])
+        self.assertEqual(self.repo.profile("Market Research")["management_action_count"], 1)
+        with self.assertRaises(ValueError):
+            self.repo.record_recognition(
+                "Market Research", "quality", "Different claim for same evidence",
+                "work-package:review-100", "Agency Manager",
+            )
+
     def test_internal_work_package_reviews_are_recorded_without_claiming_real_world_results(self):
         first = self.repo.record_work_outcome(
             "Market Research", "Business Strategy", "work-package-1",
