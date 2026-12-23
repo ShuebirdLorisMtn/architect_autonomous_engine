@@ -752,6 +752,45 @@ class ArchitectPlatformTests(unittest.TestCase):
         self.assertIn("Industry condition report", artifact)
         self.assertIn("do not verify the underlying claims", artifact)
 
+    def test_agency_manager_coaching_history_is_injected_into_next_assignment(self):
+        class CaptureModel:
+            connected = True
+            base = "http://127.0.0.1:11434"
+            def __init__(self):
+                self.prompts = []
+            def complete(self, system, prompt, timeout=90):
+                self.prompts.append(prompt)
+                return "A revised, evidence-conscious research draft."
+
+        opportunity = self.manager.venture.create_opportunity(
+            "Regional maintenance service gap",
+            "Operators report long service delays",
+            "Regional equipment operators",
+            "Southeastern United States",
+        )
+        self.manager.venture.add_evidence(
+            opportunity["id"], "Industry report", "https://agency.example/report",
+            "2026-12-16T00:00:00Z", "Report documents a service backlog",
+            "observation", 0.8,
+        )
+        plan = self.manager.opportunity_planner.plan(opportunity["id"])
+        research = next(p for p in plan["work_packages"] if p["lead_agent"] == "research")
+        for index, accepted in enumerate([True, False, False], start=1):
+            self.manager.performance.record_work_outcome(
+                "Market Research", "Business Strategy",
+                "prior-review-" + str(index), accepted,
+                3 if accepted else 1, 3, "Prior independent artifact review.",
+            )
+        capture = CaptureModel()
+        research_agent = next(a for a in self.manager.agents if a.key == "research")
+        research_agent.model = capture
+        result = self.manager.execute_work_package(research["id"])
+        self.assertEqual(result["status"], "submitted_for_independent_review")
+        self.assertIn("MANAGER COACHING", capture.prompts[0])
+        self.assertIn("prior independent artifact review", capture.prompts[0])
+        self.assertIn("external_permissions_changed", capture.prompts[0])
+        self.assertIn("false", capture.prompts[0].lower())
+
     def test_autonomous_queue_runs_only_on_loopback_model(self):
         remote = OfflineModel()
         remote.connected = True
