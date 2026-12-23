@@ -175,7 +175,7 @@ class BusinessContinuityTests(unittest.TestCase):
     def test_recorded_allocation_requires_reconciliation_and_evidence(self):
         self.activate_business()
         inputs = dict(
-            net_profit=1000, taxes_due=0, debt_obligations=0,
+            taxes_due=0, debt_obligations=0,
             working_capital_need=0, maintenance_and_capex=0,
             reserve_contribution=0,
         )
