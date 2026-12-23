@@ -1,5 +1,6 @@
 """Persistent, evidence-auditable work allocation for the specialist team."""
 import json
+import math
 import sqlite3
 import uuid
 from datetime import datetime, timezone
@@ -285,7 +286,7 @@ class WorkPackageRepository:
             age_limit = float(stale_after_seconds)
         except (TypeError, ValueError) as exc:
             raise ValueError("Stale timeout must be at least 30 seconds") from exc
-        if age_limit < 30:
+        if not math.isfinite(age_limit) or age_limit < 30:
             raise ValueError("Stale timeout must be at least 30 seconds")
         if not reason or not evidence_ref or not actor:
             raise ValueError("Inspection reason, evidence reference, and actor are required")
