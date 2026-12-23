@@ -179,6 +179,18 @@ class WorkPackageTests(unittest.TestCase):
                 package["id"], "operations", "Reason B", "evidence://b", "same-key",
             )
 
+    def test_reassignment_cannot_reset_exhausted_retry_budget(self):
+        package = self.make(max_attempts=1)
+        self.repo.start(package["id"])
+        self.repo.fail(package["id"], "research", "Execution failed")
+        with self.assertRaisesRegex(ValueError, "cannot reset the retry budget"):
+            self.repo.reassign(
+                package["id"], "finance", "New specialist available",
+                "incident://retry-exhausted", "retry-exhausted-key",
+            )
+        self.assertEqual(self.repo.get(package["id"])["status"], "failed")
+        self.assertEqual(self.repo.get(package["id"])["attempt_count"], 1)
+
     def test_reassignment_rejects_agent_with_active_work_and_unknown_roles(self):
         active = self.make()
         self.repo.start(active["id"])
