@@ -52,3 +52,9 @@ Management decisions can record coaching, reduced responsibility, restored respo
 - No agent-versus-agent ranking.
 - No automatic spending, publishing, contracting, deployment, or other external permissions from a performance score.
 - A performance record is not proof that a business is viable or sale-ready.
+
+## Automatic work-package outcome ledger
+
+Every completed independent work-package review now records an immutable internal outcome for the accountable lead: reviewer, acceptance decision, number of acceptance criteria passed, total criteria, and review notes. The record is keyed uniquely by work-package ID so retries cannot double-count or rewrite an outcome.
+
+Agent profiles expose reviewed-work count, accepted count, revision-required count, acceptance rate, and the latest review. These are internal artifact-quality measures only. They are deliberately separate from scored evaluations and independently verified real-world results: an accepted research artifact does not prove demand, revenue, supplier reliability, or business performance. These records do not automatically change responsibility, trust tier, or external-action permissions.
