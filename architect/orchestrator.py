@@ -14,6 +14,7 @@ from .store import Store
 from .performance import AgentPerformanceRepository
 from .venture import VentureRepository
 from .workflow import WorkPackageRepository, OpportunityWorkPlanner
+from .supervisor import AgencyManagerSupervisor
 from .business_lifecycle import BusinessContinuityRepository
 from .market_participants import MarketParticipantRepository
 from .domains import registrable_domain
@@ -56,6 +57,7 @@ class AgencyManager:
         self.store=store or Store()
         self.venture=VentureRepository(self.store.path)
         self.work_packages=WorkPackageRepository(self.store.path)
+        self.supervisor=AgencyManagerSupervisor(self.work_packages)
         self.performance=AgentPerformanceRepository(self.store.path)
         self.opportunity_planner=OpportunityWorkPlanner(self.venture,self.work_packages)
         self.business_continuity=BusinessContinuityRepository(self.store.path)
