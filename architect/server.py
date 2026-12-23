@@ -703,6 +703,13 @@ def make_handler(manager):
                 if self.path.startswith("/api/work-packages/") and self.path.endswith("/execute"):
                     wid=self.path.split("/")[-2]
                     return self.send_json(manager.execute_work_package(wid),201)
+                if self.path.startswith("/api/work-packages/") and self.path.endswith("/reassign"):
+                    wid=self.path.split("/")[-2]
+                    item=manager.work_packages.reassign(
+                        wid, data.get("new_lead_agent"), data.get("reason"),
+                        data.get("evidence_ref"), data.get("idempotency_key"),
+                        actor="agency_manager")
+                    return self.send_json(item)
                 if self.path.startswith("/api/work-packages/") and self.path.endswith("/retry"):
                     wid=self.path.split("/")[-2]
                     return self.send_json(manager.work_packages.retry(wid),202)
