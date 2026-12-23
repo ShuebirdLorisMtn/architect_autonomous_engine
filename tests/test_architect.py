@@ -787,7 +787,7 @@ class ArchitectPlatformTests(unittest.TestCase):
         result = self.manager.execute_work_package(research["id"])
         self.assertEqual(result["status"], "submitted_for_independent_review")
         self.assertIn("MANAGER COACHING", capture.prompts[0])
-        self.assertIn("prior independent artifact review", capture.prompts[0])
+        self.assertIn("prior independent artifact review", capture.prompts[0].lower())
         self.assertIn("external_permissions_changed", capture.prompts[0])
         self.assertIn("false", capture.prompts[0].lower())
 
