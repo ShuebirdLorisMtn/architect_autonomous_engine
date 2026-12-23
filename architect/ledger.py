@@ -203,6 +203,68 @@ class LedgerRepository:
             """,(project_id,order_id,str(currency).upper())).fetchone()
         return int(row["refunded_minor"] or 0)
 
+    def period_summary(self, project_id, period, currency="USD"):
+        """Return period-bounded totals and transaction provenance from the immutable ledger."""
+        period = str(period or "").strip()
+        if len(period) == 7 and period[4] == "-" and period[:4].isdigit() and period[5:7].isdigit():
+            year, month = int(period[:4]), int(period[5:7])
+            if not 1 <= month <= 12:
+                raise ValueError("Period must be YYYY-MM or YYYY-QN")
+            start = f"{year:04d}-{month:02d}-01T00:00:00"
+            if month == 12:
+                end = f"{year + 1:04d}-01-01T00:00:00"
+            else:
+                end = f"{year:04d}-{month + 1:02d}-01T00:00:00"
+        elif len(period) == 7 and period[:4].isdigit() and period[4:6] == "-Q" and period[6] in "1234":
+            year, quarter = int(period[:4]), int(period[6])
+            month = (quarter - 1) * 3 + 1
+            start = f"{year:04d}-{month:02d}-01T00:00:00"
+            end_month = month + 3
+            end = (f"{year + 1:04d}-01-01T00:00:00" if end_month == 13
+                   else f"{year:04d}-{end_month:02d}-01T00:00:00")
+        else:
+            raise ValueError("Period must use YYYY-MM or YYYY-QN format")
+        currency = str(currency).upper()
+        with self.db() as db:
+            rows = db.execute("""
+                SELECT a.account_type,
+                       COALESCE(SUM(e.debit_minor),0) AS debits,
+                       COALESCE(SUM(e.credit_minor),0) AS credits
+                FROM ledger_transactions t
+                JOIN ledger_entries e ON e.transaction_id=t.id
+                JOIN ledger_accounts a ON a.id=e.account_id
+                WHERE t.project_id=? AND t.currency=? AND t.posted_at>=? AND t.posted_at<?
+                GROUP BY a.account_type
+            """, (project_id, currency, start, end)).fetchall()
+            transactions = db.execute("""
+                SELECT t.id,t.provider_event_id,t.event_type,t.posted_at,
+                       t.source_hash,t.verification_method
+                FROM ledger_transactions t
+                WHERE t.project_id=? AND t.currency=? AND t.posted_at>=? AND t.posted_at<?
+                ORDER BY t.posted_at,t.id
+            """, (project_id, currency, start, end)).fetchall()
+        totals = {row["account_type"]: row for row in rows}
+        def amount(account_type, side):
+            row = totals.get(account_type)
+            return int(row[side] or 0) / 100 if row else 0.0
+        gross = amount("income", "credits") - amount("income", "debits")
+        refunds = amount("contra_income", "debits") - amount("contra_income", "credits")
+        expenses = amount("expense", "debits") - amount("expense", "credits")
+        provenance = [{
+            "transaction_id": row["id"], "provider_event_id": row["provider_event_id"],
+            "event_type": row["event_type"], "posted_at": row["posted_at"],
+            "source_hash": row["source_hash"], "verification_method": row["verification_method"],
+        } for row in transactions]
+        return {
+            "project_id": project_id, "period": period, "currency": currency,
+            "gross_revenue": round(gross, 2), "refunds": round(refunds, 2),
+            "net_revenue": round(gross - refunds, 2),
+            "verified_expenses": round(expenses, 2),
+            "net_profit": round(gross - refunds - expenses, 2),
+            "transaction_count": len(provenance), "transactions": provenance,
+            "status": "verified_ledger" if provenance else "no_verified_transactions",
+        }
+
     def summary(self, project_id, currency="USD"):
         currency = str(currency).upper()
         with self.db() as db:
