@@ -820,7 +820,7 @@ class VentureRepository:
                 or parsed_url.username or parsed_url.password or port not in (None, 443)):
             raise ValueError("Source URLs must be public HTTPS URLs without credentials or custom ports")
         if parsed_url.fragment:
-            raise ValueError("Source URLs must not contain fragments")
+            raise ValueError("Source URLs must be public HTTPS URLs without fragments")
         try:
             datetime.fromisoformat(observed_at.replace("Z", "+00:00"))
         except ValueError as exc:
