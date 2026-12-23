@@ -11,6 +11,7 @@ import math
 import sqlite3
 import uuid
 from datetime import datetime, timezone
+from urllib.parse import urlparse
 from pathlib import Path
 from .domains import registrable_domain
 
@@ -802,8 +803,28 @@ class VentureRepository:
         source_url = _text(source_url, "source_url")
         observed_at = _text(observed_at, "observed_at")
         claim = _text(claim, "claim")
-        if not 0 <= float(confidence) <= 1:
-            raise ValueError("confidence must be between 0 and 1")
+        if isinstance(confidence, bool):
+            raise ValueError("confidence must be a finite number between 0 and 1")
+        try:
+            confidence = float(confidence)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("confidence must be a finite number between 0 and 1") from exc
+        if not math.isfinite(confidence) or not 0 <= confidence <= 1:
+            raise ValueError("confidence must be a finite number between 0 and 1")
+        parsed_url = urlparse(source_url)
+        try:
+            port = parsed_url.port
+        except ValueError as exc:
+            raise ValueError("Source URLs must be public HTTPS URLs without credentials or custom ports") from exc
+        if (parsed_url.scheme.lower() != "https" or not parsed_url.hostname
+                or parsed_url.username or parsed_url.password or port not in (None, 443)):
+            raise ValueError("Source URLs must be public HTTPS URLs without credentials or custom ports")
+        if parsed_url.fragment:
+            raise ValueError("Source URLs must not contain fragments")
+        try:
+            datetime.fromisoformat(observed_at.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError("observed_at must be a valid ISO-8601 date or timestamp") from exc
         if evidence_type not in (
             "observation", "estimate", "hypothesis", "counter_evidence", "public_data",
             "quote", "financial_record", "actual_transaction", "operational_test",
@@ -816,7 +837,7 @@ class VentureRepository:
                 raise ValueError("Opportunity not found")
             c.execute("INSERT INTO opportunity_evidence VALUES(?,?,?,?,?,?,?,?)",
                       (eid, opportunity_id, source_name, source_url, observed_at, claim,
-                       evidence_type, float(confidence)))
+                       evidence_type, confidence))
         return eid
 
     def verify_evidence_source(self, opportunity_id, evidence_id, verifier=None):
