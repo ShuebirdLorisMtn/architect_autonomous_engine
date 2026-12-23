@@ -53,6 +53,15 @@ Management decisions can record coaching, reduced responsibility, restored respo
 - No automatic spending, publishing, contracting, deployment, or other external permissions from a performance score.
 - A performance record is not proof that a business is viable or sale-ready.
 
+
+## Operational coaching and recognition
+
+Before a specialist executes the next queued deliverable, the Agency Manager includes that role's recent independent review history and current management guidance in the task context. Repeated revision-required outcomes add explicit coaching instructions: smaller verifiable sections, direct treatment of prior failures, evidence discipline, and a pre-submission criterion check. A sustained record of accepted work encourages initiative and useful creativity within the assigned scope; it does not authorize scope expansion or external actions.
+
+After an accepted review, the manager records quality recognition against the work-package evidence. Creativity or initiative recognition is awarded only when the package contains an explicit criterion for that dimension and the independent review accepts the work. Repeated poor reviews can create idempotent coaching and reduced-internal-scope management records. Sustained accepted work can create an expanded-internal-scope recommendation. Replaying the same evidence cannot create duplicate recognition or management decisions.
+
+These are internal task-management controls. They do not change ActionGateway permissions, approve spending, publish content, sign contracts, deploy systems, or override owner approval. A work artifact review remains distinct from verified business outcomes.
+
 ## Automatic work-package outcome ledger
 
 Every completed independent work-package review now records an immutable internal outcome for the accountable lead: reviewer, acceptance decision, number of acceptance criteria passed, total criteria, and review notes. The record is keyed uniquely by work-package ID so retries cannot double-count or rewrite an outcome.
