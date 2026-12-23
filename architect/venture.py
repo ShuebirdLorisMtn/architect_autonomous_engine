@@ -1361,6 +1361,7 @@ class VentureRepository:
                 assessment["decision"] = payload.get("decision")
                 assessment["build_readiness"] = payload.get("build_readiness")
                 assessment["bootstrap_fit"] = payload.get("bootstrap_fit")
+                assessment["opportunity_fit"] = payload.get("opportunity_fit")
                 assessment["reason"] = payload.get("reason")
                 result["assessments"].append(assessment)
             return result
