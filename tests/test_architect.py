@@ -791,6 +791,59 @@ class ArchitectPlatformTests(unittest.TestCase):
         self.assertIn("external_permissions_changed", capture.prompts[0])
         self.assertIn("false", capture.prompts[0].lower())
 
+    def test_accepted_creative_work_is_recognized_by_evidence_and_reviewer(self):
+        class ReviewModel:
+            connected = True
+            base = "http://127.0.0.1:11434"
+            def complete(self, system, prompt, timeout=90):
+                criteria_text = prompt.split("Acceptance criteria: ", 1)[1].split("\\nSubmitted artifact:", 1)[0]
+                criteria = json.loads(criteria_text)
+                return json.dumps({
+                    "decision": "accept",
+                    "criteria": [
+                        {"criterion": item, "passed": True, "reason": "The artifact demonstrates this criterion."}
+                        for item in criteria
+                    ],
+                    "blockers": [],
+                    "summary": "All internal artifact criteria are demonstrated.",
+                })
+
+        opportunity = self.manager.venture.create_opportunity(
+            "Creative distribution opportunity",
+            "A narrow buyer segment is underserved",
+            "A specific buyer segment",
+            "United States",
+        )
+        self.manager.venture.add_evidence(
+            opportunity["id"], "Industry report", "https://agency.example/report",
+            "2026-12-16T00:00:00Z", "The report identifies a possible segment",
+            "observation", 0.7,
+        )
+        package = self.manager.work_packages.create(
+            project_id="opportunity:" + opportunity["id"],
+            objective="Create differentiated creative concepts",
+            deliverable="Original campaign concepts",
+            acceptance_criteria=[
+                "Original creative concepts are useful and audience-appropriate",
+                "The specialist demonstrates initiative by identifying an overlooked angle",
+            ],
+            lead_agent="content",
+            reviewer_agent="brand",
+        )
+        content_agent = next(a for a in self.manager.agents if a.key == "content")
+        content_agent.model = OfflineModel()
+        submitted = self.manager.execute_work_package(package["id"])
+        self.assertEqual(submitted["status"], "submitted_for_independent_review")
+        self.manager.model = ReviewModel()
+        reviewed = self.manager.execute_work_package_review(package["id"])
+        self.assertEqual(reviewed["status"], "accepted")
+        profile = self.manager.performance.profile("Content & Creative")
+        self.assertEqual(profile["accepted_work_packages"], 1)
+        self.assertEqual(profile["recognition_count"], 3)
+        categories = {item["category"] for item in self.manager.performance.recognitions("Content & Creative")}
+        self.assertEqual(categories, {"quality", "creativity", "initiative"})
+        self.assertEqual(profile["verified_outcomes"], 0)
+
     def test_autonomous_queue_runs_only_on_loopback_model(self):
         remote = OfflineModel()
         remote.connected = True
