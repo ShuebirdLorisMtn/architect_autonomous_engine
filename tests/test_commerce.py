@@ -43,6 +43,27 @@ class CommerceTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_operating_summary_separates_order_pipeline_from_ledger_profit(self):
+        summary=self.service.repository.operating_summary(self.project["id"])
+        self.assertEqual(summary["total_orders"],1)
+        self.assertEqual(summary["created_orders"],1)
+        self.assertEqual(summary["provider_confirmed_orders"],0)
+        self.assertEqual(summary["fulfilled_order_value"],0)
+        self.assertIn("not recognized revenue or profit",summary["interpretation"])
+
+        self.authorize()
+        paid=self.stripe_event("evt-summary-paid","payment_intent.succeeded",{
+            "metadata":{"project_id":self.project["id"],"order_id":self.order["id"]},
+            "amount_received":5000,"currency":"usd",
+        })
+        self.send_stripe(paid)
+        summary=self.service.repository.operating_summary(self.project["id"])
+        self.assertEqual(summary["provider_confirmed_orders"],1)
+        self.assertEqual(summary["paid_not_fulfilling_orders"],1)
+        self.assertEqual(summary["paid_not_fulfilling_value"],50.0)
+        self.assertEqual(summary["fulfilled_orders"],0)
+        self.assertEqual(summary["verified_provider_event_count"],2)
+
     def stripe_event(self, event_id, event_type, obj):
         return json.dumps({"id":event_id, "type":event_type,
                            "data":{"object":obj}}, sort_keys=True).encode()
