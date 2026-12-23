@@ -76,6 +76,8 @@ class ExitReadinessTests(unittest.TestCase):
         self.assertFalse(assessment["sale_ready"])
         room = self.exit.build_data_room(self.business_id)
         self.assertEqual(room["manifest"]["ledger_summary"]["gross_revenue"], 300.0)
+        self.assertEqual(room["manifest"]["financial_health"]["expense_evidence_status"],"verified_expenses_present")
+        self.assertEqual(room["manifest"]["financial_health"]["profitability_status"],"positive_verified_net_profit")
         self.assertEqual(room["manifest"]["ledger_summary"]["monthly_performance_periods"],1)
         self.assertEqual(room["manifest"]["ledger_summary"]["monthly_performance"][0]["gross_revenue"],300.0)
         self.assertEqual(room["manifest"]["ledger_summary"]["monthly_performance"][0]["net_profit"],290.0)
