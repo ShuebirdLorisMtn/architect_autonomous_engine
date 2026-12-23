@@ -74,6 +74,26 @@ class DemandRepository:
                           approved_test_budget_minor=0):
         if not self.store.project(project_id):
             raise ValueError("Project not found")
+        if opportunity_id is not None:
+            if not isinstance(opportunity_id, str) or not opportunity_id.strip():
+                raise ValueError("Opportunity ID must be a non-empty string")
+            with self.db() as db:
+                tables = {
+                    row["name"] for row in db.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table'"
+                    ).fetchall()
+                }
+                if "opportunities" not in tables or not db.execute(
+                    "SELECT 1 FROM opportunities WHERE id=?", (opportunity_id,)
+                ).fetchone():
+                    raise ValueError("Demand experiment opportunity does not exist")
+                if "venture_businesses" in tables:
+                    business = db.execute(
+                        "SELECT project_id FROM venture_businesses WHERE opportunity_id=?",
+                        (opportunity_id,),
+                    ).fetchone()
+                    if business and business["project_id"] and business["project_id"] != project_id:
+                        raise PermissionError("Demand experiment project does not match the opportunity's operating workspace")
         if experiment_type not in ("waitlist", "pre_sale", "paid_micro_test", "cpc_intent"):
             raise ValueError("Unsupported demand experiment type")
         parsed = urlparse(str(landing_page_url or "").strip())
