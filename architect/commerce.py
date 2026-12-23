@@ -994,11 +994,12 @@ class CommerceService:
             )
         if refund_reconciliation is not None:
             result["refund_reconciliation"] = refund_reconciliation
-        if verified and ledger_amount > 0:
-            ledger_result = self.ledger.post_verified_event(verified)
+        if verified:
+            if ledger_amount > 0:
+                ledger_result = self.ledger.post_verified_event(verified)
+            else:
+                ledger_result = {"status":"no_new_refund_delta","provider_event_id":event_id}
             result["ledger"] = ledger_result
-        elif refund_reconciliation is not None:
-            result["ledger"] = {"status":"no_new_refund_delta","provider_event_id":event_id}
             if ledger_result.get("status") == "posted" and self.crm:
                 if ledger_type == "provider_receipt":
                     if verified.expense_category.startswith("ad_spend") and verified.attribution_campaign:
