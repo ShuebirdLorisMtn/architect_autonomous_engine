@@ -258,7 +258,7 @@ class ArchitectPlatformTests(unittest.TestCase):
                     "requested_url": url, "final_url": url,
                     "domain": url.split("/")[2], "fetched_at": "2026-12-17T00:00:00Z",
                     "http_status": 200, "content_type": "text/html",
-                    "content_sha256": "source-hash", "status": "reachable_dataset",
+                    "content_sha256": "a" * 64, "status": "reachable_dataset",
                     "record_count": 2, "field_names": ["record", "claim"],
                     "page_title": "Public source report", "page_description": "Source summary",
                     "canonical_url": url, "excerpt": "Structured source records supporting the supplied evidence claim.", "error": None,
