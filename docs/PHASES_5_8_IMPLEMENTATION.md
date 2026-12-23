@@ -157,3 +157,5 @@ Opportunity assessments can include an eight-dimension weighted fit score coveri
 ## Demand evidence semantics
 
 Demand experiment summaries deliberately separate verified email leads from paid preorders. A one-time email verification proves control of a reachable email address and is recorded as a verified lead; it does not establish willingness to pay or a paying customer. Only independently verified paid-preorder events contribute to the paid-preorder rate and the `paid_demand_evidence` status. Page views, unverified waitlist events, search volume and CPC remain non-demand signals. The legacy `verified_conversion_rate_pct` field is retained for compatibility but now reports the stricter paid-preorder rate; consumers should prefer the explicit `verified_lead_rate_pct` and `paid_preorder_rate_pct` fields.
+
+Demand experiments also require an existing opportunity record when an opportunity ID is supplied. Once an opportunity has an operating business workspace, experiment creation rejects any project/workspace mismatch; experiments cannot be attached to a different operating business by supplying an unrelated project ID.
