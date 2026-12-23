@@ -29,28 +29,6 @@ def _now():
     return datetime.now(timezone.utc).isoformat()
 
 
-def verify_stripe_signature(raw_body, signature_header, secret, tolerance=300, now=None):
-    if not secret or not isinstance(raw_body, bytes) or not signature_header:
-        raise ValueError("Webhook signing secret, raw body and Stripe-Signature header are required")
-    parts = {}
-    for part in signature_header.split(","):
-        if "=" in part:
-            key, value = part.split("=", 1)
-            parts.setdefault(key.strip(), []).append(value.strip())
-    try:
-        timestamp = int(parts["t"][0])
-    except (KeyError, ValueError, IndexError):
-        raise ValueError("Malformed Stripe-Signature header")
-    current = int(time.time() if now is None else now)
-    if abs(current - timestamp) > int(tolerance):
-        raise ValueError("Stripe webhook timestamp is outside the allowed replay window")
-    signed = str(timestamp).encode("ascii") + b"." + raw_body
-    expected = hmac.new(secret.encode("utf-8"), signed, hashlib.sha256).hexdigest()
-    if not any(hmac.compare_digest(expected, candidate) for candidate in parts.get("v1", [])):
-        raise ValueError("Invalid Stripe webhook signature")
-    return hashlib.sha256(raw_body).hexdigest()
-
-
 def verify_stripe_signature(raw_body, signature_header, secret, tolerance_seconds=300, now=None):
     if not secret:
         raise PermissionError("Stripe webhook secret is not configured")
