@@ -340,8 +340,8 @@ class BusinessContinuityRepository:
         return records
 
     def record_period_allocation(
-        self, business_id, period, *, reconciliation_confirmed=False,
-        evidence_ref=None, **financial_inputs
+        self, business_id, period, *, ledger_project_id=None,
+        reconciliation_confirmed=False, evidence_ref=None, **financial_inputs
     ):
         if not period:
             raise ValueError("Financial period is required")
@@ -355,6 +355,17 @@ class BusinessContinuityRepository:
             raise ValueError("Business continuity profile not found")
         if profile["operating_status"] != "operating":
             raise ValueError("Financial allocations require an operating business")
+        if not ledger_project_id:
+            raise ValueError("A linked operating-workspace project ID is required")
+        if "net_profit" in financial_inputs:
+            raise ValueError("Net profit must be derived from the verified ledger, not supplied")
+        from .ledger import LedgerRepository
+        ledger_period = LedgerRepository(self.path).period_summary(ledger_project_id, period)
+        if ledger_period["status"] != "verified_ledger":
+            raise ValueError("No verified ledger transactions exist for this business and period")
+        if ledger_period["currency"] != "USD":
+            raise ValueError("Allocation currently requires USD ledger evidence")
+        financial_inputs["net_profit"] = ledger_period["net_profit"]
         allocation = calculate_profit_allocation(
             **financial_inputs, reinvestment_rate=profile["reinvestment_rate"]
         )
@@ -363,6 +374,8 @@ class BusinessContinuityRepository:
             **financial_inputs,
             "reconciliation_confirmed": True,
             "evidence_ref": evidence_ref,
+            "ledger_project_id": ledger_project_id,
+            "ledger_period": ledger_period,
         }
         with self._db() as db:
             existing = db.execute(
@@ -378,7 +391,7 @@ class BusinessContinuityRepository:
             )
         return {
             "id": record_id, "business_id": business_id, "period": period,
-            "evidence_ref": evidence_ref, **allocation,
+            "evidence_ref": evidence_ref, "ledger_period": ledger_period, **allocation,
         }
 
 
