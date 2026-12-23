@@ -318,6 +318,8 @@ def make_handler(manager):
                 return self.send_json(manager.business_continuity.sale_history(bid))
             if path=="/api/agency-manager/board":
                 return self.send_json(manager.supervisor.board())
+            if path=="/api/agency-manager/opportunity-board":
+                return self.send_json(manager.supervisor.opportunity_board())
             if path=="/api/work-packages":
                 project_id=parse_qs(urlparse(self.path).query).get("project_id",[None])[0]
                 return self.send_json(manager.work_packages.list(project_id))
