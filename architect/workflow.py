@@ -258,11 +258,7 @@ class WorkPackageRepository:
         recovered = []
         with self._db() as db:
             rows = db.execute(
-                """SELECT * FROM work_packages
-                   WHERE status='failed'
-                      OR (status='in_progress' AND COALESCE(heartbeat_at,started_at,updated_at) < ?)
-                   ORDER BY created_at""",
-                (cutoff,),
+                "SELECT * FROM work_packages WHERE status='failed' ORDER BY created_at"
             ).fetchall()
             for row in rows:
                 if row["attempt_count"] >= row["max_attempts"]:
@@ -283,6 +279,55 @@ class WorkPackageRepository:
                             + str(row["attempt_count"]) + " of " + str(row["max_attempts"]))
                 recovered.append(row["id"])
         return recovered
+
+    def resolve_stalled(self, package_id, reason, evidence_ref,
+                        stale_after_seconds=900, actor="agency_manager"):
+        """Mark stale work failed only after an explicit evidence-backed manager inspection.
+
+        This does not requeue or restart the worker. A later retry remains a separate action.
+        """
+        reason = str(reason or "").strip()
+        evidence_ref = str(evidence_ref or "").strip()
+        actor = str(actor or "").strip()
+        try:
+            age_limit = float(stale_after_seconds)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Stale timeout must be at least 30 seconds") from exc
+        if age_limit < 30:
+            raise ValueError("Stale timeout must be at least 30 seconds")
+        if not reason or not evidence_ref or not actor:
+            raise ValueError("Inspection reason, evidence reference, and actor are required")
+        with self._db() as db:
+            row = db.execute(
+                "SELECT status,heartbeat_at,started_at,updated_at FROM work_packages WHERE id=?",
+                (package_id,),
+            ).fetchone()
+            if not row:
+                raise ValueError("Work package not found")
+            if row["status"] != "in_progress":
+                raise ValueError("Only in-progress work can be resolved as stalled")
+            heartbeat = row["heartbeat_at"] or row["started_at"] or row["updated_at"]
+            try:
+                stamp = datetime.fromisoformat(str(heartbeat).replace("Z", "+00:00"))
+                if stamp.tzinfo is None:
+                    stamp = stamp.replace(tzinfo=timezone.utc)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("A valid worker heartbeat or start timestamp is required") from exc
+            elapsed = (datetime.now(timezone.utc) - stamp.astimezone(timezone.utc)).total_seconds()
+            if elapsed < age_limit:
+                raise ValueError("Work is not stale; do not interrupt an active worker")
+            details = json.dumps({
+                "reason": reason,
+                "evidence_ref": evidence_ref,
+                "stale_seconds": int(elapsed),
+                "retry_is_separate_action": True,
+            }, sort_keys=True)
+            db.execute(
+                "UPDATE work_packages SET status='failed',review_notes=?,updated_at=? WHERE id=?",
+                (reason, _now(), package_id),
+            )
+            self._event(db, package_id, "stalled_work_resolved_as_failed", actor, details)
+        return self.get(package_id)
 
     def reassign(self, package_id, new_lead_agent, reason, evidence_ref, idempotency_key,
                  actor="agency_manager"):
