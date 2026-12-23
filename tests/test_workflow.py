@@ -125,6 +125,68 @@ class WorkPackageTests(unittest.TestCase):
         reviewed = self.repo.review(package["id"], "strategy", True, "Evidence meets criteria")
         self.assertEqual(reviewed["status"], "accepted")
 
+    def test_manager_reassignment_is_audited_idempotent_and_preserves_scope(self):
+        package = self.make()
+        reassigned = self.repo.reassign(
+            package["id"], "finance", "Research capacity unavailable",
+            "incident://worker-capacity-17", "reassign-001",
+        )
+        self.assertEqual(reassigned["lead_agent"], "finance")
+        self.assertEqual(reassigned["status"], "queued")
+        self.assertEqual(reassigned["acceptance_criteria"], package["acceptance_criteria"])
+        self.assertEqual(reassigned["dependencies"], package["dependencies"])
+        self.assertEqual(reassigned["reviewer_agent"], "strategy")
+        replay = self.repo.reassign(
+            package["id"], "finance", "Research capacity unavailable",
+            "incident://worker-capacity-17", "reassign-001",
+        )
+        self.assertEqual(replay["lead_agent"], "finance")
+        history = self.repo.events(package["id"])
+        self.assertEqual(history[-1]["event_type"], "lead_reassigned")
+        self.assertIn("incident://worker-capacity-17", history[-1]["details"])
+
+    def test_reassignment_rejects_running_blocked_and_reviewer_conflicts(self):
+        running = self.make()
+        self.repo.start(running["id"])
+        with self.assertRaisesRegex(ValueError, "running and terminal"):
+            self.repo.reassign(running["id"], "finance", "Reason", "evidence://1", "key-1")
+
+        parent = self.make(
+            objective="Validate supplier capacity", deliverable="Supplier capacity evidence",
+        )
+        blocked = self.make(
+            objective="Build delivery plan", deliverable="Delivery plan",
+            lead_agent="product", reviewer_agent="operations",
+            dependencies=[parent["id"]],
+        )
+        with self.assertRaisesRegex(ValueError, "Blocked work"):
+            self.repo.reassign(blocked["id"], "finance", "Reason", "evidence://2", "key-2")
+
+        with self.assertRaisesRegex(ValueError, "reviewer cannot become"):
+            self.repo.reassign(blocked["id"], "operations", "Reason", "evidence://3", "key-3")
+
+    def test_reassignment_idempotency_key_cannot_be_reused_for_different_action(self):
+        package = self.make()
+        self.repo.reassign(
+            package["id"], "finance", "Reason A", "evidence://a", "same-key",
+        )
+        with self.assertRaisesRegex(ValueError, "different reassignment"):
+            self.repo.reassign(
+                package["id"], "operations", "Reason B", "evidence://b", "same-key",
+            )
+
+    def test_reassignment_rejects_agent_with_active_work_and_unknown_roles(self):
+        active = self.make()
+        self.repo.start(active["id"])
+        target = self.make(
+            objective="Prepare pricing analysis", deliverable="Pricing analysis",
+            lead_agent="product", reviewer_agent="operations",
+        )
+        with self.assertRaisesRegex(ValueError, "already owns active work"):
+            self.repo.reassign(target["id"], "research", "Reason", "evidence://capacity", "capacity-key")
+        with self.assertRaisesRegex(ValueError, "registered specialist"):
+            self.repo.reassign(target["id"], "not-a-role", "Reason", "evidence://bad-role", "bad-role-key")
+
     def test_failed_execution_can_be_retried_with_history_preserved(self):
         package = self.make()
         self.repo.start(package["id"])
