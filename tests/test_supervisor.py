@@ -14,6 +14,14 @@ class FakeWorkPackages:
         return self.packages
 
 
+class FakeOpportunities:
+    def __init__(self, opportunities):
+        self.items = opportunities
+
+    def opportunities(self):
+        return self.items
+
+
 class AgencyManagerSupervisorTests(unittest.TestCase):
     def setUp(self):
         self.now = datetime(2026, 12, 23, 12, 0, tzinfo=timezone.utc)
@@ -94,6 +102,46 @@ class AgencyManagerSupervisorTests(unittest.TestCase):
         self.assertEqual(board["summary"]["capacity_conflicts"], 1)
         self.assertEqual(board["capacity_conflicts"][0]["agent"], "research")
         self.assertEqual(board["attempts_exhausted"], ["c"])
+
+    def test_opportunity_board_triages_research_without_taking_actions(self):
+        opportunities = [
+            {"id": "empty", "title": "No sources", "stage": "discovered",
+             "evidence": [], "assessments": []},
+            {"id": "unfetched", "title": "Source not checked", "stage": "researching",
+             "evidence": [{"id": "e1", "latest_fetch_status": None,
+                           "claim_verification_status": "unknown"}], "assessments": []},
+            {"id": "claim", "title": "Reachable but unverified", "stage": "researching",
+             "evidence": [{"id": "e2", "latest_fetch_status": "reachable_metadata_only",
+                           "claim_verification_status": "unknown"}], "assessments": []},
+            {"id": "ready", "title": "Ready for review", "stage": "assessed",
+             "evidence": [{"id": "e3", "latest_fetch_status": "reachable_dataset",
+                           "claim_verification_status": "verified_fact"}],
+             "assessments": [{"status": "ready_for_owner_review",
+                              "build_readiness": {"ready": True, "status": "ready_for_owner_review"}}]},
+            {"id": "blocked", "title": "Needs more evidence", "stage": "assessed",
+             "evidence": [{"id": "e4", "latest_fetch_status": "reachable_dataset",
+                           "claim_verification_status": "verified_fact"}],
+             "assessments": [{"status": "research_required",
+                              "build_readiness": {"ready": False, "status": "research_required",
+                                                  "blocking_reasons": ["buyer demand missing"]}}]},
+            {"id": "approved", "title": "Approved", "stage": "approved_to_build",
+             "evidence": [], "assessments": []},
+        ]
+        supervisor = AgencyManagerSupervisor(
+            FakeWorkPackages([]), venture_repository=FakeOpportunities(opportunities)
+        )
+        board = supervisor.opportunity_board()
+        actions = {item["opportunity_id"]: item["next_action"] for item in board["opportunities"]}
+        self.assertEqual(actions["empty"], "collect_sourced_evidence")
+        self.assertEqual(actions["unfetched"], "verify_source_reachability")
+        self.assertEqual(actions["claim"], "review_unverified_claims")
+        self.assertEqual(actions["ready"], "request_owner_assessment_review")
+        self.assertEqual(actions["blocked"], "resolve_build_readiness_blockers")
+        self.assertEqual(actions["approved"], "owner_authorized_build_review")
+        self.assertEqual(board["summary"]["total"], 6)
+        self.assertEqual(board["summary"]["without_evidence"], 2)
+        self.assertEqual(board["summary"]["with_unverified_claims"], 2)
+        self.assertIn("Read-only", board["autonomy_boundary"])
 
     def test_invalid_stalled_threshold_is_rejected(self):
         with self.assertRaises(ValueError):
