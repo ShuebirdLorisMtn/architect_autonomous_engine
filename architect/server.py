@@ -299,6 +299,8 @@ def make_handler(manager):
                     if business and business.get("project_id"):
                         item["financials"]=manager.ledger.summary(business["project_id"])
                         item["commerce_operations"]=manager.commerce.repository.operating_summary(business["project_id"])
+                        item["customer_performance"]=manager.crm.repository.customer_performance_summary(business["project_id"])
+                        item["campaign_performance"]=manager.crm.repository.campaign_performance_summary(business["project_id"])
                     else:
                         item["financials"]={"status":"no_isolated_workspace"}
                         item["commerce_operations"]={"status":"no_isolated_workspace"}
