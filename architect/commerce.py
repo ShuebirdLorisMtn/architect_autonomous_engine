@@ -613,7 +613,7 @@ class CommerceRepository:
             event_count=db.execute("""
                 SELECT COUNT(*) FROM commerce_events
                 WHERE project_id=? AND verification_method IN
-                    ('stripe_signature_hmac_sha256','provider_receipt_hmac_sha256')
+                    ('stripe_hmac_sha256','provider_receipt_hmac_sha256')
             """,(project_id,)).fetchone()[0]
         by_state={row["state"]:dict(row) for row in rows}
         def count(state):
@@ -622,7 +622,7 @@ class CommerceRepository:
             return round(int(by_state.get(state,{}).get("amount_minor",0))/100,2)
         total=sum(int(row["order_count"]) for row in rows)
         provider_confirmed=sum(count(state) for state in
-                               ("paid","fulfilling","fulfilled","refunded","disputed"))
+                               ("authorized","paid","fulfilling","fulfilled","refunded","disputed"))
         return {
             "project_id":project_id,
             "currency":"USD",
