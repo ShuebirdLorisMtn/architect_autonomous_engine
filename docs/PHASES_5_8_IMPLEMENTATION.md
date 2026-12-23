@@ -140,6 +140,8 @@ internal management operations:
   automatically requeues a stale `in_progress` task; a retry is separate and
   remains within the attempt budget.
 
+Business scale and bootstrap-fit calculations also reject booleans masquerading as numbers, NaN, infinity, negative values, and non-boolean repeatable-delivery claims. Missing facts remain explicitly missing; no financial or capacity assumptions are silently converted into plausible rankings.
+
 Evidence intake now rejects non-finite confidence values, invalid ISO-8601
 observation dates, and unsafe or malformed source URLs. Claim verification is
 bound to the exact evidence source URL and latest structured fetch, and rejects
