@@ -107,6 +107,72 @@ def score_bootstrap_fit(profile, capital_evidence=None, verified_evidence_ids=No
     }
 
 
+
+OPPORTUNITY_FIT_DIMENSIONS = {
+    "buyer_demand": 25,
+    "market_access": 10,
+    "unit_economics": 20,
+    "delivery_feasibility": 15,
+    "competitive_advantage": 10,
+    "capital_efficiency": 10,
+    "transferability": 5,
+    "risk_control": 5,
+}
+
+
+def score_opportunity_fit(profile, evidence_refs=None, verified_evidence_ids=None):
+    """Produce a transparent, evidence-referenced comparison score, never build authorization.
+
+    Dimension scores are analyst assessments (0-100), not automatically discovered facts.
+    Each dimension must cite at least one independently verified evidence record.
+    """
+    if not isinstance(profile, dict):
+        raise ValueError("opportunity_fit profile must be an object")
+    refs = evidence_refs if isinstance(evidence_refs, dict) else {}
+    verified = {str(value) for value in (verified_evidence_ids or [])}
+    missing = []
+    normalized = {}
+    for dimension in OPPORTUNITY_FIT_DIMENSIONS:
+        value = profile.get(dimension)
+        if value is None:
+            missing.append(dimension)
+            continue
+        if (isinstance(value, bool) or not isinstance(value, (int, float))
+                or not math.isfinite(value) or not 0 <= value <= 100):
+            raise ValueError(dimension + " must be a finite score from 0 to 100")
+        raw_refs = refs.get(dimension, [])
+        if isinstance(raw_refs, str):
+            raw_refs = [raw_refs]
+        if not isinstance(raw_refs, (list, tuple)):
+            raw_refs = []
+        accepted = sorted({str(item) for item in raw_refs if str(item) in verified})
+        if not accepted:
+            missing.append(dimension + " (verified evidence reference required)")
+        normalized[dimension] = float(value)
+    if missing:
+        return {
+            "status": "insufficient_data", "score": None,
+            "missing_inputs": missing, "dimensions": {},
+            "weights": dict(OPPORTUNITY_FIT_DIMENSIONS),
+            "decision_authority": "advisory_only",
+            "note": "No comparison score is issued until every dimension has an independently verified evidence reference.",
+        }
+    contributions = {
+        name: round(normalized[name] * weight / 100, 2)
+        for name, weight in OPPORTUNITY_FIT_DIMENSIONS.items()
+    }
+    return {
+        "status": "rankable",
+        "score": round(sum(contributions.values()), 2),
+        "dimensions": normalized,
+        "weighted_contributions": contributions,
+        "weights": dict(OPPORTUNITY_FIT_DIMENSIONS),
+        "missing_inputs": [],
+        "decision_authority": "advisory_only",
+        "note": "Analyst-scored comparison supported by verified evidence references; not proof of demand, profitability, legal clearance, or permission to build.",
+    }
+
+
 def evaluate_build_readiness(readiness, evidence):
     """Require source-backed evidence across every business and exit-readiness dimension."""
     readiness = readiness if isinstance(readiness, dict) else {}
@@ -1237,6 +1303,17 @@ class VentureRepository:
                     if findings.get("capital_profile") is not None
                     else {"status": "not_assessed", "score": None, "missing_inputs": ["capital_profile"]}
                 ),
+                "opportunity_fit": (
+                    score_opportunity_fit(
+                        findings.get("opportunity_fit"),
+                        findings.get("opportunity_fit_evidence"),
+                        [item["id"] for item in evidence
+                         if item.get("claim_verification_status") == "verified_fact"],
+                    )
+                    if findings.get("opportunity_fit") is not None
+                    else {"status": "not_assessed", "score": None,
+                          "missing_inputs": ["opportunity_fit profile"]}
+                ),
                 "decision": "pending_owner_review" if ready else "defer",
                 "reason": (
                     "All required readiness dimensions have reachable evidence; explicit owner approval remains required."
@@ -1304,6 +1381,9 @@ class VentureRepository:
             )
         items.sort(
             key=lambda item: (
+                (item.get("assessments") or [{}])[0].get("opportunity_fit", {}).get("score") is not None,
+                (item.get("assessments") or [{}])[0].get("opportunity_fit", {}).get("score")
+                if (item.get("assessments") or [{}])[0].get("opportunity_fit", {}).get("score") is not None else -1,
                 item["bootstrap_fit"].get("score") is not None,
                 item["bootstrap_fit"].get("score") if item["bootstrap_fit"].get("score") is not None else -1,
                 item.get("updated_at") or item.get("created_at") or "",
