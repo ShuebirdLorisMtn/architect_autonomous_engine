@@ -78,9 +78,11 @@ worker heartbeats, exhausted retry budgets, and multiple active assignments held
 by the same specialist.
 
 The board orders recommended next steps as independent reviews, stalled-work
-inspection, then dependency-ready work. It reports agent workload and the age of
-stalled work so a manager can identify handoff and capacity problems before
-assigning more work.
+inspection, returned-for-revision work, failed work with retry budget remaining,
+exhausted work requiring escalation, then dependency-ready work. It reports
+agent workload and the age of stalled work so a manager can identify handoff
+and capacity problems before assigning more work. Retry and revision suggestions
+are explicit next steps, not automatic retries or silent task mutations.
 
 This supervisor is deliberately diagnostic. It does not silently reassign agents,
 change retry budgets, approve actions, spend money, publish content, deploy systems,
