@@ -346,6 +346,38 @@ class VentureFoundationTests(unittest.TestCase):
                         "A sourced statement requiring review.",
                     )
 
+    def test_claim_verification_rejects_mismatched_or_malformed_source_provenance(self):
+        opportunity = self.repo.create_opportunity(
+            "Source binding", "Ensure evidence claims bind to their own source",
+            "Test operators", "United States",
+        )
+        evidence_id = self.repo.add_evidence(
+            opportunity["id"], "Publisher", "https://publisher.example/report",
+            "2026-12-20", "Publisher reports verified customer activity.",
+        )
+        self.repo.record_source_fetch_result(opportunity["id"], evidence_id, {
+            "requested_url": "https://different.example/records",
+            "final_url": "https://different.example/records",
+            "content_sha256": "a" * 64, "status": "reachable_dataset",
+            "record_count": 5, "field_names": ["customer_id"],
+        })
+        with self.assertRaisesRegex(ValueError, "does not match the evidence source URL"):
+            self.repo.verify_evidence_claim(
+                opportunity["id"], evidence_id,
+                "Owner reviewed the records and confirmed this claim is supported.",
+            )
+        self.repo.record_source_fetch_result(opportunity["id"], evidence_id, {
+            "requested_url": "https://publisher.example/report",
+            "final_url": "https://publisher.example/report",
+            "content_sha256": "not-a-sha256", "status": "reachable_dataset",
+            "record_count": 5, "field_names": ["customer_id"],
+        })
+        with self.assertRaisesRegex(ValueError, "incomplete or malformed"):
+            self.repo.verify_evidence_claim(
+                opportunity["id"], evidence_id,
+                "Owner reviewed the records and confirmed this claim is supported.",
+            )
+
     def test_evidence_rejects_invalid_observation_timestamp(self):
         opportunity = self.repo.create_opportunity(
             "Evidence timestamp validation", "Test evidence timestamp parsing",
