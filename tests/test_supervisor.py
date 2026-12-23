@@ -137,7 +137,7 @@ class AgencyManagerSupervisorTests(unittest.TestCase):
         self.assertEqual(actions["claim"], "review_unverified_claims")
         self.assertEqual(actions["ready"], "request_owner_assessment_review")
         self.assertEqual(actions["blocked"], "resolve_build_readiness_blockers")
-        self.assertEqual(actions["approved"], "owner_authorized_build_review")
+        self.assertEqual(actions["approved"], "request_separate_build_approval")
         self.assertEqual(board["summary"]["total"], 6)
         self.assertEqual(board["summary"]["without_evidence"], 2)
         self.assertEqual(board["summary"]["with_unverified_claims"], 2)
