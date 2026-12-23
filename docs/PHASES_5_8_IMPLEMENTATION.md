@@ -166,3 +166,15 @@ Each opportunity can expose a consolidated demand summary across its linked expe
 Demand experiments are isolated to one research project per opportunity. The first experiment binds the opportunity to that workspace; later experiments from another project are rejected, and summaries verify the binding again. Existing legacy opportunities with conflicting project histories are not silently merged into one demand result.
 Workspace binding is written atomically with experiment creation only after all experiment inputs pass validation. Invalid drafts do not reserve an opportunity's workspace, and the binding is append-only/immutable once established.
 If historical records already contain experiments for one opportunity in multiple projects, the system refuses to aggregate them as one demand result; it does not silently merge the conflicting workspaces.
+
+
+## Verified operating, customer and campaign performance
+
+The business-continuity board now combines three distinct evidence layers:
+
+- The commerce order pipeline reports project-scoped order states and verified supplier quote commitments. Pipeline totals are not treated as recognized revenue or profit.
+- The operating ledger remains the source for signed-provider-reconciled gross revenue, refunds, fees/expenses, net profit, margin and cash metrics.
+- Customer performance is derived only from customer-attributed ledger-reconciled order events. Repeat purchasing means at least two distinct orders with positive net reconciled revenue for the same hashed customer identity. Refunds reduce the relevant order's net amount. The result is observed repeat purchasing, not a mature churn, cohort-retention or lifetime-value model.
+- Campaign performance aggregates reconciled net revenue and verified provider-receipt ad spend by campaign/source/medium. Revenue-to-ad-spend ratio is not a full profit or contribution-margin calculation; product, fulfillment, payroll, overhead, tax and other operating costs remain separate.
+
+These views never invent missing data. Unlinked or inconsistent customer identities can understate repeat purchasing; incomplete attribution can understate campaign results. No campaign is automatically increased, paused, or funded by these summary calculations. Any external action remains subject to existing policy, ActionGateway, budget and approval controls.
