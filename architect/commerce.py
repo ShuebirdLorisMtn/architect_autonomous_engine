@@ -593,6 +593,60 @@ class CommerceRepository:
             ).fetchall()
         return [dict(row) for row in rows]
 
+    def operating_summary(self, project_id):
+        """Summarize the order pipeline without treating checkout totals as recognized revenue."""
+        with self.db() as db:
+            rows=db.execute("""
+                SELECT state,COUNT(*) AS order_count,
+                       COALESCE(SUM(amount_minor),0) AS amount_minor
+                FROM commerce_orders
+                WHERE project_id=? AND currency='USD'
+                GROUP BY state
+            """,(project_id,)).fetchall()
+            supply=db.execute("""
+                SELECT COUNT(*) AS quoted_orders,
+                       COALESCE(SUM(s.total_cost_minor),0) AS supplier_commitment_minor
+                FROM commerce_order_supply s
+                JOIN commerce_orders o ON o.id=s.order_id AND o.project_id=s.project_id
+                WHERE s.project_id=?
+            """,(project_id,)).fetchone()
+            event_count=db.execute("""
+                SELECT COUNT(*) FROM commerce_events
+                WHERE project_id=? AND verification_method IN
+                    ('stripe_signature_hmac_sha256','provider_receipt_hmac_sha256')
+            """,(project_id,)).fetchone()[0]
+        by_state={row["state"]:row for row in rows}
+        def count(state):
+            return int(by_state.get(state,{}).get("order_count",0))
+        def amount(state):
+            return round(int(by_state.get(state,{}).get("amount_minor",0))/100,2)
+        total=sum(int(row["order_count"]) for row in rows)
+        provider_confirmed=sum(count(state) for state in
+                               ("paid","fulfilling","fulfilled","refunded","disputed"))
+        return {
+            "project_id":project_id,
+            "currency":"USD",
+            "status":"order_pipeline_observed" if total else "no_orders",
+            "total_orders":total,
+            "provider_confirmed_orders":provider_confirmed,
+            "created_orders":count("created"),
+            "authorized_orders":count("authorized"),
+            "paid_not_fulfilling_orders":count("paid"),
+            "fulfilling_orders":count("fulfilling"),
+            "fulfilled_orders":count("fulfilled"),
+            "refunded_orders":count("refunded"),
+            "disputed_orders":count("disputed"),
+            "paid_not_fulfilling_value":amount("paid"),
+            "fulfilling_value":amount("fulfilling"),
+            "fulfilled_order_value":amount("fulfilled"),
+            "refunded_order_value":amount("refunded"),
+            "disputed_order_value":amount("disputed"),
+            "supplier_quoted_orders":int(supply["quoted_orders"]),
+            "verified_supplier_quote_commitment":round(int(supply["supplier_commitment_minor"])/100,2),
+            "verified_provider_event_count":int(event_count),
+            "interpretation":"Order-state values are pipeline indicators, not recognized revenue or profit. Use the reconciled ledger for revenue, refunds, expenses, fees, cash and net profit."
+        }
+
     def record_provider_receipt_event(self, project_id, provider_event_id, source_hash):
         with self.db() as db:
             existing = db.execute(
