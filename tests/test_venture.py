@@ -269,6 +269,51 @@ class VentureFoundationTests(unittest.TestCase):
         self.assertTrue(result["provisional"])
         self.assertTrue(result["growth_is_not_automatic"])
 
+
+    def test_scale_classifier_rejects_boolean_and_nonfinite_numeric_inputs(self):
+        base = {
+            "reachable_customers": 240, "owner_capacity": 1,
+            "available_capital": 0, "market_reach": "local",
+            "operational_complexity": "low", "repeatable_delivery": True,
+        }
+        for key, value in (
+            ("reachable_customers", True), ("reachable_customers", float("nan")),
+            ("owner_capacity", False), ("owner_capacity", float("inf")),
+            ("available_capital", True), ("available_capital", float("-inf")),
+        ):
+            with self.subTest(key=key, value=value):
+                facts = {**base, key: value}
+                with self.assertRaises(ValueError):
+                    classify_business_scale(facts)
+
+    def test_scale_classifier_requires_repeatable_delivery_boolean(self):
+        facts = {
+            "reachable_customers": 240, "owner_capacity": 1,
+            "available_capital": 0, "market_reach": "local",
+            "operational_complexity": "low", "repeatable_delivery": "yes",
+        }
+        with self.assertRaisesRegex(ValueError, "explicit boolean"):
+            classify_business_scale(facts)
+
+    def test_bootstrap_fit_rejects_boolean_and_nonfinite_financial_inputs(self):
+        from architect.venture import score_bootstrap_fit
+        base = {
+            "startup_capital": 0, "monthly_burn": 0,
+            "time_to_first_revenue_days": 10, "gross_margin_pct": 80,
+            "organic_acquisition": True, "recurring_revenue": True,
+            "business_model": "service",
+        }
+        evidence = {key: ["verified-" + key] for key in base}
+        verified = ["verified-" + key for key in base]
+        for key, value in (
+            ("startup_capital", True), ("monthly_burn", float("nan")),
+            ("time_to_first_revenue_days", float("inf")),
+            ("gross_margin_pct", float("-inf")),
+        ):
+            with self.subTest(key=key, value=value):
+                with self.assertRaisesRegex(ValueError, "finite non-negative number"):
+                    score_bootstrap_fit({**base, key: value}, evidence, verified)
+
     def test_scale_recommendation_discloses_missing_inputs(self):
         result = classify_business_scale({"growth_intent": "balanced"})
         self.assertEqual(result["confidence"], "low")
