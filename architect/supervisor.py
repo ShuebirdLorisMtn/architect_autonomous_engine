@@ -21,7 +21,7 @@ def _parse_timestamp(value):
 class AgencyManagerSupervisor:
     """Summarize dependencies, queues, stalled work, and role contention."""
 
-    def __init__(self, work_packages, stalled_after_seconds=900):
+    def __init__(self, work_packages, stalled_after_seconds=900, venture_repository=None):
         try:
             self.stalled_after_seconds = int(stalled_after_seconds)
         except (TypeError, ValueError) as exc:
@@ -29,6 +29,100 @@ class AgencyManagerSupervisor:
         if self.stalled_after_seconds < 30:
             raise ValueError("Stalled-work threshold must be at least 30 seconds")
         self.work_packages = work_packages
+        self.venture_repository = venture_repository
+
+    def opportunity_board(self):
+        """Read-only portfolio triage from persisted opportunity and evidence records."""
+        if self.venture_repository is None:
+            return {
+                "status": "unavailable",
+                "summary": {},
+                "opportunities": [],
+                "message": "Opportunity repository is not connected to this supervisor.",
+            }
+        opportunities = self.venture_repository.opportunities()
+        rows = []
+        counts = Counter()
+        for opportunity in opportunities:
+            evidence = opportunity.get("evidence") or []
+            assessments = opportunity.get("assessments") or []
+            latest = assessments[0] if assessments else {}
+            readiness = latest.get("build_readiness") or {}
+            verified = sum(
+                1 for item in evidence
+                if item.get("claim_verification_status") == "verified_fact"
+            )
+            reachable = sum(
+                1 for item in evidence
+                if item.get("latest_fetch_status") in (
+                    "reachable_api_data", "reachable_dataset", "reachable_metadata_only",
+                    "reachable_unsupported_content_type",
+                )
+            )
+            unverified = [
+                item["id"] for item in evidence
+                if item.get("claim_verification_status") != "verified_fact"
+            ]
+            unfetched = [
+                item["id"] for item in evidence
+                if not item.get("latest_fetch_status")
+            ]
+            if opportunity.get("stage") == "approved_to_build":
+                action = "owner_authorized_build_review"
+                reason = "Opportunity has passed assessment approval; build still requires its separate owner authorization."
+            elif not evidence:
+                action = "collect_sourced_evidence"
+                reason = "No evidence records are attached; do not plan a business from an unsupported lead."
+            elif unfetched:
+                action = "verify_source_reachability"
+                reason = "Some evidence sources have not yet been checked."
+            elif unverified:
+                action = "review_unverified_claims"
+                reason = "Reachability alone does not verify claims; structured provenance and owner review are required."
+            elif readiness and readiness.get("ready"):
+                action = "request_owner_assessment_review"
+                reason = "Evidence gates appear complete; independent owner assessment approval is still required."
+            elif assessments:
+                action = "resolve_build_readiness_blockers"
+                reason = "The latest assessment records unresolved evidence or operating-readiness blockers."
+            else:
+                action = "run_evidence_assessment"
+                reason = "Sourced claims are verified; assess all build-readiness dimensions before planning a build."
+            counts[opportunity.get("stage", "unknown")] += 1
+            rows.append({
+                "opportunity_id": opportunity["id"],
+                "title": opportunity.get("title"),
+                "stage": opportunity.get("stage"),
+                "evidence_count": len(evidence),
+                "reachable_source_count": reachable,
+                "verified_claim_count": verified,
+                "unverified_evidence_ids": unverified,
+                "unfetched_evidence_ids": unfetched,
+                "assessment_status": latest.get("status"),
+                "build_readiness": readiness.get("status", "not_assessed"),
+                "blocking_reasons": readiness.get("blocking_reasons", []),
+                "next_action": action,
+                "reason": reason,
+            })
+        return {
+            "status": "ok",
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "summary": {
+                "total": len(rows),
+                "by_stage": dict(sorted(counts.items())),
+                "without_evidence": sum(1 for row in rows if row["evidence_count"] == 0),
+                "with_unverified_claims": sum(1 for row in rows if row["unverified_evidence_ids"]),
+                "awaiting_owner_review": sum(
+                    1 for row in rows if row["next_action"] == "request_owner_assessment_review"
+                ),
+                "approved_to_build": counts["approved_to_build"],
+            },
+            "opportunities": rows,
+            "autonomy_boundary": (
+                "Read-only portfolio triage. No evidence is created, verified, approved, "
+                "rejected, built, funded, or externally published by this board."
+            ),
+        }
 
     def board(self, now=None):
         now = now or datetime.now(timezone.utc)
