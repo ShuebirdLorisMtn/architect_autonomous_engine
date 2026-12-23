@@ -97,6 +97,21 @@ class AgentPerformanceRepository:
               id TEXT PRIMARY KEY, agent TEXT NOT NULL, action TEXT NOT NULL,
               reason TEXT NOT NULL, evidence_ref TEXT NOT NULL,
               decided_by TEXT NOT NULL, created_at TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS agent_work_outcomes(
+              id TEXT PRIMARY KEY, work_package_id TEXT NOT NULL UNIQUE,
+              agent TEXT NOT NULL, reviewer TEXT NOT NULL,
+              accepted INTEGER NOT NULL CHECK(accepted IN (0,1)),
+              passed_criteria INTEGER NOT NULL CHECK(passed_criteria >= 0),
+              total_criteria INTEGER NOT NULL CHECK(total_criteria > 0 AND passed_criteria <= total_criteria),
+              notes TEXT NOT NULL, created_at TEXT NOT NULL);
+            CREATE TRIGGER IF NOT EXISTS prevent_agent_work_outcomes_update
+            BEFORE UPDATE ON agent_work_outcomes BEGIN
+              SELECT RAISE(ABORT, 'Agent work outcomes are immutable');
+            END;
+            CREATE TRIGGER IF NOT EXISTS prevent_agent_work_outcomes_delete
+            BEFORE DELETE ON agent_work_outcomes BEGIN
+              SELECT RAISE(ABORT, 'Agent work outcomes are immutable');
+            END;
             CREATE TRIGGER IF NOT EXISTS prevent_agent_evaluations_update
             BEFORE UPDATE ON agent_evaluations BEGIN
               SELECT RAISE(ABORT, 'Agent evaluations are immutable');
@@ -182,6 +197,67 @@ class AgentPerformanceRepository:
             ids = [row["id"] for row in rows]
         return [self.evaluation(item) for item in ids]
 
+    def record_work_outcome(self, agent, reviewer, work_package_id, accepted,
+                            passed_criteria, total_criteria, notes):
+        """Persist a deterministic internal review result; never label it a real-world outcome."""
+        agent = _required(agent, "agent")
+        reviewer = _required(reviewer, "reviewer")
+        work_package_id = _required(work_package_id, "work_package_id")
+        if agent.casefold() == reviewer.casefold():
+            raise ValueError("An agent cannot independently review its own work")
+        if not isinstance(accepted, bool):
+            raise ValueError("accepted must be a boolean")
+        if (isinstance(passed_criteria, bool) or not isinstance(passed_criteria, int)
+                or isinstance(total_criteria, bool) or not isinstance(total_criteria, int)
+                or total_criteria < 1 or not 0 <= passed_criteria <= total_criteria):
+            raise ValueError("Criterion counts must be valid integers with 0 <= passed <= total")
+        notes = _required(notes, "notes")
+        outcome_id = str(uuid.uuid4())
+        with self.db() as conn:
+            existing = conn.execute(
+                "SELECT * FROM agent_work_outcomes WHERE work_package_id=?",
+                (work_package_id,),
+            ).fetchone()
+            if existing:
+                same = (
+                    existing["agent"] == agent and existing["reviewer"] == reviewer
+                    and bool(existing["accepted"]) == accepted
+                    and existing["passed_criteria"] == passed_criteria
+                    and existing["total_criteria"] == total_criteria
+                    and existing["notes"] == notes
+                )
+                if not same:
+                    raise ValueError("A work package outcome is immutable once recorded")
+                return dict(existing)
+            conn.execute(
+                "INSERT INTO agent_work_outcomes VALUES(?,?,?,?,?,?,?,?,?)",
+                (outcome_id, work_package_id, agent, reviewer, int(accepted),
+                 passed_criteria, total_criteria, notes, _now()),
+            )
+            row = conn.execute(
+                "SELECT * FROM agent_work_outcomes WHERE id=?", (outcome_id,)
+            ).fetchone()
+        item = dict(row)
+        item["accepted"] = bool(item["accepted"])
+        return item
+
+    def work_outcomes(self, agent=None, limit=500):
+        with self.db() as conn:
+            if agent:
+                rows = conn.execute(
+                    "SELECT * FROM agent_work_outcomes WHERE agent=? ORDER BY created_at DESC LIMIT ?",
+                    (agent, int(limit)),
+                )
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM agent_work_outcomes ORDER BY created_at DESC LIMIT ?",
+                    (int(limit),),
+                )
+            result = [dict(row) for row in rows]
+        for item in result:
+            item["accepted"] = bool(item["accepted"])
+        return result
+
     def record_recognition(self, agent, category, description, evidence_ref, awarded_by):
         agent = _required(agent, "agent")
         if category not in RECOGNITION_CATEGORIES:
@@ -254,8 +330,16 @@ class AgentPerformanceRepository:
         agent = _required(agent, "agent")
         evaluations = self.evaluations(agent)
         recognitions = self.recognitions(agent)
+        work_outcomes = self.work_outcomes(agent)
         management_history = self.management_actions(agent, limit=1)
         recent = evaluations[:10]
+        reviewed_work = work_outcomes[:10]
+        reviewed_count = len(work_outcomes)
+        accepted_count = sum(1 for item in work_outcomes if item["accepted"])
+        revision_count = reviewed_count - accepted_count
+        work_acceptance_rate = (
+            round(accepted_count / reviewed_count, 3) if reviewed_count else None
+        )
         averages = {}
         for dimension in WEIGHTS:
             values = [row["scores"][dimension] for row in recent if dimension in row["scores"]]
@@ -300,6 +384,11 @@ class AgentPerformanceRepository:
             "strengths": strengths, "development_areas": development,
             "verified_outcomes": verified_outcomes, "integrity_flags": integrity_issues,
             "recognition_count": len(recognitions),
+            "work_package_review_count": reviewed_count,
+            "accepted_work_packages": accepted_count,
+            "revision_required_work_packages": revision_count,
+            "work_package_acceptance_rate": work_acceptance_rate,
+            "latest_work_package_outcome": reviewed_work[0] if reviewed_work else None,
             "management_action_count": len(self.management_actions(agent)),
             "latest_management_action": management_history[0] if management_history else None,
             "recommended_management_action": management_action,
@@ -309,7 +398,12 @@ class AgentPerformanceRepository:
         }
 
     def profiles(self):
-        names = sorted(set(ROLE_REVIEW_GUIDES) | {row["agent"] for row in self.evaluations()} | {row["agent"] for row in self.management_actions()})
+        names = sorted(
+            set(ROLE_REVIEW_GUIDES)
+            | {row["agent"] for row in self.evaluations()}
+            | {row["agent"] for row in self.work_outcomes()}
+            | {row["agent"] for row in self.management_actions()}
+        )
         return [self.profile(name) for name in names]
 
     def recognitions(self, agent=None, limit=500):
