@@ -123,7 +123,7 @@ class WorkPackageTests(unittest.TestCase):
                 "UPDATE work_packages SET updated_at=?,heartbeat_at=? WHERE id=?",
                 ("2000-01-01T00:00:00+00:00", "2000-01-01T00:00:00+00:00", package["id"]),
             )
-        self.assertEqual(self.repo.recover_interrupted(stale_after_seconds=30), [])
+        self.assertEqual(self.repo.recover_interrupted(), [])
         self.assertEqual(self.repo.get(package["id"])["status"], "accepted")
 
     def test_only_assigned_independent_reviewer_can_accept_work(self):
