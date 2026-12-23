@@ -30,8 +30,15 @@ def _now():
 
 
 def verify_stripe_signature(raw_body, signature_header, secret, tolerance_seconds=300, now=None):
-    if not secret:
+    if not isinstance(raw_body, bytes):
+        raise PermissionError("Stripe webhook body must be the original raw request bytes")
+    if not isinstance(secret, str) or not secret:
         raise PermissionError("Stripe webhook secret is not configured")
+    if not isinstance(signature_header, str) or not signature_header.strip():
+        raise PermissionError("Stripe-Signature header is missing or invalid")
+    if (isinstance(tolerance_seconds, bool) or not isinstance(tolerance_seconds, int)
+            or tolerance_seconds < 0):
+        raise ValueError("Stripe signature tolerance must be a non-negative integer")
     values={}
     for part in str(signature_header or "").split(","):
         if "=" in part:
