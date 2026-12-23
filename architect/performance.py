@@ -140,6 +140,7 @@ class AgentPerformanceRepository:
             conn.execute("CREATE INDEX IF NOT EXISTS idx_agent_eval ON agent_evaluations(agent,created_at)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_agent_recognition ON agent_recognitions(agent,created_at)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_agent_management ON agent_management_actions(agent,created_at)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_agent_work_outcomes ON agent_work_outcomes(agent,created_at)")
 
     def db(self):
         conn = sqlite3.connect(self.path, timeout=30)
@@ -377,6 +378,20 @@ class AgentPerformanceRepository:
         else:
             management_action = "maintain_current_scope"
             management_note = "Continue current assignments and review the next evidence-backed deliverable."
+        recent_work_failures = sum(1 for item in reviewed_work[:3] if not item["accepted"])
+        if len(reviewed_work[:3]) == 3 and recent_work_failures >= 2:
+            management_action = "reduce_responsibility_and_coach"
+            management_note = (
+                "At least two of the three latest independent work-package reviews required revision. "
+                "Narrow the next assignments and require a documented improvement plan. "
+                "This reflects internal artifact quality only, not real-world business outcomes."
+            )
+        elif reviewed_count >= 5 and accepted_count >= 5 and integrity_issues == 0:
+            management_action = "consider_expanded_responsibility"
+            management_note = (
+                "At least five independently reviewed work packages have been accepted. "
+                "Consider broader internal assignments while keeping external-action permissions separate."
+            )
         return {
             "agent": agent, "role_review_guide": ROLE_REVIEW_GUIDES.get(agent, "Evaluate only against this agent’s documented role charter."), "level": level, "evaluation_count": len(evaluations),
             "recent_average": average, "last_three_average": last_three_average,
