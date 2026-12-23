@@ -6,6 +6,7 @@ from architect.actions import ActionGateway
 from architect.demand import DemandRepository
 from architect.providers import SandboxTransport, SocialProvider, SearchIntentProvider
 from architect.store import Store
+from architect.venture import VentureRepository
 
 
 class DemandTests(unittest.TestCase):
@@ -24,6 +25,40 @@ class DemandTests(unittest.TestCase):
 
     def tearDown(self):
         self.tmp.cleanup()
+
+    def test_experiment_rejects_unknown_opportunity_reference(self):
+        self.venture = VentureRepository(self.path)
+        with self.assertRaisesRegex(ValueError, "opportunity does not exist"):
+            self.repo.create_experiment(
+                self.project["id"], "waitlist", "https://example.org/waitlist",
+                opportunity_id="missing-opportunity",
+            )
+
+    def test_experiment_cannot_cross_into_another_operating_workspace(self):
+        self.venture = VentureRepository(self.path)
+        opportunity = self.venture.create_opportunity(
+            "Workspace binding", "Validate project isolation",
+            "Test buyers", "United States",
+        )
+        other_project = self.store.create_project("Other workspace", "unrelated")
+        with self.repo.db() as db:
+            db.execute(
+                "INSERT INTO venture_businesses "
+                "(id,opportunity_id,name,scale_type,stage,created_at,project_id) "
+                "VALUES(?,?,?,?,?,?,?)",
+                ("business-1", opportunity["id"], "Bound business", "owner_operated",
+                 "operating", "2026-12-23T00:00:00Z", other_project["id"]),
+            )
+        with self.assertRaisesRegex(PermissionError, "does not match"):
+            self.repo.create_experiment(
+                self.project["id"], "waitlist", "https://example.org/waitlist",
+                opportunity_id=opportunity["id"],
+            )
+        accepted = self.repo.create_experiment(
+            other_project["id"], "waitlist", "https://example.org/waitlist",
+            opportunity_id=opportunity["id"],
+        )
+        self.assertEqual(accepted["opportunity_id"], opportunity["id"])
 
     def test_unverified_views_and_waitlist_do_not_count_as_validated_demand(self):
         exp = self.repo.create_experiment(
