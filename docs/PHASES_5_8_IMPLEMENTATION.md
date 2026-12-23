@@ -180,3 +180,7 @@ The business-continuity board now combines three distinct evidence layers:
 These views never invent missing data. Unlinked or inconsistent customer identities can understate repeat purchasing; incomplete attribution can understate campaign results. No campaign is automatically increased, paused, or funded by these summary calculations. Any external action remains subject to existing policy, ActionGateway, budget and approval controls.
 
 Exit-readiness assessments and buyer data-room manifests also carry the same verified commerce pipeline, customer repeat-purchase evidence and campaign-attribution summaries. These are informational evidence sections, not automatic sale-readiness gates: repeat purchasing is not appropriate or yet measurable for every business model, and campaign ROAS is not net profit.
+
+## Financial sustainability evidence
+
+Ledger summaries now expose verified revenue and expense transaction counts, first/last verified transaction timestamps, and the elapsed history window. Exit-readiness results include a separate financial-health profile for positive/negative net profit, cash position, expense-evidence coverage and history duration. Missing operating-cost evidence and short histories are warnings, not universal sale blockers: business models and maturity differ, and the system must not manufacture a one-size-fits-all profitability gate. The dashboard reads this profile through a read-only endpoint; viewing the dashboard does not create assessment snapshots or mutate financial records.
