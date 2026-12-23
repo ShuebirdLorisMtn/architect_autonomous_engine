@@ -11,6 +11,7 @@ from urllib.parse import urlparse
 from .agents import AGENT_TYPES, validate_agent_roster
 from .model import ModelProvider
 from .store import Store
+from .performance import AgentPerformanceRepository
 from .venture import VentureRepository
 from .workflow import WorkPackageRepository, OpportunityWorkPlanner
 from .business_lifecycle import BusinessContinuityRepository
@@ -55,6 +56,7 @@ class AgencyManager:
         self.store=store or Store()
         self.venture=VentureRepository(self.store.path)
         self.work_packages=WorkPackageRepository(self.store.path)
+        self.performance=AgentPerformanceRepository(self.store.path)
         self.opportunity_planner=OpportunityWorkPlanner(self.venture,self.work_packages)
         self.business_continuity=BusinessContinuityRepository(self.store.path)
         self.market_participants=MarketParticipantRepository(self.store.path)
@@ -542,6 +544,8 @@ class AgencyManager:
             prompt,
             timeout=90,
         )
+        passed_criteria_count = 0
+        total_criteria_count = len(package["acceptance_criteria"])
         try:
             result = json.loads(raw or "")
             criteria = result["criteria"]
@@ -560,6 +564,7 @@ class AgencyManager:
                 reviewed[criterion] = item
             if set(reviewed) != set(expected):
                 raise ValueError("Review did not cover every acceptance criterion")
+            passed_criteria_count = sum(1 for item in reviewed.values() if item["passed"])
             blockers = result.get("blockers", [])
             if not isinstance(blockers, list):
                 raise ValueError("Review blockers must be a list")
@@ -582,6 +587,19 @@ class AgencyManager:
         notes = (notes + "\\nExternal source verification: not performed.").strip()
         reviewed_package = self.work_packages.review(
             package_id, reviewer_key, accepted, notes
+        )
+        lead_agent = next(
+            (agent for agent in self.agents if agent.key == package["lead_agent"]),
+            None,
+        )
+        self.performance.record_work_outcome(
+            agent=lead_agent.title if lead_agent else package["lead_agent"],
+            reviewer=reviewer.title,
+            work_package_id=package_id,
+            accepted=reviewed_package["status"] == "accepted",
+            passed_criteria=passed_criteria_count,
+            total_criteria=total_criteria_count,
+            notes=notes,
         )
         learning_project_id = package.get("project_id")
         if (
