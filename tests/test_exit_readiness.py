@@ -2,6 +2,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from architect.commerce import CommerceRepository
+from architect.crm import CRMRepository
 from architect.exit_readiness import ExitReadinessRepository
 from architect.ledger import LedgerRepository, VerifiedProviderEvent
 from architect.store import Store
@@ -65,6 +67,28 @@ class ExitReadinessTests(unittest.TestCase):
         self.assertEqual(len(room["manifest"]["ledger_transactions"]), 3)
         self.assertTrue(room["manifest_hash"])
         self.assertEqual(room["ledger_hash"], assessment["ledger_hash"])
+
+        self.exit.crm_repository=CRMRepository(self.path)
+        self.exit.commerce_repository=CommerceRepository(self.path)
+        customer_hash="f"*64
+        for index in (0,1):
+            self.exit.crm_repository.record_touchpoint(
+                self.project["id"],customer_hash,"organic","search","campaign-exit",
+                "reconciled_revenue",str(index)*64,
+                order_id="order-"+str(index),
+                ledger_transaction_id=self.transaction_ids[index],
+                net_revenue_minor=10000,
+            )
+        enriched=self.exit.assess(self.business_id)
+        self.assertEqual(enriched["customer_performance"]["repeat_purchasing_customers"],1)
+        self.assertEqual(enriched["customer_performance"]["reconciled_paid_orders"],2)
+        enriched_room=self.exit.build_data_room(self.business_id)
+        self.assertEqual(
+            enriched_room["manifest"]["customer_performance"]["reconciled_customer_net_revenue"],200.0
+        )
+        self.assertEqual(
+            enriched_room["manifest"]["commerce_operations"]["status"],"no_orders"
+        )
 
     def test_sop_verification_requires_real_action_or_ledger_evidence(self):
         sop = self.exit.create_sop(
