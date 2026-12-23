@@ -230,6 +230,35 @@ class LedgerRepository:
                   AND a.account_type='expense'
             """, (project_id, currency, cutoff)).fetchone()[0] / 100
         monthly_burn = burn / 3
+        with self.db() as db:
+            monthly_rows = db.execute("""
+                SELECT substr(t.posted_at,1,7) AS period,
+                       SUM(CASE WHEN a.account_type='income' THEN e.credit_minor-e.debit_minor ELSE 0 END) AS gross_minor,
+                       SUM(CASE WHEN a.account_type='contra_income' THEN e.debit_minor-e.credit_minor ELSE 0 END) AS refunds_minor,
+                       SUM(CASE WHEN a.account_type='expense' THEN e.debit_minor-e.credit_minor ELSE 0 END) AS expenses_minor,
+                       COUNT(DISTINCT t.id) AS transaction_count
+                FROM ledger_transactions t
+                JOIN ledger_entries e ON e.transaction_id=t.id
+                JOIN ledger_accounts a ON a.id=e.account_id
+                WHERE t.project_id=? AND t.currency=?
+                GROUP BY substr(t.posted_at,1,7)
+                ORDER BY period DESC LIMIT 12
+            """,(project_id,currency)).fetchall()
+        monthly_performance=[]
+        for row in reversed(monthly_rows):
+            gross=int(row["gross_minor"] or 0)/100
+            refunds=int(row["refunds_minor"] or 0)/100
+            monthly_expenses=int(row["expenses_minor"] or 0)/100
+            net_revenue=gross-refunds
+            monthly_performance.append({
+                "period":row["period"],
+                "gross_revenue":round(gross,2),
+                "refunds":round(refunds,2),
+                "net_revenue":round(net_revenue,2),
+                "verified_expenses":round(monthly_expenses,2),
+                "net_profit":round(net_revenue-monthly_expenses,2),
+                "verified_transaction_count":int(row["transaction_count"]),
+            })
         history_days = None
         if tx_stats["first_posted_at"] and tx_stats["last_posted_at"]:
             first = datetime.fromisoformat(tx_stats["first_posted_at"])
@@ -250,6 +279,8 @@ class LedgerRepository:
             "cash_balance": round(cash, 2),
             "average_monthly_verified_expense_90d": round(monthly_burn, 2),
             "cash_runway_months": round(cash / monthly_burn, 2) if monthly_burn > 0 else None,
+            "monthly_performance": monthly_performance,
+            "monthly_performance_periods": len(monthly_performance),
             "status": "verified_ledger" if tx_count else "no_verified_transactions",
         }
 
