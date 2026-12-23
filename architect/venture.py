@@ -901,7 +901,7 @@ class VentureRepository:
         verifier = _text(verifier, "verifier")
         with self.db() as c:
             evidence = c.execute(
-                "SELECT id FROM opportunity_evidence WHERE id=? AND opportunity_id=?",
+                "SELECT id,source_url FROM opportunity_evidence WHERE id=? AND opportunity_id=?",
                 (evidence_id, opportunity_id),
             ).fetchone()
             if not evidence:
@@ -915,8 +915,19 @@ class VentureRepository:
                 raise ValueError("Claim verification requires a latest reachable structured dataset; page metadata is insufficient")
             result = json.loads(fetch["result_json"])
             digest = result.get("content_sha256")
-            if not digest or not result.get("record_count") or not result.get("field_names"):
-                raise ValueError("Structured source provenance is incomplete")
+            record_count = result.get("record_count")
+            field_names = result.get("field_names")
+            if (not isinstance(digest, str) or len(digest) != 64
+                    or any(character not in "0123456789abcdef" for character in digest.lower())
+                    or isinstance(record_count, bool) or not isinstance(record_count, int)
+                    or record_count < 1 or not isinstance(field_names, list)
+                    or not field_names or any(not isinstance(name, str) or not name.strip()
+                                              for name in field_names)):
+                raise ValueError("Structured source provenance is incomplete or malformed")
+            if result.get("requested_url") != evidence["source_url"]:
+                raise ValueError("Structured source provenance does not match the evidence source URL")
+            if not result.get("final_url"):
+                raise ValueError("Structured source provenance is missing its final URL")
             verification_id = str(uuid.uuid4())
             c.execute(
                 "INSERT INTO evidence_claim_verifications VALUES(?,?,?,?,?,?,?,?)",
