@@ -314,6 +314,31 @@ class VentureFoundationTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "finite non-negative number"):
                     score_bootstrap_fit({**base, key: value}, evidence, verified)
 
+
+    def test_opportunity_fit_requires_verified_evidence_for_every_dimension(self):
+        from architect.venture import score_opportunity_fit, OPPORTUNITY_FIT_DIMENSIONS
+        profile = {key: 80 for key in OPPORTUNITY_FIT_DIMENSIONS}
+        incomplete = score_opportunity_fit(profile, {}, {"verified-1"})
+        self.assertEqual(incomplete["status"], "insufficient_data")
+        self.assertIsNone(incomplete["score"])
+        refs = {key: ["verified-1"] for key in OPPORTUNITY_FIT_DIMENSIONS}
+        result = score_opportunity_fit(profile, refs, {"verified-1"})
+        self.assertEqual(result["status"], "rankable")
+        self.assertEqual(result["score"], 80)
+        self.assertEqual(result["decision_authority"], "advisory_only")
+        self.assertEqual(sum(result["weights"].values()), 100)
+
+    def test_opportunity_fit_rejects_boolean_nonfinite_and_out_of_range_scores(self):
+        from architect.venture import score_opportunity_fit, OPPORTUNITY_FIT_DIMENSIONS
+        refs = {key: ["verified-1"] for key in OPPORTUNITY_FIT_DIMENSIONS}
+        verified = {"verified-1"}
+        base = {key: 80 for key in OPPORTUNITY_FIT_DIMENSIONS}
+        for value in (True, float("nan"), float("inf"), -1, 101, "80"):
+            with self.subTest(value=value):
+                profile = {**base, "buyer_demand": value}
+                with self.assertRaisesRegex(ValueError, "finite score from 0 to 100"):
+                    score_opportunity_fit(profile, refs, verified)
+
     def test_scale_recommendation_discloses_missing_inputs(self):
         result = classify_business_scale({"growth_intent": "balanced"})
         self.assertEqual(result["confidence"], "low")
