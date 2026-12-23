@@ -162,8 +162,12 @@ class WorkPackageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Blocked work"):
             self.repo.reassign(blocked["id"], "finance", "Reason", "evidence://2", "key-2")
 
+        reviewer_guard = self.make(
+            objective="Prepare market entry options", deliverable="Market entry options",
+            lead_agent="brand", reviewer_agent="operations",
+        )
         with self.assertRaisesRegex(ValueError, "reviewer cannot become"):
-            self.repo.reassign(blocked["id"], "operations", "Reason", "evidence://3", "key-3")
+            self.repo.reassign(reviewer_guard["id"], "operations", "Reason", "evidence://3", "key-3")
 
     def test_reassignment_idempotency_key_cannot_be_reused_for_different_action(self):
         package = self.make()
