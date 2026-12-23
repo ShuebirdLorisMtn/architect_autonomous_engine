@@ -313,6 +313,13 @@ def make_handler(manager):
             if path.startswith("/api/business-continuity/") and path.endswith("/exit-readiness"):
                 bid=path.split("/")[-2]
                 return self.send_json(manager.exit_readiness.assess(bid))
+            if path.startswith("/api/business-continuity/") and path.endswith("/financial-health"):
+                bid=path.split("/")[-2]
+                business=manager.venture.business(bid)
+                if not business or not business.get("project_id"):
+                    return self.send_json({"error":"Business operating workspace not found"},404)
+                ledger=manager.ledger.summary(business["project_id"])
+                return self.send_json(manager.exit_readiness.financial_health(business["project_id"],ledger))
             if path.startswith("/api/business-continuity/") and path.endswith("/sops"):
                 bid=path.split("/")[-2]
                 return self.send_json(manager.exit_readiness.sops(bid))
