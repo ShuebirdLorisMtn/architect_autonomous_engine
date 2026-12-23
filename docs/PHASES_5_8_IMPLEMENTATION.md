@@ -148,3 +148,8 @@ bound to the exact evidence source URL and latest structured fetch, and rejects
 malformed SHA-256/record/field provenance. These controls improve integrity;
 they do not turn source reachability into proof of a claim or bypass owner
 approval and ActionGateway.
+
+
+## Evidence-referenced opportunity comparison
+
+Opportunity assessments can include an eight-dimension weighted fit score covering buyer demand, market access, unit economics, delivery feasibility, competitive advantage, capital efficiency, transferability, and risk control. The weights total 100. Every dimension requires a finite 0–100 analyst assessment and at least one independently verified evidence reference. Missing dimensions or references suppress the score rather than treating unknown values as zero. This is an advisory comparison only: it does not prove demand or profitability, approve construction, authorize spending, or replace the separate build-readiness and owner-review gates.
