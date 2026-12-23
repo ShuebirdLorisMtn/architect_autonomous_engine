@@ -185,7 +185,7 @@ class DemandTests(unittest.TestCase):
                 ("business-isolated", opportunity["id"], "Isolated business",
                  "owner_operated", "operating", "2026-12-23T00:00:00Z", other_project["id"]),
             )
-        with self.assertRaisesRegex(PermissionError, "outside the opportunity's operating workspace"):
+        with self.assertRaisesRegex(PermissionError, "outside the opportunity's isolated workspace"):
             self.repo.opportunity_summary(opportunity["id"])
 
     def test_search_cpc_snapshot_is_not_misrepresented_as_demand(self):
