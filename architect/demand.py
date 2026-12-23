@@ -334,13 +334,25 @@ class DemandRepository:
         for row in rows:
             counts[row["event_type"] + ("_verified" if row["verified"] else "_unverified")] = row["count"]
         views = counts.get("page_view_unverified",0)
-        conversions = counts.get("email_verified_verified",0) + counts.get("preorder_paid_verified",0)
+        verified_leads = counts.get("email_verified_verified",0)
+        paid_preorders = counts.get("preorder_paid_verified",0)
+        verified_conversions = verified_leads + paid_preorders
         return {
             "experiment":experiment,"event_counts":counts,
-            "page_views":views,"verified_conversions":conversions,
-            "verified_conversion_rate_pct":round(conversions/views*100,2) if views else None,
-            "demand_status":"direct_verified_conversion_evidence" if conversions else "insufficient_direct_conversion_evidence",
-            "warning":"Page views and unverified waitlist submissions are not proof of willingness to pay. Search volume and CPC are intent signals, not demand validation.",
+            "page_views":views,
+            "verified_leads":verified_leads,
+            "paid_preorders":paid_preorders,
+            "verified_conversions":verified_conversions,
+            "verified_lead_rate_pct":round(verified_leads/views*100,2) if views else None,
+            "paid_preorder_rate_pct":round(paid_preorders/views*100,2) if views else None,
+            # Keep the legacy field, but make it mean the stricter paid outcome.
+            "verified_conversion_rate_pct":round(paid_preorders/views*100,2) if views else None,
+            "demand_status":(
+                "paid_demand_evidence" if paid_preorders
+                else "verified_lead_evidence_not_paid_demand" if verified_leads
+                else "insufficient_direct_conversion_evidence"
+            ),
+            "warning":"Verified email ownership proves a reachable, interested lead—not willingness to pay. Only independently verified paid preorders count as paid-demand evidence. Page views, unverified waitlist submissions, search volume and CPC are not proof of demand.",
         }
 
 
