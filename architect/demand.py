@@ -33,6 +33,11 @@ class DemandRepository:
                 );
                 CREATE INDEX IF NOT EXISTS idx_demand_experiments_project
                     ON demand_experiments(project_id,status);
+                CREATE TABLE IF NOT EXISTS demand_opportunity_workspaces(
+                    opportunity_id TEXT PRIMARY KEY,
+                    project_id TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS demand_events(
                     id TEXT PRIMARY KEY, project_id TEXT NOT NULL, experiment_id TEXT NOT NULL,
                     event_id TEXT NOT NULL, event_type TEXT NOT NULL, source TEXT NOT NULL,
@@ -61,6 +66,25 @@ class DemandRepository:
                 CREATE TRIGGER IF NOT EXISTS prevent_search_intent_delete
                 BEFORE DELETE ON search_intent_snapshots BEGIN SELECT RAISE(ABORT,'Search intent snapshots are immutable'); END;
             """)
+            tables = {
+                row["name"] for row in db.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                ).fetchall()
+            }
+            if "opportunities" in tables:
+                legacy = db.execute(
+                    "SELECT opportunity_id,MIN(project_id) AS project_id,"
+                    "COUNT(DISTINCT project_id) AS project_count "
+                    "FROM demand_experiments WHERE opportunity_id IS NOT NULL "
+                    "GROUP BY opportunity_id"
+                ).fetchall()
+                for row in legacy:
+                    if row["project_count"] == 1:
+                        db.execute(
+                            "INSERT OR IGNORE INTO demand_opportunity_workspaces "
+                            "(opportunity_id,project_id,created_at) VALUES(?,?,?)",
+                            (row["opportunity_id"],row["project_id"],_now()),
+                        )
 
     def db(self):
         db = sqlite3.connect(self.path, timeout=30)
@@ -87,6 +111,18 @@ class DemandRepository:
                     "SELECT 1 FROM opportunities WHERE id=?", (opportunity_id,)
                 ).fetchone():
                     raise ValueError("Demand experiment opportunity does not exist")
+                workspace = db.execute(
+                    "SELECT project_id FROM demand_opportunity_workspaces WHERE opportunity_id=?",
+                    (opportunity_id,),
+                ).fetchone()
+                prior_projects = db.execute(
+                    "SELECT DISTINCT project_id FROM demand_experiments WHERE opportunity_id=?",
+                    (opportunity_id,),
+                ).fetchall()
+                if workspace and workspace["project_id"] != project_id:
+                    raise PermissionError("Demand experiment project does not match the opportunity's research workspace")
+                if not workspace and any(row["project_id"] != project_id for row in prior_projects):
+                    raise PermissionError("Demand experiment project does not match the opportunity's existing research workspace")
                 if "venture_businesses" in tables:
                     business = db.execute(
                         "SELECT project_id FROM venture_businesses WHERE opportunity_id=?",
@@ -94,6 +130,11 @@ class DemandRepository:
                     ).fetchone()
                     if business and business["project_id"] and business["project_id"] != project_id:
                         raise PermissionError("Demand experiment project does not match the opportunity's operating workspace")
+                db.execute(
+                    "INSERT OR IGNORE INTO demand_opportunity_workspaces "
+                    "(opportunity_id,project_id,created_at) VALUES(?,?,?)",
+                    (opportunity_id,project_id,_now()),
+                )
         if experiment_type not in ("waitlist", "pre_sale", "paid_micro_test", "cpc_intent"):
             raise ValueError("Unsupported demand experiment type")
         parsed = urlparse(str(landing_page_url or "").strip())
