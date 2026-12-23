@@ -184,6 +184,30 @@ class DemandTests(unittest.TestCase):
         )
         self.assertEqual(first["project_id"], self.project["id"])
 
+    def test_opportunity_summary_rejects_legacy_mixed_workspace_history(self):
+        venture = VentureRepository(self.path)
+        opportunity = venture.create_opportunity(
+            "Legacy workspace conflict", "Do not blend historic research",
+            "Customers", "United States",
+        )
+        first = self.repo.create_experiment(
+            self.project["id"], "waitlist", "https://example.org/first",
+            opportunity_id=opportunity["id"],
+        )
+        other_project = self.store.create_project("Legacy other project", "historic")
+        with self.repo.db() as db:
+            db.execute(
+                "INSERT INTO demand_experiments "
+                "(id,project_id,opportunity_id,experiment_type,landing_page_url,"
+                "target_price_minor,currency,approved_test_budget_minor,status,created_at,tracking_token_hash) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                ("legacy-exp",other_project["id"],opportunity["id"],"waitlist",
+                 "https://example.org/legacy",None,"USD",0,"draft",
+                 "2026-12-23T00:00:00Z","f" * 64),
+            )
+        with self.assertRaisesRegex(PermissionError, "multiple isolated workspaces"):
+            self.repo.opportunity_summary(opportunity["id"])
+
     def test_opportunity_summary_rejects_experiments_from_another_business_workspace(self):
         venture = VentureRepository(self.path)
         opportunity = venture.create_opportunity(
