@@ -136,6 +136,18 @@ class ExitReadinessTests(unittest.TestCase):
         self.assertEqual(assessment["readiness_status"],"developing")
         self.assertIn("operating_cost_coverage_missing",assessment["financial_health"]["warnings"])
 
+    def test_provider_fees_count_as_verified_operating_expense_evidence(self):
+        self.ledger.post_verified_event(VerifiedProviderEvent(
+            event_id="payment-with-provider-fee",event_type="payment_succeeded",
+            project_id=self.project["id"],order_id="fee-order",
+            amount_minor=10000,currency="USD",source_hash="d"*64,
+            verification_method="stripe_hmac_sha256",fee_minor=250,
+        ))
+        summary=self.ledger.summary(self.project["id"])
+        self.assertEqual(summary["verified_revenue_transaction_count"],4)
+        self.assertEqual(summary["verified_expense_transaction_count"],1)
+        self.assertEqual(summary["verified_expenses_and_fees"],2.5)
+
     def test_financial_health_is_read_only_and_flags_missing_cost_coverage(self):
         before=self.exit.financial_health(self.project["id"],self.ledger.summary(self.project["id"]))
         self.assertEqual(before["profitability_status"],"positive_verified_net_profit")
