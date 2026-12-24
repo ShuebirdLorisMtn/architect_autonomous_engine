@@ -131,6 +131,8 @@ class ExternalActionIntentTests(unittest.TestCase):
         self.assertEqual(stored["reconciliation_status"],"verified")
         self.assertEqual(stored["reconciliation_provider"],"test-provider")
         self.assertEqual(len(stored["reconciliation_evidence_hash"]),64)
+        events=self.store.events(self.project_id)
+        self.assertTrue(any(item["event"]=="external_action.reconciled" for item in events))
         self.assertEqual(self.store.external_action_intents(
             self.project_id,unresolved_only=True),[])
         repeated=gateway.reconcile(self.project_id,self.payload["idempotency_key"])
