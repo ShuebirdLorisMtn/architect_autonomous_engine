@@ -72,6 +72,13 @@ class DeploymentTests(unittest.TestCase):
         with self.service.repository.db() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM deployments").fetchone()[0], 0)
 
+    def test_provider_acceptance_without_deployment_id_is_rejected(self):
+        self.gateway.result = {"status": "accepted"}
+        with self.assertRaisesRegex(RuntimeError, "deployment identifier"):
+            self.service.deploy("project-1", "approval-1", self.payload())
+        with self.service.repository.db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM deployments").fetchone()[0], 0)
+
     def test_consecutive_health_failures_activate_emergency_stop(self):
         self.service.verifier = FakeVerifier(status=503)
         deployment = self.service.repository.create(
