@@ -178,7 +178,7 @@ class ExternalActionIntentTests(unittest.TestCase):
                     "WHERE project_id=? AND idempotency_key=?",
                     ("0"*64,self.project_id,self.payload["idempotency_key"]),
                 )
-            with self.assertRaisesRegex(Exception,"identity is immutable"):
+            with self.assertRaisesRegex(Exception,"permits only one response or verified reconciliation transition"):
                 db.execute(
                     "UPDATE external_action_intents SET status='dispatching' "
                     "WHERE project_id=? AND idempotency_key=?",
