@@ -40,6 +40,7 @@ class SandboxTransport:
         digest = hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()
         result = {
             "status": "sandbox_accepted",
+            "id": "sandbox-" + digest[:16],
             "method": method,
             "request_hash": digest,
             "idempotency_key": payload.get("idempotency_key"),
