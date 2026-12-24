@@ -126,6 +126,7 @@ The review branch has implementation coverage across Phases 1–8, and its lates
 The following owner-controlled activation work remains before real-world operation:
 
 - Configure and verify the actual provider accounts, API endpoints and scoped credentials required by the chosen venture (supplier, commerce/Stripe, hosting, DNS, deployment, social, CRM and search-intent as applicable).
+- Provider health reports configured credentials separately from verified connectivity. Generic adapters explicitly report provider-side reconciliation as unsupported, and `reconcile()` fails closed while leaving the persisted intent unresolved. No adapter may mark an intent accepted from local state, a submission response alone, or an owner assertion. A provider-specific adapter must implement authenticated lookup and prove an exact match to the persisted idempotency key, provider resource reference and request fingerprint before reconciliation can be enabled.
 - Configure production HTTPS, identity/access controls, secret storage, backups, database durability, monitoring and incident recovery for the selected hosting environment. The local owner-token gate is not a complete production identity platform.
 - Register and verify live webhook endpoints and signing secrets; verify actual SKU files and digital-license secrets; complete provider-specific checkout, tax, inventory, fulfillment and refund configuration.
 - Verify suppliers and quotes with the real supplier; physical and hybrid purchase orders remain owner-approved.
