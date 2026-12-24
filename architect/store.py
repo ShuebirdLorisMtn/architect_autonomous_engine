@@ -225,9 +225,14 @@ class Store:
                       (
                           OLD.status='dispatching'
                           AND NEW.status='response_received'
+                          AND OLD.result_hash IS NULL
                           AND NEW.result_hash IS NOT NULL
                           AND length(NEW.result_hash)=64
                           AND NEW.reconciliation_status IS OLD.reconciliation_status
+                          AND (
+                              OLD.provider_resource_ref IS NULL
+                              OR NEW.provider_resource_ref IS OLD.provider_resource_ref
+                          )
                           AND NEW.reconciliation_provider IS OLD.reconciliation_provider
                           AND NEW.reconciliation_evidence_hash IS OLD.reconciliation_evidence_hash
                           AND NEW.reconciled_at IS OLD.reconciled_at
