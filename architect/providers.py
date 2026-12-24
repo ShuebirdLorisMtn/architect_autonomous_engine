@@ -17,6 +17,11 @@ class ProviderTransportError(RuntimeError):
     pass
 
 
+class ProviderReconciliationUnsupported(RuntimeError):
+    """Raised when an adapter has no verified provider-side lookup contract."""
+    pass
+
+
 def _form_fields(value, prefix=""):
     fields = []
     if isinstance(value, dict):
@@ -134,16 +139,40 @@ class ProviderAdapter:
         result=verifier.verify_authenticated_endpoint(endpoint,token)
         return {**result,"provider":self.key}
 
+    def reconciliation_capability(self):
+        """Describe lookup support without implying that credentials or network access prove it."""
+        return {
+            "supported": False,
+            "status": "unsupported",
+            "reason": "This adapter has no provider-specific, authenticated resource-lookup contract.",
+        }
+
+    def reconcile(self, intent):
+        """Fail closed: never infer provider state from a local intent or submission response."""
+        if not isinstance(intent, dict):
+            raise ValueError("A persisted intent object is required for reconciliation")
+        raise ProviderReconciliationUnsupported(
+            self.key + " does not implement provider-side reconciliation; the intent must remain unresolved"
+        )
+
     def health(self):
         if isinstance(self.transport, SandboxTransport):
-            return {"status":"sandbox","provider":self.key,"network_enabled":False}
-        configured = bool(os.getenv(self.endpoint_env) and os.getenv(self.token_env))
+            return {
+                "status":"sandbox","provider":self.key,"network_enabled":False,
+                "connectivity_verified":False,
+                "reconciliation":self.reconciliation_capability(),
+            }
+        endpoint_configured=bool(os.getenv(self.endpoint_env))
+        credential_configured=bool(os.getenv(self.token_env))
+        configured=endpoint_configured and credential_configured
         return {
             "status":"configured" if configured else "not_configured",
             "provider":self.key,
-            "endpoint_configured":bool(os.getenv(self.endpoint_env)),
-            "credential_configured":bool(os.getenv(self.token_env)),
+            "endpoint_configured":endpoint_configured,
+            "credential_configured":credential_configured,
             "network_enabled":configured,
+            "connectivity_verified":False,
+            "reconciliation":self.reconciliation_capability(),
         }
 
     def _endpoint(self, base_url, api_path):
