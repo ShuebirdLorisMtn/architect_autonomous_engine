@@ -96,6 +96,19 @@ class DeploymentTests(unittest.TestCase):
         self.assertEqual(result["smoke_status"], "passed")
         self.assertIn(payload["smoke_url"], self.service.verifier.urls)
 
+    def test_production_smoke_test_fails_when_its_tls_is_invalid(self):
+        payload = self.payload()
+        payload["environment"] = "production"
+        payload["smoke_url"] = "https://example.org/health"
+        self.service.tls_checker = lambda url: (
+            url != payload["smoke_url"], "2030-01-01T00:00:00+00:00"
+        )
+        deployed = self.service.deploy("project-1", "approval-1", payload)
+        result = self.service.check_health(deployed["deployment"]["id"])
+        self.assertEqual(result["smoke_status"], "failed")
+        self.assertFalse(result["smoke_tls_valid"])
+        self.assertEqual(result["overall_status"], "failed")
+
     def test_consecutive_health_failures_activate_emergency_stop(self):
         self.service.verifier = FakeVerifier(status=503)
         deployment = self.service.repository.create(
