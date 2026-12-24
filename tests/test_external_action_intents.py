@@ -16,6 +16,32 @@ class _TimeoutAdapter:
         raise TimeoutError("provider response was lost")
 
 
+class _ReconcilableAdapter(_ReturningAdapter):
+    key="test-provider"
+
+    def reconciliation_capability(self):
+        return {"supported":True,"status":"exact_lookup"}
+
+    def reconciliation_descriptor(self,payload):
+        return {"resource_name":payload["name"]}
+
+    def reconcile(self,intent):
+        return {
+            "project_id":intent["project_id"],
+            "idempotency_key":intent["idempotency_key"],
+            "payload_hash":intent["payload_hash"],
+            "reconciled":True,
+            "id":"provider-resource-123",
+        }
+
+
+class _MismatchingAdapter(_ReconcilableAdapter):
+    def reconcile(self,intent):
+        evidence=super().reconcile(intent)
+        evidence["payload_hash"]="f"*64
+        return evidence
+
+
 class ExternalActionIntentTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory()
@@ -73,6 +99,39 @@ class ExternalActionIntentTests(unittest.TestCase):
             gateway.execute(
                 self.project_id,"test_external_action",self._approval(),self.payload)
         self.assertEqual(len(self.store.external_action_intents(self.project_id)),1)
+
+    def test_adapter_reconciliation_requires_exact_identity_and_records_evidence(self):
+        gateway=ActionGateway(self.store)
+        gateway.register("test_external_action",_ReconcilableAdapter())
+        gateway.execute(
+            self.project_id,"test_external_action",self._approval(),self.payload)
+        before=self.store.get_external_action_intent(
+            self.project_id,self.payload["idempotency_key"])
+        self.assertEqual(before["reconciliation_context"],{"resource_name":"test-resource"})
+        reconciled=gateway.reconcile(self.project_id,self.payload["idempotency_key"])
+        self.assertEqual(reconciled["status"],"reconciled")
+        self.assertEqual(reconciled["provider"],"test-provider")
+        self.assertEqual(reconciled["provider_resource_ref"],"provider-resource-123")
+        stored=self.store.external_action_intents(
+            self.project_id,idempotency_key=self.payload["idempotency_key"])[0]
+        self.assertEqual(stored["reconciliation_status"],"verified")
+        self.assertEqual(stored["reconciliation_provider"],"test-provider")
+        self.assertEqual(len(stored["reconciliation_evidence_hash"]),64)
+        self.assertEqual(self.store.external_action_intents(
+            self.project_id,unresolved_only=True),[])
+        repeated=gateway.reconcile(self.project_id,self.payload["idempotency_key"])
+        self.assertTrue(repeated["already_reconciled"])
+
+    def test_mismatched_provider_evidence_cannot_resolve_intent(self):
+        gateway=ActionGateway(self.store)
+        gateway.register("test_external_action",_MismatchingAdapter())
+        gateway.execute(
+            self.project_id,"test_external_action",self._approval(),self.payload)
+        with self.assertRaisesRegex(RuntimeError,"does not match the exact persisted action identity"):
+            gateway.reconcile(self.project_id,self.payload["idempotency_key"])
+        stored=self.store.external_action_intents(
+            self.project_id,idempotency_key=self.payload["idempotency_key"])[0]
+        self.assertEqual(stored["reconciliation_status"],"unverified")
 
     def test_intent_identity_and_terminal_response_cannot_be_rewritten(self):
         gateway=ActionGateway(self.store)
