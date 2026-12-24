@@ -465,6 +465,25 @@ def make_handler(manager):
                     result=manager.commerce.handle_provider_receipt_webhook(raw,signature)
                     return self.send_json(result,200)
                 data=self.read_body()
+                if request_path=="/api/fulfillment-intents/reconcile":
+                    project_id=str(data.get("project_id") or "")
+                    order_id=str(data.get("order_id") or "")
+                    component=str(data.get("component") or "")
+                    if not project_id or not manager.store.project(project_id):
+                        return self.send_json({"error":"A valid project_id is required"},400)
+                    if not order_id or component not in ("digital","physical"):
+                        return self.send_json({"error":"A valid order_id and digital or physical component are required"},400)
+                    if component!="digital":
+                        return self.send_json({
+                            "status":"unsupported",
+                            "reason":"This component has no verified provider-side lookup contract; its intent remains unresolved.",
+                        },409)
+                    provider=manager.provider_adapters.get("digital_fulfillment")
+                    if not provider:
+                        return self.send_json({"error":"Local digital fulfillment adapter is unavailable"},503)
+                    result=manager.commerce.reconcile_fulfillment_intent(
+                        project_id,order_id,component,provider)
+                    return self.send_json(result,200)
                 if request_path=="/api/agent-performance/evaluations":
                     item=manager.performance.record_evaluation(
                         agent=data.get("agent"), reviewer=data.get("reviewer"),
