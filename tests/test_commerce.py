@@ -325,7 +325,7 @@ class CommerceTests(unittest.TestCase):
         self.assertEqual(call[2],"owner-approval-physical")
         self.assertEqual(call[3]["purchase_order_total_minor"],3750)
         self.assertEqual(call[3]["quantity"],3)
-        self.assertEqual(call[3]["approved_cost_amount"],"37.5")
+        self.assertEqual(call[3]["approved_cost_amount"],37.5)
         self.assertEqual(call[3]["supplier_quote_id"],quote["id"])
 
     def test_physical_order_cannot_be_created_without_verified_supplier_quote(self):
