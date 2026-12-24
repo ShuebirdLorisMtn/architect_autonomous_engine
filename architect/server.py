@@ -291,6 +291,21 @@ def make_handler(manager):
             if path=="/api/action-idempotency":
                 project_id=parse_qs(urlparse(self.path).query).get("project_id",[None])[0]
                 return self.send_json(manager.store.action_idempotency_records(project_id))
+            if path=="/api/external-action-intents":
+                query=parse_qs(urlparse(self.path).query)
+                project_id=query.get("project_id",[None])[0]
+                if project_id and not manager.store.project(project_id):
+                    return self.send_json({"error":"Project not found"},404)
+                unresolved_only=query.get("unresolved_only",["true"])[0].lower() in ("1","true","yes")
+                limit=query.get("limit",["200"])[0]
+                try:
+                    limit=int(limit)
+                except (TypeError,ValueError):
+                    return self.send_json({"error":"limit must be an integer"},400)
+                if not 1<=limit<=500:
+                    return self.send_json({"error":"limit must be between 1 and 500"},400)
+                return self.send_json(manager.store.external_action_intents(
+                    project_id,unresolved_only=unresolved_only,limit=limit))
             if path.startswith("/api/project/") and path.endswith("/budget"):
                 pid=path.split("/")[-2]
                 if not manager.store.project(pid):
