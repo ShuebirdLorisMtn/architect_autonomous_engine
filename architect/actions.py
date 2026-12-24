@@ -124,5 +124,23 @@ class ActionGateway:
             trust_level=trust.name, result_summary=result_summary,
             cost_amount=cost_amount, cost_currency=cost_currency,
         )
+        provider_resource_ref=None
+        if isinstance(result,dict):
+            for field in (
+                "resource_id","deployment_id","purchase_order_id","fulfillment_id",
+                "session_id","checkout_session_id","record_id","id",
+            ):
+                candidate=result.get(field)
+                if isinstance(candidate,(str,int)) and not isinstance(candidate,bool) and str(candidate).strip():
+                    provider_resource_ref=str(candidate).strip()[:512]
+                    break
+        self.store.record_external_action_response(
+            project_id,
+            str(payload.get("idempotency_key") or "").strip(),
+            action_name,
+            payload_hash,
+            result_hash,
+            provider_resource_ref,
+        )
         self.store.event(project_id, "external_action.completed", action_name)
         return result
