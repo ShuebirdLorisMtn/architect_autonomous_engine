@@ -187,10 +187,13 @@ class DeploymentService:
         provider_status = str(result.get("status", "")).strip().lower()
         if provider_status in ("error", "failed", "failure", "rejected", "not_configured", "cancelled"):
             raise RuntimeError("Deployment provider did not accept the release")
+        provider_deployment_id = str(result.get("deployment_id") or result.get("id") or "").strip()
+        if not provider_deployment_id:
+            raise RuntimeError("Deployment provider acceptance must include a deployment identifier")
         deployment = self.repository.create(
             project_id, str(payload.get("provider") or "configured_provider"),
             environment, str(payload.get("release_id") or ""),
-            target_url, result.get("deployment_id") if isinstance(result, dict) else None,
+            target_url, provider_deployment_id,
             payload.get("rollback_target"),
         )
         return {"deployment": deployment, "provider_result": result}
