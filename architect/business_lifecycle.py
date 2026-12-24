@@ -1,4 +1,5 @@
 """Operating continuity and evidence-based profit allocation for created businesses."""
+import hashlib
 import json
 import math
 import sqlite3
@@ -341,7 +342,8 @@ class BusinessContinuityRepository:
 
     def record_period_allocation(
         self, business_id, period, *, ledger_project_id=None,
-        reconciliation_confirmed=False, evidence_ref=None, **financial_inputs
+        reconciliation_confirmed=False, evidence_ref=None,
+        obligation_evidence_refs=None, **financial_inputs
     ):
         if not period:
             raise ValueError("Financial period is required")
@@ -350,6 +352,17 @@ class BusinessContinuityRepository:
         evidence_ref = str(evidence_ref or "").strip()
         if not evidence_ref:
             raise ValueError("A traceable financial reconciliation evidence reference is required")
+        required_obligations = (
+            "taxes_due", "debt_obligations", "working_capital_need",
+            "maintenance_and_capex", "reserve_contribution",
+        )
+        refs = obligation_evidence_refs if isinstance(obligation_evidence_refs, dict) else {}
+        missing_refs = [key for key in required_obligations if not str(refs.get(key, "")).strip()]
+        if missing_refs:
+            raise ValueError(
+                "Traceable evidence references are required for every obligation/reserve input: "
+                + ", ".join(missing_refs)
+            )
         profile = self.get(business_id)
         if not profile:
             raise ValueError("Business continuity profile not found")
@@ -366,6 +379,8 @@ class BusinessContinuityRepository:
         if ledger_period["currency"] != "USD":
             raise ValueError("Allocation currently requires USD ledger evidence")
         financial_inputs["net_profit"] = ledger_period["net_profit"]
+        ledger_snapshot_json = json.dumps(ledger_period, sort_keys=True, separators=(",", ":"))
+        ledger_snapshot_sha256 = hashlib.sha256(ledger_snapshot_json.encode("utf-8")).hexdigest()
         allocation = calculate_profit_allocation(
             **financial_inputs, reinvestment_rate=profile["reinvestment_rate"]
         )
@@ -374,8 +389,10 @@ class BusinessContinuityRepository:
             **financial_inputs,
             "reconciliation_confirmed": True,
             "evidence_ref": evidence_ref,
+            "obligation_evidence_refs": {key: str(refs[key]).strip() for key in required_obligations},
             "ledger_project_id": ledger_project_id,
             "ledger_period": ledger_period,
+            "ledger_snapshot_sha256": ledger_snapshot_sha256,
         }
         with self._db() as db:
             existing = db.execute(
@@ -391,7 +408,8 @@ class BusinessContinuityRepository:
             )
         return {
             "id": record_id, "business_id": business_id, "period": period,
-            "evidence_ref": evidence_ref, "ledger_period": ledger_period, **allocation,
+            "evidence_ref": evidence_ref, "ledger_period": ledger_period,
+            "ledger_snapshot_sha256": ledger_snapshot_sha256, **allocation,
         }
 
 
