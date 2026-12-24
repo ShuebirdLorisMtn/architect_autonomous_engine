@@ -28,6 +28,23 @@ class DeploymentRepository:
                 );
                 CREATE INDEX IF NOT EXISTS idx_deployments_project
                     ON deployments(project_id,created_at);
+                CREATE TABLE IF NOT EXISTS deployment_intents(
+                    project_id TEXT NOT NULL,
+                    idempotency_key TEXT NOT NULL,
+                    payload_hash TEXT NOT NULL,
+                    status TEXT NOT NULL CHECK(status IN ('dispatching','accepted','rejected')),
+                    deployment_id TEXT,
+                    result_json TEXT,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    PRIMARY KEY(project_id,idempotency_key)
+                );
+                CREATE INDEX IF NOT EXISTS idx_deployment_intents_status
+                    ON deployment_intents(status,updated_at);
+                CREATE TRIGGER IF NOT EXISTS prevent_deployment_intent_delete
+                BEFORE DELETE ON deployment_intents BEGIN
+                    SELECT RAISE(ABORT,'Deployment intent history is immutable');
+                END;
                 CREATE TABLE IF NOT EXISTS deployment_health_checks(
                     id TEXT PRIMARY KEY, deployment_id TEXT NOT NULL, http_status INTEGER,
                     tls_valid INTEGER NOT NULL, tls_expires_at TEXT, smoke_status TEXT NOT NULL,
@@ -80,6 +97,74 @@ class DeploymentRepository:
                 rollback_target, stamp, stamp, next_check, 300, smoke_url,
             ))
         return self.get(deployment_id)
+
+    def begin_intent(self, project_id, idempotency_key, payload_hash):
+        if not project_id or not isinstance(idempotency_key,str) or not idempotency_key.strip():
+            raise ValueError("Project and stable deployment idempotency key are required")
+        if len(idempotency_key)>256:
+            raise ValueError("Deployment idempotency key is too long")
+        stamp=_now()
+        with self.db() as db:
+            try:
+                db.execute(
+                    "INSERT INTO deployment_intents(project_id,idempotency_key,payload_hash,status,created_at,updated_at) "
+                    "VALUES(?,?,?,'dispatching',?,?)",
+                    (project_id,idempotency_key.strip(),payload_hash,stamp,stamp),
+                )
+                return {"status":"created"}
+            except sqlite3.IntegrityError:
+                row=db.execute(
+                    "SELECT * FROM deployment_intents WHERE project_id=? AND idempotency_key=?",
+                    (project_id,idempotency_key.strip()),
+                ).fetchone()
+                if not row:
+                    raise
+                intent=dict(row)
+                if intent["payload_hash"]!=payload_hash:
+                    raise ValueError("Deployment idempotency key was already used for a different payload")
+                if intent["status"]=="accepted" and intent.get("result_json"):
+                    return {"status":"accepted","result":json.loads(intent["result_json"])}
+                raise RuntimeError(
+                    "A deployment with this idempotency key is already in an unresolved "
+                    + intent["status"] + " state; reconcile the provider before taking another action"
+                )
+
+    def complete_intent(self, project_id, idempotency_key, provider, environment,
+                        release_id, target_url, provider_deployment_id,
+                        rollback_target, smoke_url, provider_result):
+        deployment_id,stamp=str(uuid.uuid4()),_now()
+        serialized=json.dumps(provider_result,sort_keys=True,default=str)
+        with self.db() as db:
+            row=db.execute(
+                "SELECT status FROM deployment_intents WHERE project_id=? AND idempotency_key=?",
+                (project_id,idempotency_key),
+            ).fetchone()
+            if not row or row["status"]!="dispatching":
+                raise RuntimeError("Deployment intent is not awaiting provider acceptance")
+            next_check=(datetime.now(timezone.utc)+timedelta(seconds=30)).isoformat()
+            db.execute("""INSERT INTO deployments(
+                id,project_id,provider,environment,release_id,target_url,
+                provider_deployment_id,status,rollback_target,created_at,updated_at,
+                next_check_at,health_interval_seconds,smoke_url
+            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",(
+                deployment_id,project_id,provider,environment,release_id,target_url,
+                provider_deployment_id,"pending_verification",rollback_target,
+                stamp,stamp,next_check,300,smoke_url,
+            ))
+            db.execute(
+                "UPDATE deployment_intents SET status='accepted',deployment_id=?,result_json=?,updated_at=? "
+                "WHERE project_id=? AND idempotency_key=?",
+                (deployment_id,serialized,stamp,project_id,idempotency_key),
+            )
+        return {"deployment":self.get(deployment_id),"provider_result":provider_result}
+
+    def mark_intent_rejected(self, project_id, idempotency_key):
+        with self.db() as db:
+            db.execute(
+                "UPDATE deployment_intents SET status='rejected',updated_at=? "
+                "WHERE project_id=? AND idempotency_key=? AND status='dispatching'",
+                (_now(),project_id,idempotency_key),
+            )
 
     def get(self, deployment_id):
         with self.db() as db:
@@ -189,22 +274,36 @@ class DeploymentService:
         if not payload.get("provider") or not payload.get("release_id") or not payload.get("rollback_target"):
             raise ValueError("Provider, immutable release ID and rollback target are required before deployment")
         SourceVerifier._validate_url(target_url)
-        result = self.gateway.execute(project_id, action, approval_id, payload)
+        idempotency_key=payload.get("idempotency_key")
+        if not isinstance(idempotency_key,str) or not idempotency_key.strip():
+            raise ValueError("A stable deployment idempotency key is required")
+        canonical=json.dumps(payload,sort_keys=True,separators=(",",":"),default=str)
+        import hashlib
+        payload_hash=hashlib.sha256(canonical.encode()).hexdigest()
+        intent=self.repository.begin_intent(project_id,idempotency_key,payload_hash)
+        if intent["status"]=="accepted":
+            return intent["result"]
+        try:
+            result = self.gateway.execute(project_id, action, approval_id, payload)
+        except Exception:
+            # The provider may have accepted the release before a transport/audit failure.
+            # Keep the intent unresolved; a retry must reconcile, never blindly redeploy.
+            raise
         if not isinstance(result, dict):
+            self.repository.mark_intent_rejected(project_id,idempotency_key)
             raise RuntimeError("Deployment provider returned no structured acceptance result")
         provider_status = str(result.get("status", "")).strip().lower()
         if provider_status in ("error", "failed", "failure", "rejected", "not_configured", "cancelled"):
+            self.repository.mark_intent_rejected(project_id,idempotency_key)
             raise RuntimeError("Deployment provider did not accept the release")
         provider_deployment_id = str(result.get("deployment_id") or result.get("id") or "").strip()
         if not provider_deployment_id:
             raise RuntimeError("Deployment provider acceptance must include a deployment identifier")
-        deployment = self.repository.create(
-            project_id, str(payload.get("provider") or "configured_provider"),
-            environment, str(payload.get("release_id") or ""),
-            target_url, provider_deployment_id,
-            payload.get("rollback_target"), smoke_url=smoke_url,
+        return self.repository.complete_intent(
+            project_id,idempotency_key,str(payload.get("provider") or "configured_provider"),
+            environment,str(payload.get("release_id") or ""),target_url,
+            provider_deployment_id,payload.get("rollback_target"),smoke_url,result,
         )
-        return {"deployment": deployment, "provider_result": result}
 
     def check_due_health(self, limit=10):
         results = []
