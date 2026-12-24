@@ -328,6 +328,63 @@ class CommerceTests(unittest.TestCase):
         self.assertEqual(call[3]["approved_cost_amount"],37.5)
         self.assertEqual(call[3]["supplier_quote_id"],quote["id"])
 
+    def test_physical_supplier_dispatch_passes_numeric_cost_through_action_gateway(self):
+        class Verifier:
+            def verify_url(self,url):
+                return {"status":"reachable_metadata_only","domain":"gateway-supplier.example",
+                        "http_status":200,"content_sha256":"c"*64}
+        sourcing=SourcingRepository(self.path,source_verifier=Verifier())
+        quote=sourcing.ingest_quote(
+            project_id=self.project["id"],supplier_name="Gateway Supplier",
+            supplier_domain="gateway-supplier.example",
+            source_url="https://gateway-supplier.example/quote",
+            quote_reference="GATEWAY-QUOTE-1",unit_cost="12.50",currency="USD",
+            moq=2,lead_time_days=7,sla="Tracked delivery",
+            quote_document="Owner-reviewed supplier quote. "*6,
+        )
+        sourcing.verify_quote(quote["id"],"Owner verified quote")
+        self.store.set_trust(self.project["id"],"TRUSTED")
+        self.store.configure_action_budget(self.project["id"],100,50,"USD")
+        self.store.set_emergency_stop(False)
+        class SupplierAdapter:
+            def execute(self,payload):
+                from architect.actions import gateway_execution_active
+                if not gateway_execution_active():
+                    raise PermissionError("ActionGateway required")
+                return {"status":"accepted","purchase_order_id":"po-gateway-1"}
+        gateway=ActionGateway(self.store)
+        gateway.register("supplier_purchase_order",SupplierAdapter())
+        service=CommerceService(self.path,action_gateway=gateway,store=self.store)
+        order=service.create_order(
+            project_id=self.project["id"],order_reference="gateway-physical-order",
+            amount_minor=9000,currency="USD",customer_ref="gateway-customer",
+            sku="gateway-widget",fulfillment_kind="physical",
+            supplier_quote_id=quote["id"],quantity=3)
+        paid=json.dumps({"id":"evt-gateway-physical-paid","type":"payment_intent.succeeded",
+            "data":{"object":{"metadata":{"project_id":self.project["id"],"order_id":order["id"]},
+            "amount_received":9000,"currency":"usd"}}},sort_keys=True).encode()
+        service.handle_stripe_webhook(paid,stripe_signed(paid))
+        supply=service.repository.supplier_quote_for_order(order["id"])
+        payload={
+            "project_id":self.project["id"],"order_id":order["id"],"sku":order["sku"],
+            "fulfillment_kind":"physical","supplier_quote_id":supply["supplier_quote_id"],
+            "supplier_name":supply["supplier_name"],"supplier_domain":supply["supplier_domain"],
+            "quantity":supply["quantity"],"unit_cost_minor":supply["unit_cost_minor"],
+            "purchase_order_total_minor":supply["total_cost_minor"],
+            "lead_time_days":supply["lead_time_days"],"sla":supply["sla"],
+            "quote_source_hash":supply["source_hash"],"currency":supply["currency"],
+            "idempotency_key":"supplier-po:"+order["id"],
+            "approved_cost_amount":37.5,"approved_cost_currency":supply["currency"],
+        }
+        approval=self.store.request_action_approval(
+            self.project["id"],"supplier_purchase_order",payload,"Test exact supplier PO budget")
+        self.store.decide_approval(approval,"approved")
+        result=service.dispatch_fulfillment(
+            self.project["id"],approval,order["id"],"ignored-caller-key")
+        self.assertEqual(result["status"],"fulfilling")
+        self.assertEqual(result["order"]["state"],"fulfilling")
+        self.assertEqual(self.store.action_audit_records(self.project["id"])[0]["outcome"],"completed")
+
     def test_physical_order_cannot_be_created_without_verified_supplier_quote(self):
         with self.assertRaisesRegex(ValueError,"owner-verified supplier quote"):
             self.service.create_order(
