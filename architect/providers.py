@@ -267,10 +267,15 @@ class DigitalFulfillmentProvider:
         self.signing_secret=signing_secret or ""
 
     def reconciliation_capability(self):
+        configured=len(self.signing_secret)>=32
         return {
-            "supported": True,
-            "status": "local_lookup",
-            "reason": "A license can be independently located by project, order, idempotency key and request fingerprint in the local fulfillment database.",
+            "supported": configured,
+            "status": "local_lookup" if configured else "not_configured",
+            "reason": (
+                "A license can be independently located by project, order, idempotency key and request fingerprint in the local fulfillment database."
+                if configured else
+                "The digital-license signing secret must be configured to complete and verify local license recovery."
+            ),
             "external_provider": False,
         }
 
@@ -309,7 +314,12 @@ class DigitalFulfillmentProvider:
         """Return a result only when the exact local license matches the persisted intent."""
         if not isinstance(intent,dict):
             raise ValueError("A persisted fulfillment intent is required")
-        return self.repository.reconcile_digital_fulfillment(intent)
+        if len(self.signing_secret)<32:
+            raise RuntimeError("Digital license signing secret must be configured before recovery")
+        result=self.repository.reconcile_digital_fulfillment(intent)
+        if result is not None:
+            self.repository.digital_download_token(result["fulfillment_id"],self.signing_secret)
+        return result
 
 
 class SearchIntentProvider(ProviderAdapter):
