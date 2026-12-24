@@ -384,8 +384,8 @@ class CommerceRepository:
 
     def reconcile_digital_fulfillment(self, intent):
         """Read-only exact match for a previously issued local license."""
-        if not isinstance(intent,dict) or intent.get("status")!="dispatching":
-            raise ValueError("Only a persisted dispatching fulfillment intent can be reconciled")
+        if not isinstance(intent,dict) or intent.get("status") not in ("dispatching","response_received"):
+            raise ValueError("Only a persisted unresolved fulfillment intent can be reconciled")
         if intent.get("component")!="digital":
             raise ValueError("Only local digital fulfillment intents are supported")
         project_id=str(intent.get("project_id") or "")
