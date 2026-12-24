@@ -199,6 +199,45 @@ class CommerceTests(unittest.TestCase):
             self.service.handle_stripe_webhook(body,"t="+str(int(time.time()))+",v1="+"0"*64)
 
 
+    def test_fulfillment_intents_replay_acceptance_and_fail_closed_when_unresolved(self):
+        payload={"project_id":self.project["id"],"order_id":self.order["id"],
+                 "sku":self.order["sku"],"idempotency_key":"digital-intent-1",
+                 "approved_cost_amount":0,"approved_cost_currency":"USD"}
+        first=self.service.repository.begin_fulfillment_intent(
+            self.project["id"],self.order["id"],"digital","digital-intent-1",payload)
+        self.assertEqual(first["status"],"dispatching")
+        restarted=CommerceService(self.path).repository
+        with self.assertRaisesRegex(RuntimeError,"outcome is unresolved"):
+            restarted.begin_fulfillment_intent(
+                self.project["id"],self.order["id"],"digital","digital-intent-1",payload)
+        self.assertEqual(
+            restarted.fulfillment_intents(self.project["id"],unresolved_only=True)[0]["status"],
+            "dispatching",
+        )
+        accepted={"status":"digital_license_issued","fulfillment_id":"fulfillment-123"}
+        restarted.complete_fulfillment_intent(
+            self.project["id"],self.order["id"],"digital",accepted)
+        replay=restarted.begin_fulfillment_intent(
+            self.project["id"],self.order["id"],"digital","digital-intent-1",payload)
+        self.assertEqual(replay,{"status":"accepted","result":accepted})
+        changed=dict(payload,sku="different-sku")
+        with self.assertRaisesRegex(ValueError,"conflicts"):
+            restarted.begin_fulfillment_intent(
+                self.project["id"],self.order["id"],"digital","digital-intent-1",changed)
+
+    def test_fulfillment_idempotency_key_cannot_be_reused_for_another_component(self):
+        payload={"idempotency_key":"shared-key","approved_cost_amount":0,
+                 "approved_cost_currency":"USD"}
+        self.service.repository.begin_fulfillment_intent(
+            self.project["id"],self.order["id"],"digital","shared-key",payload)
+        other=self.service.create_order(
+            project_id=self.project["id"],order_reference="other-intent-order",
+            amount_minor=5000,currency="USD",customer_ref="other-customer",
+            sku="another-digital",fulfillment_kind="digital")
+        with self.assertRaisesRegex(ValueError,"already assigned"):
+            self.service.repository.begin_fulfillment_intent(
+                self.project["id"],other["id"],"digital","shared-key",payload)
+
     def test_physical_purchase_order_requires_verified_quote_and_exact_budget(self):
         class Verifier:
             def verify_url(self,url):
