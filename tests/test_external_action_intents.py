@@ -35,6 +35,11 @@ class _ReconcilableAdapter(_ReturningAdapter):
         }
 
 
+class _LostResponseReconcilableAdapter(_ReconcilableAdapter):
+    def execute(self,payload):
+        raise TimeoutError("response lost after provider-side creation")
+
+
 class _MismatchingAdapter(_ReconcilableAdapter):
     def reconcile(self,intent):
         evidence=super().reconcile(intent)
@@ -123,6 +128,28 @@ class ExternalActionIntentTests(unittest.TestCase):
             self.project_id,unresolved_only=True),[])
         repeated=gateway.reconcile(self.project_id,self.payload["idempotency_key"])
         self.assertTrue(repeated["already_reconciled"])
+
+    def test_late_response_cannot_overwrite_verified_resource_identity(self):
+        gateway=ActionGateway(self.store)
+        gateway.register("test_external_action",_LostResponseReconcilableAdapter())
+        with self.assertRaisesRegex(TimeoutError,"response lost"):
+            gateway.execute(
+                self.project_id,"test_external_action",self._approval(),self.payload)
+        gateway.reconcile(self.project_id,self.payload["idempotency_key"])
+        intent=self.store.get_external_action_intent(
+            self.project_id,self.payload["idempotency_key"])
+        with self.assertRaisesRegex(RuntimeError,"conflicts with independently reconciled resource"):
+            self.store.record_external_action_response(
+                self.project_id,self.payload["idempotency_key"],"test_external_action",
+                intent["payload_hash"],"c"*64,"different-provider-resource")
+        self.store.record_external_action_response(
+            self.project_id,self.payload["idempotency_key"],"test_external_action",
+            intent["payload_hash"],"c"*64,"provider-resource-123")
+        updated=self.store.external_action_intents(
+            self.project_id,idempotency_key=self.payload["idempotency_key"])[0]
+        self.assertEqual(updated["provider_resource_ref"],"provider-resource-123")
+        self.assertEqual(updated["reconciliation_status"],"verified")
+        self.assertEqual(updated["status"],"response_received")
 
     def test_mismatched_provider_evidence_cannot_resolve_intent(self):
         gateway=ActionGateway(self.store)
