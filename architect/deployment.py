@@ -168,6 +168,22 @@ class DeploymentRepository:
                 (_now(),project_id,idempotency_key),
             )
 
+    def deployment_intents(self, project_id=None, limit=100):
+        with self.db() as db:
+            if project_id:
+                rows=db.execute(
+                    "SELECT project_id,idempotency_key,payload_hash,status,deployment_id,created_at,updated_at "
+                    "FROM deployment_intents WHERE project_id=? ORDER BY updated_at DESC LIMIT ?",
+                    (project_id,max(1,min(int(limit),500))),
+                ).fetchall()
+            else:
+                rows=db.execute(
+                    "SELECT project_id,idempotency_key,payload_hash,status,deployment_id,created_at,updated_at "
+                    "FROM deployment_intents ORDER BY updated_at DESC LIMIT ?",
+                    (max(1,min(int(limit),500)),),
+                ).fetchall()
+        return [dict(row) for row in rows]
+
     def get(self, deployment_id):
         with self.db() as db:
             row = db.execute("SELECT * FROM deployments WHERE id=?", (deployment_id,)).fetchone()
