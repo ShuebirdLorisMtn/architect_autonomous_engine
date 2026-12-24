@@ -227,11 +227,16 @@ class DeploymentService:
             tls_valid, tls_expires = False, None
         smoke_url = smoke_url or deployment.get("smoke_url")
         smoke_status = "not_configured"
+        smoke_tls_valid = None
         smoke_ok = deployment.get("environment") != "production"
         if smoke_url:
             SourceVerifier._validate_url(smoke_url)
             smoke = self.verifier.verify_url(smoke_url)
-            smoke_ok = smoke.get("http_status") == 200
+            try:
+                smoke_tls_valid, _ = self.tls_checker(smoke_url)
+            except Exception:
+                smoke_tls_valid = False
+            smoke_ok = smoke.get("http_status") == 200 and bool(smoke_tls_valid)
             smoke_status = "passed" if smoke_ok else "failed"
         healthy = page.get("http_status") == 200 and tls_valid and smoke_ok
         result = {
@@ -239,6 +244,7 @@ class DeploymentService:
             "tls_valid": bool(tls_valid),
             "tls_expires_at": tls_expires,
             "smoke_status": smoke_status,
+            "smoke_tls_valid": smoke_tls_valid,
             "overall_status": "healthy" if healthy else "failed",
             "source_hash": page.get("content_sha256"),
         }
