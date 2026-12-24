@@ -734,6 +734,16 @@ class CommerceTests(unittest.TestCase):
                 )
 
 
+    def test_digital_fulfillment_reconciliation_requires_signing_secret(self):
+        from architect.providers import DigitalFulfillmentProvider
+        unavailable=DigitalFulfillmentProvider(self.service.repository,"")
+        available=DigitalFulfillmentProvider(
+            self.service.repository,"configured-digital-license-secret-32-chars")
+        self.assertFalse(unavailable.reconciliation_capability()["supported"])
+        self.assertEqual(unavailable.reconciliation_capability()["status"],"not_configured")
+        self.assertTrue(available.reconciliation_capability()["supported"])
+
+
 
 if __name__ == "__main__":
     unittest.main()
