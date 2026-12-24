@@ -102,13 +102,17 @@ class CommerceRepository:
                     id TEXT PRIMARY KEY, project_id TEXT NOT NULL, order_id TEXT NOT NULL,
                     asset_id TEXT NOT NULL, token_hash TEXT NOT NULL, expires_at TEXT NOT NULL,
                     downloads_remaining INTEGER NOT NULL, created_at TEXT NOT NULL,
+                    idempotency_key TEXT, request_hash TEXT,
                     UNIQUE(project_id,order_id)
                 );
-                CREATE TRIGGER IF NOT EXISTS constrain_digital_fulfillment_update
+                DROP TRIGGER IF EXISTS constrain_digital_fulfillment_update;
+                CREATE TRIGGER constrain_digital_fulfillment_update
                 BEFORE UPDATE ON digital_fulfillments
                 WHEN NEW.id!=OLD.id OR NEW.project_id!=OLD.project_id OR NEW.order_id!=OLD.order_id
                   OR NEW.asset_id!=OLD.asset_id OR NEW.token_hash!=OLD.token_hash
                   OR NEW.expires_at!=OLD.expires_at OR NEW.created_at!=OLD.created_at
+                  OR NEW.idempotency_key IS NOT OLD.idempotency_key
+                  OR NEW.request_hash IS NOT OLD.request_hash
                   OR NEW.downloads_remaining!=OLD.downloads_remaining-1
                 BEGIN SELECT RAISE(ABORT,'Digital fulfillment records only permit one-download decrements'); END;
                 CREATE TRIGGER IF NOT EXISTS prevent_digital_fulfillment_delete
@@ -192,6 +196,11 @@ class CommerceRepository:
                     SELECT RAISE(ABORT,'Commerce event history is immutable');
                 END;
             """)
+            fulfillment_columns={row["name"] for row in db.execute("PRAGMA table_info(digital_fulfillments)")}
+            if "idempotency_key" not in fulfillment_columns:
+                db.execute("ALTER TABLE digital_fulfillments ADD COLUMN idempotency_key TEXT")
+            if "request_hash" not in fulfillment_columns:
+                db.execute("ALTER TABLE digital_fulfillments ADD COLUMN request_hash TEXT")
 
     def db(self):
         db = sqlite3.connect(self.path, timeout=30)
@@ -322,9 +331,16 @@ class CommerceRepository:
             ).fetchone()
         return dict(row) if row else None
 
-    def issue_digital_fulfillment(self, project_id, order_id, secret):
+    def issue_digital_fulfillment(self, project_id, order_id, secret,
+                                  idempotency_key=None, request_hash=None):
         if not secret or len(str(secret))<32:
             raise RuntimeError("Digital license signing secret must contain at least 32 characters")
+        if idempotency_key is not None and (not str(idempotency_key).strip() or len(str(idempotency_key))>256):
+            raise ValueError("Digital fulfillment idempotency key is invalid")
+        if request_hash is not None and (
+            len(str(request_hash))!=64 or any(ch not in "0123456789abcdef" for ch in str(request_hash).lower())
+        ):
+            raise ValueError("Digital fulfillment request fingerprint is invalid")
         order=self.get_order(order_id)
         allowed_states=("paid","fulfilling") if order and order["fulfillment_kind"]=="hybrid" else ("paid",)
         if not order or order["project_id"]!=project_id or order["state"] not in allowed_states:
@@ -335,6 +351,11 @@ class CommerceRepository:
                 (project_id,order_id),
             ).fetchone()
             if existing:
+                if idempotency_key is not None and (
+                    existing["idempotency_key"]!=idempotency_key
+                    or existing["request_hash"]!=request_hash
+                ):
+                    raise RuntimeError("Existing digital license does not match the requested idempotency key and payload fingerprint")
                 return {"status":"digital_license_issued","fulfillment_id":existing["id"]}
             asset=db.execute(
                 "SELECT * FROM digital_assets WHERE project_id=? AND sku=?",
@@ -348,11 +369,53 @@ class CommerceRepository:
             ).hexdigest()
             token_hash=hashlib.sha256(token.encode()).hexdigest()
             expires=(datetime.now(timezone.utc)+timedelta(days=30)).isoformat()
-            db.execute("INSERT INTO digital_fulfillments VALUES(?,?,?,?,?,?,?,?)",(
-                fulfillment_id,project_id,order_id,asset["id"],token_hash,
-                expires,asset["max_downloads"],_now(),
-            ))
+            db.execute(
+                "INSERT INTO digital_fulfillments("
+                "id,project_id,order_id,asset_id,token_hash,expires_at,downloads_remaining,"
+                "created_at,idempotency_key,request_hash) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (fulfillment_id,project_id,order_id,asset["id"],token_hash,
+                 expires,asset["max_downloads"],_now(),idempotency_key,request_hash),
+            )
         return {"status":"digital_license_issued","fulfillment_id":fulfillment_id}
+
+    def reconcile_digital_fulfillment(self, intent):
+        """Read-only exact match for a previously issued local license."""
+        if not isinstance(intent,dict) or intent.get("status")!="dispatching":
+            raise ValueError("Only a persisted dispatching fulfillment intent can be reconciled")
+        if intent.get("component")!="digital":
+            raise ValueError("Only local digital fulfillment intents are supported")
+        project_id=str(intent.get("project_id") or "")
+        order_id=str(intent.get("order_id") or "")
+        key=str(intent.get("idempotency_key") or "")
+        digest=str(intent.get("payload_hash") or "").lower()
+        if not project_id or not order_id or not key or len(digest)!=64:
+            raise ValueError("Fulfillment intent is missing exact reconciliation identifiers")
+        with self.db() as db:
+            row=db.execute(
+                "SELECT f.id,f.idempotency_key,f.request_hash,o.sku,a.sku AS asset_sku,a.sha256 "
+                "FROM digital_fulfillments f "
+                "JOIN commerce_orders o ON o.id=f.order_id AND o.project_id=f.project_id "
+                "JOIN digital_assets a ON a.id=f.asset_id AND a.project_id=f.project_id "
+                "WHERE f.project_id=? AND f.order_id=?",
+                (project_id,order_id),
+            ).fetchone()
+        if not row:
+            return None
+        if (
+            row["idempotency_key"]!=key or row["request_hash"]!=digest
+            or row["sku"]!=row["asset_sku"]
+        ):
+            raise ValueError("Local digital fulfillment exists but does not exactly match the persisted intent")
+        return {
+            "status":"digital_license_issued",
+            "fulfillment_id":row["id"],
+            "project_id":project_id,
+            "order_id":order_id,
+            "idempotency_key":key,
+            "payload_hash":digest,
+            "asset_sha256":row["sha256"],
+            "reconciled":True,
+        }
 
     def digital_download_token(self, fulfillment_id, secret):
         if not secret or len(str(secret))<32:
