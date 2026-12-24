@@ -581,5 +581,90 @@ class CommerceTests(unittest.TestCase):
                 db.execute("UPDATE ledger_entries SET debit_minor=0")
 
 
+    def test_local_digital_fulfillment_reconciles_only_exact_intent(self):
+        import hashlib
+        import json
+        from architect.providers import DigitalFulfillmentProvider
+        asset_root=Path(self.tmp.name)/"digital-assets"
+        asset_root.mkdir()
+        (asset_root/"license.pdf").write_bytes(b"verified license content")
+        service=CommerceService(
+            self.path,ledger=self.service.ledger,store=self.store,
+            digital_asset_root=asset_root,
+            digital_license_secret="local-license-secret-with-at-least-32",
+        )
+        service.register_digital_asset(self.project["id"],self.order["sku"],"license.pdf")
+        self.authorize()
+        paid=self.stripe_event("evt-local-license-paid","payment_intent.succeeded",{
+            "metadata":{"project_id":self.project["id"],"order_id":self.order["id"]},
+            "amount_received":5000,"currency":"usd",
+        })
+        self.send_stripe(paid)
+        payload={
+            "project_id":self.project["id"],"order_id":self.order["id"],
+            "sku":self.order["sku"],"fulfillment_kind":"digital",
+            "idempotency_key":"local-license-key-1",
+            "approved_cost_amount":0,"approved_cost_currency":"USD",
+        }
+        digest=hashlib.sha256(
+            json.dumps(payload,sort_keys=True,separators=(",",":"),default=str).encode()
+        ).hexdigest()
+        service.repository.begin_fulfillment_intent(
+            self.project["id"],self.order["id"],"digital",
+            payload["idempotency_key"],payload,
+        )
+        issued=service.repository.issue_digital_fulfillment(
+            self.project["id"],self.order["id"],service.digital_license_secret,
+            payload["idempotency_key"],digest,
+        )
+        provider=DigitalFulfillmentProvider(service.repository,service.digital_license_secret)
+        intent={
+            "status":"dispatching","component":"digital",
+            "project_id":self.project["id"],"order_id":self.order["id"],
+            "idempotency_key":payload["idempotency_key"],"payload_hash":digest,
+        }
+        reconciled=provider.reconcile(intent)
+        self.assertEqual(reconciled["status"],"digital_license_issued")
+        self.assertEqual(reconciled["fulfillment_id"],issued["fulfillment_id"])
+        self.assertTrue(reconciled["reconciled"])
+        self.assertTrue(provider.health()["reconciliation"]["supported"])
+        with self.assertRaisesRegex(ValueError,"does not exactly match"):
+            provider.reconcile(dict(intent,idempotency_key="wrong-key"))
+        with self.assertRaisesRegex(ValueError,"does not exactly match"):
+            provider.reconcile(dict(intent,payload_hash="b"*64))
+
+    def test_legacy_local_license_without_fingerprint_is_not_reconciled(self):
+        import hashlib
+        import json
+        from architect.providers import DigitalFulfillmentProvider
+        asset_root=Path(self.tmp.name)/"legacy-assets"
+        asset_root.mkdir()
+        (asset_root/"license.pdf").write_bytes(b"legacy license content")
+        service=CommerceService(
+            self.path,ledger=self.service.ledger,store=self.store,
+            digital_asset_root=asset_root,
+            digital_license_secret="legacy-license-secret-with-at-least-32",
+        )
+        service.register_digital_asset(self.project["id"],self.order["sku"],"license.pdf")
+        self.authorize()
+        paid=self.stripe_event("evt-legacy-license-paid","payment_intent.succeeded",{
+            "metadata":{"project_id":self.project["id"],"order_id":self.order["id"]},
+            "amount_received":5000,"currency":"usd",
+        })
+        self.send_stripe(paid)
+        legacy=service.repository.issue_digital_fulfillment(
+            self.project["id"],self.order["id"],service.digital_license_secret,
+        )
+        provider=DigitalFulfillmentProvider(service.repository,service.digital_license_secret)
+        intent={
+            "status":"dispatching","component":"digital",
+            "project_id":self.project["id"],"order_id":self.order["id"],
+            "idempotency_key":"legacy-key","payload_hash":"a"*64,
+        }
+        self.assertTrue(legacy["fulfillment_id"])
+        self.assertIsNone(provider.reconcile(intent))
+
+
+
 if __name__ == "__main__":
     unittest.main()
