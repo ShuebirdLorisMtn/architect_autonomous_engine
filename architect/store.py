@@ -960,10 +960,27 @@ class Store:
             if not provider_resource_ref or len(provider_resource_ref)>512:
                 raise ValueError("Provider resource reference is invalid")
         with self.db() as c:
+            existing=c.execute(
+                "SELECT status,action_name,payload_hash,provider_resource_ref FROM external_action_intents "
+                "WHERE project_id=? AND idempotency_key=?",
+                (project_id,idempotency_key),
+            ).fetchone()
+            if (
+                not existing or existing["status"]!="dispatching"
+                or existing["action_name"]!=action_name
+                or existing["payload_hash"]!=payload_hash
+            ):
+                raise RuntimeError("Dispatching external action intent could not be advanced against its exact identity")
+            if (
+                existing["provider_resource_ref"] and provider_resource_ref
+                and existing["provider_resource_ref"]!=provider_resource_ref
+            ):
+                raise RuntimeError("Provider response resource conflicts with independently reconciled resource")
             cur=c.execute(
                 "UPDATE external_action_intents SET status='response_received',result_hash=?,"
-                "provider_resource_ref=?,updated_at=? WHERE project_id=? AND idempotency_key=? "
-                "AND action_name=? AND payload_hash=? AND status='dispatching'",
+                "provider_resource_ref=COALESCE(provider_resource_ref,?),updated_at=? "
+                "WHERE project_id=? AND idempotency_key=? AND action_name=? AND payload_hash=? "
+                "AND status='dispatching'",
                 (result_hash.lower(),provider_resource_ref,utcnow(),project_id,
                  idempotency_key,action_name,payload_hash),
             )
