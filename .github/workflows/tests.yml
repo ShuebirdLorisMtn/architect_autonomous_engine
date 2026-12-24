@@ -14,6 +14,39 @@ jobs:
           python-version: "3.12"
       - run: python -m compileall -q architect
       - run: python -m py_compile architect_engine.py
+      - run: python -m py_compile scripts/start_safe_test.py
+      - name: Smoke-test the disposable interactive application
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PYTHONUNBUFFERED=1
+          python scripts/start_safe_test.py --host 127.0.0.1 --port 8787 --token-file /tmp/architect-owner-token > /tmp/architect-safe-test.log 2>&1 &
+          server_pid=$!
+          cleanup() {
+            kill "$server_pid" 2>/dev/null || true
+            wait "$server_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          ready=0
+          for attempt in $(seq 1 30); do
+            if curl --silent --fail http://127.0.0.1:8787/ -o /tmp/architect-dashboard.html; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          test "$ready" -eq 1
+          grep -q "THE ARCHITECT" /tmp/architect-dashboard.html
+          unauthorized=$(curl --silent -o /dev/null -w "%{http_code}" http://127.0.0.1:8787/api/status)
+          test "$unauthorized" = "401"
+          token="$(cat /tmp/architect-owner-token)"
+          test "${#token}" -ge 32
+          curl --silent --show-error --fail -H "Authorization: Bearer $token" http://127.0.0.1:8787/api/status | python -c "import json,sys; assert isinstance(json.load(sys.stdin), dict)"
+          curl --silent --show-error --fail -H "Authorization: Bearer $token" http://127.0.0.1:8787/api/opportunities | python -c "import json,sys; rows=json.load(sys.stdin); assert len(rows)==1 and rows[0]['title'].startswith('TEST ONLY') and rows[0]['evidence']==[]"
+          for route in agency-manager/board approvals integrations business-continuity observability; do
+            curl --silent --show-error --fail -H "Authorization: Bearer $token" "http://127.0.0.1:8787/api/$route" | python -c "import json,sys; json.load(sys.stdin)"
+          done
+          echo "Interactive application smoke test passed: dashboard, auth gate, offline status, test-only evidence gate, manager board, approvals, integrations, business continuity, and observability."
       - run: python -m pip install --disable-pip-version-check pytest
       - run: python -m unittest discover -s tests -v
       - run: python -m pytest -q
