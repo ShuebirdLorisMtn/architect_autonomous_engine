@@ -40,6 +40,7 @@ class ProviderGatewayTests(unittest.TestCase):
         self.store.decide_approval(approval, "approved")
         result = self.gateway.execute(self.project["id"], "deploy_staging", approval, payload)
         self.assertEqual(result["status"], "sandbox_accepted")
+        self.assertTrue(result["id"].startswith("sandbox-"))
         self.assertEqual(len(self.transport.calls), 1)
 
     def test_provider_health_discloses_sandbox_not_live(self):
