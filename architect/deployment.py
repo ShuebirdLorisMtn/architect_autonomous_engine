@@ -4,6 +4,7 @@ import sqlite3
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import urlparse
 
 from .source_verification import SourceVerifier
 
@@ -289,6 +290,11 @@ class DeploymentService:
             raise ValueError("Production deployment requires a configured HTTPS smoke-test URL")
         if smoke_url:
             SourceVerifier._validate_url(smoke_url)
+            if environment == "production":
+                target_host = (urlparse(target_url).hostname or "").lower()
+                smoke_host = (urlparse(smoke_url).hostname or "").lower()
+                if not target_host or smoke_host != target_host:
+                    raise ValueError("Production smoke-test URL must use the deployed target hostname")
         if not payload.get("provider") or not payload.get("release_id") or not payload.get("rollback_target"):
             raise ValueError("Provider, immutable release ID and rollback target are required before deployment")
         SourceVerifier._validate_url(target_url)
