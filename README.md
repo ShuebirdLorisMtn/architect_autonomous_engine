@@ -48,6 +48,31 @@ Print the operating principles:
 python architect_engine.py constitution
 ```
 
+## Run an isolated interactive test (recommended before more changes)
+
+This starts the **real dashboard and HTTP API** against a disposable test database so you can inspect the application and exercise its controls before changing more code.
+
+From the repository root:
+
+```bash
+python scripts/start_safe_test.py
+```
+
+Then open `http://127.0.0.1:8787` (or the port printed by the script) and paste the generated owner token into the dashboard's **Owner connection** panel.
+
+The test launcher deliberately:
+- Uses the real dashboard, routes, repositories, and orchestration code.
+- Uses an offline model stub; it makes no model-provider network calls.
+- Creates a temporary database with two clearly labelled test fixtures: a 13-role planning workspace and an unverified opportunity with **no evidence**. The latter must remain unqualified.
+- Does not start the background scheduler.
+- Keeps the emergency stop enabled, blocking external actions.
+- Uses no real customers, supplier records, payment credentials, spending, or production data.
+- Deletes the temporary database and workspace when you stop the process with Ctrl+C.
+
+For GitHub Codespaces, keep the forwarded port **Private** and do not change the server to a public-facing deployment. This launcher is an inspection environment, not production hosting. The generated owner token is shown only in the terminal and is not saved to the repository.
+
+Use this test to inspect the opportunity gate, specialist coordination, approvals, audit log, integrations, and observability. Record what works and what breaks; fix observed issues from that evidence rather than guessing.
+
 ## Optional AI model
 
 The model adapter expects an OpenAI-compatible `/chat/completions` endpoint.
