@@ -382,7 +382,7 @@ class CommerceTests(unittest.TestCase):
         self.store.decide_approval(approval,"approved")
         result=service.dispatch_fulfillment(
             self.project["id"],approval,order["id"],"ignored-caller-key")
-        self.assertEqual(result["status"],"fulfilling")
+        self.assertEqual(result["status"],"accepted")
         self.assertEqual(result["order"]["state"],"fulfilling")
         self.assertEqual(self.store.action_audit_records(self.project["id"])[0]["outcome"],"completed")
 
