@@ -493,6 +493,18 @@ def make_handler(manager):
                     if not idempotency_key.strip() or len(idempotency_key)>256:
                         return self.send_json({"error":"A valid idempotency_key is required"},400)
                     result=manager.action_gateway.reconcile(project_id,idempotency_key.strip())
+                    if result.get("status")=="reconciled":
+                        intent=manager.store.get_external_action_intent(
+                            project_id,idempotency_key.strip())
+                        if intent and intent["action_name"]=="fulfill_digital":
+                            provider=manager.action_gateway.adapters.get("fulfill_digital")
+                            order_id=intent.get("reconciliation_context",{}).get("order_id")
+                            if not provider or not order_id:
+                                return self.send_json({
+                                    "error":"Verified digital action is missing its local fulfillment recovery context"
+                                },409)
+                            result["commerce_fulfillment"]=manager.commerce.reconcile_fulfillment_intent(
+                                project_id,order_id,"digital",provider)
                     return self.send_json(result,200)
                 if request_path=="/api/fulfillment-intents/reconcile":
                     project_id=str(data.get("project_id") or "")
