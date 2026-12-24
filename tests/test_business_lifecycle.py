@@ -163,12 +163,20 @@ class BusinessContinuityTests(unittest.TestCase):
             "business-1", "2026-Q4",
             ledger_project_id=self.project_id, reconciliation_confirmed=True,
             evidence_ref="ledger://reconciled/2026-Q4",
+            obligation_evidence_refs={
+                "taxes_due":"evidence://taxes",
+                "debt_obligations":"evidence://debt",
+                "working_capital_need":"evidence://working-capital",
+                "maintenance_and_capex":"evidence://maintenance",
+                "reserve_contribution":"evidence://reserves",
+            },
             taxes_due=0, debt_obligations=0,
             working_capital_need=0, maintenance_and_capex=0,
             reserve_contribution=0,
         )
         self.assertEqual(result["business_reinvestment"], 650)
         self.assertEqual(result["creator_distribution"], 350)
+        self.assertEqual(len(result["ledger_snapshot_sha256"]), 64)
         with self.assertRaises(ValueError):
             self.repo.update_reinvestment_rate("business-1", 1.1)
 
@@ -189,14 +197,26 @@ class BusinessContinuityTests(unittest.TestCase):
         recorded = self.repo.record_period_allocation(
             "business-1", "2026-Q4", ledger_project_id=self.project_id,
             reconciliation_confirmed=True,
-            evidence_ref="ledger://reconciled/2026-Q4", **inputs
+            evidence_ref="ledger://reconciled/2026-Q4", obligation_evidence_refs={
+                "taxes_due":"evidence://taxes",
+                "debt_obligations":"evidence://debt",
+                "working_capital_need":"evidence://working-capital",
+                "maintenance_and_capex":"evidence://maintenance",
+                "reserve_contribution":"evidence://reserves",
+            }, **inputs
         )
         self.assertEqual(recorded["evidence_ref"], "ledger://reconciled/2026-Q4")
         with self.assertRaises(ValueError):
             self.repo.record_period_allocation(
                 "business-1", "2026-Q4", ledger_project_id=self.project_id,
                 reconciliation_confirmed=True,
-                evidence_ref="ledger://duplicate", **inputs
+                evidence_ref="ledger://duplicate", obligation_evidence_refs={
+                "taxes_due":"evidence://taxes",
+                "debt_obligations":"evidence://debt",
+                "working_capital_need":"evidence://working-capital",
+                "maintenance_and_capex":"evidence://maintenance",
+                "reserve_contribution":"evidence://reserves",
+            }, **inputs
             )
 
     def test_recorded_financial_allocations_are_immutable_and_readable(self):
@@ -205,6 +225,13 @@ class BusinessContinuityTests(unittest.TestCase):
             "business-1", "2026-Q4", ledger_project_id=self.project_id,
             reconciliation_confirmed=True,
             evidence_ref="ledger://reconciled/2026-Q4",
+            obligation_evidence_refs={
+                "taxes_due":"evidence://taxes",
+                "debt_obligations":"evidence://debt",
+                "working_capital_need":"evidence://working-capital",
+                "maintenance_and_capex":"evidence://maintenance",
+                "reserve_contribution":"evidence://reserves",
+            },
             taxes_due=100, debt_obligations=50,
             working_capital_need=100, maintenance_and_capex=50,
             reserve_contribution=100,
@@ -213,6 +240,8 @@ class BusinessContinuityTests(unittest.TestCase):
         self.assertEqual(len(records), 1)
         self.assertEqual(records[0]["inputs"]["evidence_ref"], "ledger://reconciled/2026-Q4")
         self.assertEqual(records[0]["inputs"]["net_profit"], 1000)
+        self.assertEqual(len(records[0]["inputs"]["ledger_snapshot_sha256"]), 64)
+        self.assertEqual(records[0]["inputs"]["obligation_evidence_refs"]["taxes_due"], "evidence://taxes")
         with sqlite3.connect(self.repo.path) as db:
             with self.assertRaises(sqlite3.IntegrityError):
                 db.execute(
