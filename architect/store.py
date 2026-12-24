@@ -243,6 +243,11 @@ class Store:
                           AND NEW.reconciliation_evidence_hash IS NOT NULL
                           AND length(NEW.reconciliation_evidence_hash)=64
                           AND NEW.reconciled_at IS NOT NULL
+                          AND OLD.reconciliation_provider IS NULL
+                          AND OLD.reconciliation_evidence_hash IS NULL
+                          AND OLD.reconciled_at IS NULL
+                          AND NEW.result_hash IS OLD.result_hash
+                          AND NEW.provider_resource_ref IS NOT NULL
                           AND NEW.updated_at IS NOT OLD.updated_at
                           AND (
                               OLD.provider_resource_ref IS NULL
@@ -899,6 +904,24 @@ class Store:
         if not provider_resource_ref or len(provider_resource_ref)>512:
             raise ValueError("Verified provider resource reference is required")
         with self.db() as c:
+            existing=c.execute(
+                "SELECT action_name,payload_hash,reconciliation_status,reconciliation_provider,"
+                "reconciliation_evidence_hash,provider_resource_ref FROM external_action_intents "
+                "WHERE project_id=? AND idempotency_key=?",
+                (project_id,idempotency_key),
+            ).fetchone()
+            if not existing or existing["action_name"]!=action_name or existing["payload_hash"]!=payload_hash:
+                raise RuntimeError("External action intent could not be reconciled against the exact stored identity")
+            if existing["provider_resource_ref"] and existing["provider_resource_ref"]!=provider_resource_ref:
+                raise RuntimeError("Verified provider resource reference conflicts with the recorded response")
+            if existing["reconciliation_status"]=="verified":
+                if (
+                    existing["reconciliation_provider"]==provider
+                    and existing["reconciliation_evidence_hash"]==evidence_hash.lower()
+                    and existing["provider_resource_ref"]==provider_resource_ref
+                ):
+                    return dict(existing)
+                raise RuntimeError("External action intent already has different verified reconciliation evidence")
             cur=c.execute(
                 "UPDATE external_action_intents SET reconciliation_status='verified',"
                 "reconciliation_provider=?,reconciliation_evidence_hash=?,reconciled_at=?,"
