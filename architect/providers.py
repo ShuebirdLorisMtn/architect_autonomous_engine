@@ -297,6 +297,14 @@ class DigitalFulfillmentProvider:
             self.signing_secret,str(payload.get("idempotency_key") or ""),request_hash
         )
 
+    def reconciliation_descriptor(self, payload):
+        if not isinstance(payload,dict):
+            raise ValueError("Digital fulfillment payload must be an object")
+        order_id=str(payload.get("order_id") or "").strip()
+        if not order_id:
+            raise ValueError("Digital fulfillment reconciliation requires an order_id")
+        return {"component":"digital","order_id":order_id}
+
     def reconcile(self, intent):
         """Return a result only when the exact local license matches the persisted intent."""
         if not isinstance(intent,dict):
