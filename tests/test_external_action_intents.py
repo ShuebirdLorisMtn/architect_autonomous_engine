@@ -172,7 +172,7 @@ class ExternalActionIntentTests(unittest.TestCase):
         gateway.execute(
             self.project_id,"test_external_action",self._approval(),self.payload)
         with self.store.db() as db:
-            with self.assertRaisesRegex(Exception,"identity is immutable"):
+            with self.assertRaisesRegex(Exception,"permits only one response or verified reconciliation transition"):
                 db.execute(
                     "UPDATE external_action_intents SET payload_hash=? "
                     "WHERE project_id=? AND idempotency_key=?",
