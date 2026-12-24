@@ -676,5 +676,42 @@ class CommerceTests(unittest.TestCase):
 
 
 
+    def test_digital_fulfillment_schema_migrates_legacy_database_before_recreating_trigger(self):
+        import sqlite3
+        legacy_path=Path(self.tmp.name)/"legacy-commerce.db"
+        connection=sqlite3.connect(legacy_path)
+        connection.executescript("""
+            CREATE TABLE digital_fulfillments(
+                id TEXT PRIMARY KEY, project_id TEXT NOT NULL, order_id TEXT NOT NULL,
+                asset_id TEXT NOT NULL, token_hash TEXT NOT NULL, expires_at TEXT NOT NULL,
+                downloads_remaining INTEGER NOT NULL, created_at TEXT NOT NULL,
+                UNIQUE(project_id,order_id)
+            );
+            CREATE TRIGGER constrain_digital_fulfillment_update
+            BEFORE UPDATE ON digital_fulfillments
+            WHEN NEW.id!=OLD.id OR NEW.project_id!=OLD.project_id
+              OR NEW.downloads_remaining!=OLD.downloads_remaining-1
+            BEGIN SELECT RAISE(ABORT,'legacy trigger'); END;
+        """)
+        connection.close()
+        migrated=CommerceService(legacy_path).repository
+        with migrated.db() as db:
+            columns={row["name"] for row in db.execute("PRAGMA table_info(digital_fulfillments)")}
+            self.assertIn("idempotency_key",columns)
+            self.assertIn("request_hash",columns)
+            db.execute(
+                "INSERT INTO digital_fulfillments("
+                "id,project_id,order_id,asset_id,token_hash,expires_at,downloads_remaining,created_at"
+                ") VALUES(?,?,?,?,?,?,?,?)",
+                ("legacy-id","legacy-project","legacy-order","legacy-asset",
+                 "a"*64,"2099-01-01T00:00:00+00:00",3,"2026-01-01T00:00:00+00:00"),
+            )
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.execute(
+                    "UPDATE digital_fulfillments SET idempotency_key='tampered' WHERE id='legacy-id'"
+                )
+
+
+
 if __name__ == "__main__":
     unittest.main()
