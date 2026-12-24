@@ -258,6 +258,11 @@ def make_handler(manager):
             if path.startswith("/api/demand/experiments/") and path.endswith("/summary"):
                 experiment_id=path.split("/")[-2]
                 return self.send_json(manager.demand.summary(experiment_id))
+            if path=="/api/deployment-intents":
+                project_id=parse_qs(urlparse(self.path).query).get("project_id",[None])[0]
+                if project_id and not manager.store.project(project_id):
+                    return self.send_json({"error":"Project not found"},404)
+                return self.send_json(manager.deployment.repository.deployment_intents(project_id))
             if path=="/api/ledger":
                 project_id=parse_qs(urlparse(self.path).query).get("project_id",[None])[0]
                 if not project_id or not manager.store.project(project_id):
