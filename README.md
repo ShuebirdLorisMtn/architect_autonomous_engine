@@ -19,7 +19,7 @@ Its objective is not maximum company size. It is the right business, at the righ
 - **Trust framework:** Training → Proven → Trusted. Trust is explicit and visible; it never automatically authorizes purchases, outbound messages, publishing, account changes, billing, customer-data processing or deployment.
 - **Recurring internal reviews:** optional schedules can rerun internal planning work. They do not perform external actions.
 - **Approval records and audit log:** owner decisions and consequential workflow events are recorded.
-- **Action Gateway:** registered external actions pass through a single policy, trust, emergency-stop, approval, budget, idempotency and audit gate. Provider adapters are present, but live execution still requires real provider configuration and owner-controlled authorization.
+- **Action Gateway:** registered external actions pass through a single policy, trust, emergency-stop, approval, budget, idempotency and audit gate. Every authorized dispatch now creates an immutable-identity outbound intent before provider execution; returned responses are fingerprinted and recorded separately from independently reconciled outcomes.
 - **Provider adapters:** supplier, commerce, social, deployment, CRM, Stripe, DNS, hosting, GitHub and search-intent adapters are implemented behind the Action Gateway; live use remains disabled until real provider accounts, endpoints, credentials and owner policy are configured.
 - **Optional model provider:** any OpenAI-compatible chat-completions endpoint, including a local Ollama endpoint.
 - **Offline mode:** works without paid services using clearly labelled planning templates.
@@ -241,6 +241,12 @@ An opportunity research plan creates one accountable lead per deliverable, with 
 
 When a loopback/local OpenAI-compatible model endpoint is configured, the scheduler prioritizes ready specialist work (including assigned-agent reviews) and performs at most one workflow step per polling cycle. When no specialist task is ready, it investigates the next queued public signal, even without a local model. Remote model endpoints are never auto-run, preserving the free-first/no-unapproved hosted-model-spend rule. Without a local model, specialist tasks remain queued; template output is never passed off as researched evidence.
 
+
+## Outbound action intent ledger
+
+Every Action Gateway dispatch now creates a project-scoped `external_action_intents` record in the same database transaction that consumes its owner approval, idempotency key and budget reservation. The record is committed before the provider adapter is invoked. Its project, idempotency key, action name, payload fingerprint and approval identity are immutable; a provider response can advance it exactly once from `dispatching` to `response_received`. A stable-looking resource identifier and result hash may be recorded, but this status deliberately does **not** mean provider-side reconciliation or business completion has been verified.
+
+If an adapter raises or the process loses its response, the intent stays `dispatching`. A later retry using the same key is blocked by the existing immutable idempotency reservation. The owner-authenticated `GET /api/external-action-intents` endpoint lists unresolved records by default; it accepts `project_id`, `unresolved_only` and a bounded `limit`. Only hashes and a provider resource reference are exposed; request bodies, result bodies and credentials are not copied into this queue. Provider-specific authenticated lookup and exact resource matching are still required before an external intent can be resolved. This queue improves visibility and preserves evidence; it does not itself reconcile a provider.
 
 ## Commerce fulfillment recovery
 
