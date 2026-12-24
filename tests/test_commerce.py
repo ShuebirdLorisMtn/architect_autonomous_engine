@@ -251,6 +251,23 @@ class CommerceTests(unittest.TestCase):
         self.assertEqual(len(unresolved),1)
         self.assertEqual(unresolved[0]["component"],"digital")
 
+    def test_fulfillment_acceptance_requires_stable_provider_reference(self):
+        class IncompleteGateway:
+            def execute(self,project_id,action,approval_id,payload):
+                return {"status":"digital_license_issued"}
+        self.service.action_gateway=IncompleteGateway()
+        self.authorize()
+        payment=self.stripe_event("evt-incomplete-fulfillment-paid","payment_intent.succeeded",{
+            "metadata":{"project_id":self.project["id"],"order_id":self.order["id"]},
+            "amount_received":5000,"currency":"usd",
+        })
+        self.send_stripe(payment)
+        with self.assertRaisesRegex(RuntimeError,"stable fulfillment reference"):
+            self.service.dispatch_fulfillment(
+                self.project["id"],"owner-approval-incomplete",self.order["id"],"incomplete-key-1")
+        intents=self.service.repository.fulfillment_intents(self.project["id"])
+        self.assertEqual(intents[0]["status"],"rejected")
+
     def test_fulfillment_idempotency_key_cannot_be_reused_for_another_component(self):
         payload={"idempotency_key":"shared-key","approved_cost_amount":0,
                  "approved_cost_currency":"USD"}
