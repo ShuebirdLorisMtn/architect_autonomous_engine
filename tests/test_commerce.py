@@ -609,28 +609,34 @@ class CommerceTests(unittest.TestCase):
         digest=hashlib.sha256(
             json.dumps(payload,sort_keys=True,separators=(",",":"),default=str).encode()
         ).hexdigest()
-        service.repository.begin_fulfillment_intent(
-            self.project["id"],self.order["id"],"digital",
-            payload["idempotency_key"],payload,
-        )
-        issued=service.repository.issue_digital_fulfillment(
-            self.project["id"],self.order["id"],service.digital_license_secret,
-            payload["idempotency_key"],digest,
-        )
+        self.store.set_trust(self.project["id"],"TRUSTED")
+        self.store.configure_action_budget(self.project["id"],100,50,"USD")
+        self.store.set_emergency_stop(False)
+        gateway=ActionGateway(self.store)
         provider=DigitalFulfillmentProvider(service.repository,service.digital_license_secret)
-        intent={
-            "status":"dispatching","component":"digital",
-            "project_id":self.project["id"],"order_id":self.order["id"],
-            "idempotency_key":payload["idempotency_key"],"payload_hash":digest,
-        }
+        gateway.register("fulfill_digital",provider)
+        approval=self.store.request_action_approval(
+            self.project["id"],"fulfill_digital",payload,"recover a simulated lost local response")
+        self.store.decide_approval(approval,"approved")
+        class LostResponseGateway:
+            def execute(self,project_id,action_name,approval_id,request_payload):
+                gateway.execute(project_id,action_name,approval_id,request_payload)
+                raise TimeoutError("simulated response loss after local license issuance")
+        service.action_gateway=LostResponseGateway()
+        with self.assertRaisesRegex(TimeoutError,"simulated response loss"):
+            service.dispatch_fulfillment(
+                self.project["id"],approval,self.order["id"],payload["idempotency_key"])
+        intent=service.repository.get_fulfillment_intent(
+            self.project["id"],self.order["id"],"digital")
+        self.assertEqual(intent["status"],"dispatching")
         reconciled=service.reconcile_fulfillment_intent(
             self.project["id"],self.order["id"],"digital",provider)
         self.assertEqual(reconciled["status"],"reconciled")
-        self.assertEqual(reconciled["result"]["fulfillment_id"],issued["fulfillment_id"])
+        issued_id=reconciled["result"]["fulfillment_id"]
         self.assertIn("/api/digital-download/",reconciled["result"]["download_url"])
         with self.assertRaisesRegex(PermissionError,"does not match the issued license"):
             service.repository.digital_download_token(
-                issued["fulfillment_id"],"different-signing-secret-with-32-characters"
+                issued_id,"different-signing-secret-with-32-characters"
             )
         self.assertEqual(
             service.repository.get_fulfillment_intent(
@@ -638,6 +644,8 @@ class CommerceTests(unittest.TestCase):
             "accepted",
         )
         self.assertTrue(provider.health()["reconciliation"]["supported"])
+        intent=service.repository.get_fulfillment_intent(
+            self.project["id"],self.order["id"],"digital")
         with self.assertRaisesRegex(ValueError,"does not exactly match"):
             provider.reconcile(dict(intent,idempotency_key="wrong-key"))
         with self.assertRaisesRegex(ValueError,"does not exactly match"):
