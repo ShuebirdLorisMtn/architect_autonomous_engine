@@ -113,6 +113,12 @@ class Store:
                 status TEXT NOT NULL CHECK(status IN ('dispatching','response_received')),
                 result_hash TEXT,
                 provider_resource_ref TEXT,
+                reconciliation_status TEXT NOT NULL DEFAULT 'unverified'
+                    CHECK(reconciliation_status IN ('unverified','verified')),
+                reconciliation_provider TEXT,
+                reconciliation_evidence_hash TEXT,
+                reconciled_at TEXT,
+                reconciliation_context_json TEXT NOT NULL DEFAULT '{}',
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL,
                 PRIMARY KEY(project_id,idempotency_key),
@@ -121,22 +127,7 @@ class Store:
             );
             CREATE INDEX IF NOT EXISTS idx_external_action_intents_status
                 ON external_action_intents(status,updated_at);
-            CREATE TRIGGER IF NOT EXISTS constrain_external_action_intent_update
-            BEFORE UPDATE ON external_action_intents
-            WHEN NEW.project_id IS NOT OLD.project_id
-              OR NEW.idempotency_key IS NOT OLD.idempotency_key
-              OR NEW.action_name IS NOT OLD.action_name
-              OR NEW.payload_hash IS NOT OLD.payload_hash
-              OR NEW.approval_id IS NOT OLD.approval_id
-              OR NEW.created_at IS NOT OLD.created_at
-              OR NOT (
-                  OLD.status='dispatching'
-                  AND NEW.status='response_received'
-                  AND NEW.result_hash IS NOT NULL
-                  AND length(NEW.result_hash)=64
-                  AND NEW.updated_at IS NOT OLD.updated_at
-              )
-            BEGIN SELECT RAISE(ABORT,'External action intent identity is immutable and permits one response transition'); END;
+            DROP TRIGGER IF EXISTS constrain_external_action_intent_update;
             CREATE TRIGGER IF NOT EXISTS prevent_external_action_intent_delete
             BEFORE DELETE ON external_action_intents
             BEGIN SELECT RAISE(ABORT,'External action intents are immutable'); END;
@@ -209,6 +200,58 @@ class Store:
                 )
             """)
             c.execute("CREATE INDEX IF NOT EXISTS idx_approval_expiry ON approval_expirations(expires_at)")
+            intent_columns={row["name"] for row in c.execute("PRAGMA table_info(external_action_intents)")}
+            intent_migrations={
+                "reconciliation_status":"TEXT NOT NULL DEFAULT 'unverified'",
+                "reconciliation_provider":"TEXT",
+                "reconciliation_evidence_hash":"TEXT",
+                "reconciled_at":"TEXT",
+                "reconciliation_context_json":"TEXT NOT NULL DEFAULT '{}'",
+            }
+            for name,definition in intent_migrations.items():
+                if name not in intent_columns:
+                    c.execute(f"ALTER TABLE external_action_intents ADD COLUMN {name} {definition}")
+            c.execute("""
+                CREATE TRIGGER constrain_external_action_intent_update
+                BEFORE UPDATE ON external_action_intents
+                WHEN NEW.project_id IS NOT OLD.project_id
+                  OR NEW.idempotency_key IS NOT OLD.idempotency_key
+                  OR NEW.action_name IS NOT OLD.action_name
+                  OR NEW.payload_hash IS NOT OLD.payload_hash
+                  OR NEW.approval_id IS NOT OLD.approval_id
+                  OR NEW.reconciliation_context_json IS NOT OLD.reconciliation_context_json
+                  OR NEW.created_at IS NOT OLD.created_at
+                  OR NOT (
+                      (
+                          OLD.status='dispatching'
+                          AND NEW.status='response_received'
+                          AND NEW.result_hash IS NOT NULL
+                          AND length(NEW.result_hash)=64
+                          AND NEW.reconciliation_status IS OLD.reconciliation_status
+                          AND NEW.reconciliation_provider IS OLD.reconciliation_provider
+                          AND NEW.reconciliation_evidence_hash IS OLD.reconciliation_evidence_hash
+                          AND NEW.reconciled_at IS OLD.reconciled_at
+                          AND NEW.updated_at IS NOT OLD.updated_at
+                      )
+                      OR
+                      (
+                          OLD.reconciliation_status='unverified'
+                          AND NEW.reconciliation_status='verified'
+                          AND NEW.status IS OLD.status
+                          AND NEW.reconciliation_provider IS NOT NULL
+                          AND length(trim(NEW.reconciliation_provider))>0
+                          AND NEW.reconciliation_evidence_hash IS NOT NULL
+                          AND length(NEW.reconciliation_evidence_hash)=64
+                          AND NEW.reconciled_at IS NOT NULL
+                          AND NEW.updated_at IS NOT OLD.updated_at
+                          AND (
+                              OLD.provider_resource_ref IS NULL
+                              OR NEW.provider_resource_ref IS OLD.provider_resource_ref
+                          )
+                      )
+                  )
+                BEGIN SELECT RAISE(ABORT,'External action intent permits only one response or verified reconciliation transition'); END;
+            """)
             action_columns = {row["name"] for row in c.execute("PRAGMA table_info(action_audit)")}
             action_migrations = {
                 "actor": "TEXT NOT NULL DEFAULT 'system'",
@@ -701,7 +744,7 @@ class Store:
 
     def consume_action_approval(self, project_id, approval_id, action_name, payload_hash,
                                 cost_amount=None, cost_currency=None, idempotency_key=None,
-                                policy_daily_limit=None):
+                                policy_daily_limit=None, reconciliation_context=None):
         with self.db() as c:
             approval = c.execute(
                 """SELECT a.status,a.action,a.details,e.expires_at
@@ -723,6 +766,17 @@ class Store:
             except (TypeError, ValueError):
                 return False
             if approval_details.get("payload_hash") != payload_hash:
+                return False
+
+            if reconciliation_context is None:
+                reconciliation_context={}
+            if not isinstance(reconciliation_context,dict):
+                return False
+            _reject_secret_config(reconciliation_context,"action.reconciliation_context")
+            reconciliation_context_json=json.dumps(
+                reconciliation_context,sort_keys=True,separators=(",",":"),default=str
+            )
+            if len(reconciliation_context_json)>4000:
                 return False
 
             # Every external action requires a stable idempotency key and a budget,
@@ -770,9 +824,11 @@ class Store:
                 c.execute(
                     "INSERT INTO external_action_intents("
                     "project_id,idempotency_key,action_name,payload_hash,approval_id,status,"
-                    "result_hash,provider_resource_ref,created_at,updated_at"
-                    ") VALUES(?,?,?,?,?,'dispatching',NULL,NULL,?,?)",
-                    (project_id,idempotency_key.strip(),action_name,payload_hash,approval_id,stamp,stamp),
+                    "result_hash,provider_resource_ref,reconciliation_status,reconciliation_provider,"
+                    "reconciliation_evidence_hash,reconciled_at,reconciliation_context_json,created_at,updated_at"
+                    ") VALUES(?,?,?,?,?,'dispatching',NULL,NULL,'unverified',NULL,NULL,NULL,?,?,?)",
+                    (project_id,idempotency_key.strip(),action_name,payload_hash,approval_id,
+                     reconciliation_context_json,stamp,stamp),
                 )
                 c.execute(
                     "INSERT INTO action_budget_reservations VALUES(?,?,?,?,?,?,?)",
@@ -814,6 +870,62 @@ class Store:
                 )
             return [dict(row) for row in rows]
 
+    def get_external_action_intent(self, project_id, idempotency_key):
+        with self.db() as c:
+            row=c.execute(
+                "SELECT * FROM external_action_intents WHERE project_id=? AND idempotency_key=?",
+                (project_id,idempotency_key),
+            ).fetchone()
+        if not row:
+            return None
+        result=dict(row)
+        try:
+            result["reconciliation_context"]=json.loads(result.pop("reconciliation_context_json") or "{}")
+        except (TypeError,ValueError):
+            raise RuntimeError("Stored external action reconciliation context is invalid")
+        return result
+
+    def record_external_action_reconciliation(self, project_id, idempotency_key,
+                                               action_name, payload_hash, provider,
+                                               evidence_hash, provider_resource_ref):
+        provider=str(provider or "").strip()
+        if not provider or len(provider)>120:
+            raise ValueError("Reconciliation provider identity is invalid")
+        if not isinstance(evidence_hash,str) or len(evidence_hash)!=64 or any(
+            char not in "0123456789abcdef" for char in evidence_hash.lower()
+        ):
+            raise ValueError("Reconciliation evidence fingerprint must be a SHA-256 hex digest")
+        provider_resource_ref=str(provider_resource_ref or "").strip()
+        if not provider_resource_ref or len(provider_resource_ref)>512:
+            raise ValueError("Verified provider resource reference is required")
+        with self.db() as c:
+            cur=c.execute(
+                "UPDATE external_action_intents SET reconciliation_status='verified',"
+                "reconciliation_provider=?,reconciliation_evidence_hash=?,reconciled_at=?,"
+                "provider_resource_ref=COALESCE(provider_resource_ref,?),updated_at=? "
+                "WHERE project_id=? AND idempotency_key=? AND action_name=? AND payload_hash=? "
+                "AND reconciliation_status='unverified'",
+                (provider,evidence_hash.lower(),utcnow(),provider_resource_ref,utcnow(),
+                 project_id,idempotency_key,action_name,payload_hash),
+            )
+            if cur.rowcount!=1:
+                row=c.execute(
+                    "SELECT reconciliation_status,reconciliation_provider,reconciliation_evidence_hash,"
+                    "provider_resource_ref FROM external_action_intents "
+                    "WHERE project_id=? AND idempotency_key=? AND action_name=? AND payload_hash=?",
+                    (project_id,idempotency_key,action_name,payload_hash),
+                ).fetchone()
+                if row and row["reconciliation_status"]=="verified" and (
+                    row["reconciliation_provider"]==provider
+                    and row["reconciliation_evidence_hash"]==evidence_hash.lower()
+                    and row["provider_resource_ref"]==provider_resource_ref
+                ):
+                    return dict(row)
+                raise RuntimeError("External action intent could not be reconciled against the exact stored identity")
+        return self.external_action_intents(
+            project_id,idempotency_key=idempotency_key,unresolved_only=False
+        )[0]
+
     def record_external_action_response(self, project_id, idempotency_key, action_name,
                                         payload_hash, result_hash, provider_resource_ref=None):
         if not isinstance(result_hash,str) or len(result_hash)!=64 or any(
@@ -848,10 +960,11 @@ class Store:
             clauses.append("idempotency_key=?")
             values.append(idempotency_key)
         if unresolved_only:
-            clauses.append("status IN ('dispatching','response_received')")
+            clauses.append("reconciliation_status='unverified'")
         query=(
             "SELECT project_id,idempotency_key,action_name,payload_hash,approval_id,status,"
-            "result_hash,provider_resource_ref,created_at,updated_at FROM external_action_intents"
+            "result_hash,provider_resource_ref,reconciliation_status,reconciliation_provider,"
+            "reconciliation_evidence_hash,reconciled_at,created_at,updated_at FROM external_action_intents"
         )
         if clauses:
             query+=" WHERE "+" AND ".join(clauses)
