@@ -47,6 +47,13 @@ class _MismatchingAdapter(_ReconcilableAdapter):
         return evidence
 
 
+class _WrongResourceAdapter(_ReconcilableAdapter):
+    def reconcile(self,intent):
+        evidence=super().reconcile(intent)
+        evidence["id"]="different-provider-resource"
+        return evidence
+
+
 class ExternalActionIntentTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory()
@@ -128,6 +135,18 @@ class ExternalActionIntentTests(unittest.TestCase):
             self.project_id,unresolved_only=True),[])
         repeated=gateway.reconcile(self.project_id,self.payload["idempotency_key"])
         self.assertTrue(repeated["already_reconciled"])
+
+    def test_provider_lookup_cannot_substitute_a_different_resource_reference(self):
+        gateway=ActionGateway(self.store)
+        gateway.register("test_external_action",_WrongResourceAdapter())
+        gateway.execute(
+            self.project_id,"test_external_action",self._approval(),self.payload)
+        with self.assertRaisesRegex(RuntimeError,"conflicts with the recorded response"):
+            gateway.reconcile(self.project_id,self.payload["idempotency_key"])
+        intent=self.store.external_action_intents(
+            self.project_id,idempotency_key=self.payload["idempotency_key"])[0]
+        self.assertEqual(intent["reconciliation_status"],"unverified")
+        self.assertEqual(intent["provider_resource_ref"],"provider-resource-123")
 
     def test_late_response_cannot_overwrite_verified_resource_identity(self):
         gateway=ActionGateway(self.store)
