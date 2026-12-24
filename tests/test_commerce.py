@@ -628,6 +628,10 @@ class CommerceTests(unittest.TestCase):
         self.assertEqual(reconciled["status"],"reconciled")
         self.assertEqual(reconciled["result"]["fulfillment_id"],issued["fulfillment_id"])
         self.assertIn("/api/digital-download/",reconciled["result"]["download_url"])
+        with self.assertRaisesRegex(PermissionError,"does not match the issued license"):
+            service.repository.digital_download_token(
+                issued["fulfillment_id"],"different-signing-secret-with-32-characters"
+            )
         self.assertEqual(
             service.repository.get_fulfillment_intent(
                 self.project["id"],self.order["id"],"digital")["status"],
