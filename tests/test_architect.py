@@ -1384,6 +1384,38 @@ class ArchitectPlatformTests(unittest.TestCase):
             thread.join(timeout=5)
 
 
+    def test_dashboard_and_api_responses_include_browser_security_headers(self):
+        server = ArchitectHTTPServer(("127.0.0.1", 0), make_handler(self.manager))
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        base = "http://127.0.0.1:" + str(server.server_address[1])
+        try:
+            with urllib.request.urlopen(base + "/", timeout=5) as response:
+                self.assertEqual(response.status, 200)
+                self.assertIn("text/html", response.headers.get("Content-Type", ""))
+                self.assertEqual(response.headers.get("X-Content-Type-Options"), "nosniff")
+                self.assertEqual(response.headers.get("X-Frame-Options"), "DENY")
+                self.assertEqual(response.headers.get("Referrer-Policy"), "no-referrer")
+                self.assertEqual(
+                    response.headers.get("Permissions-Policy"),
+                    "camera=(), microphone=(), geolocation=()",
+                )
+                csp = response.headers.get("Content-Security-Policy", "")
+                self.assertIn("default-src 'self'", csp)
+                self.assertIn("frame-ancestors 'none'", csp)
+                self.assertIn("object-src 'none'", csp)
+            with patch("architect.server.authorize", return_value=True):
+                request = urllib.request.Request(base + "/api/status")
+                with urllib.request.urlopen(request, timeout=5) as response:
+                    self.assertEqual(response.headers.get("X-Content-Type-Options"), "nosniff")
+                    self.assertEqual(response.headers.get("X-Frame-Options"), "DENY")
+                    self.assertIn("frame-ancestors 'none'", response.headers.get("Content-Security-Policy", ""))
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+
+
 
 if __name__=="__main__":
     unittest.main()
