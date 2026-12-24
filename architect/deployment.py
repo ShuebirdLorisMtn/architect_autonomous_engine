@@ -174,12 +174,19 @@ class DeploymentService:
         if not isinstance(payload, dict):
             raise ValueError("Deployment payload must be an object")
         environment = payload.get("environment")
+        if environment not in ("staging", "production"):
+            raise ValueError("Deployment environment must be explicitly staging or production")
         action = "deploy_staging" if environment == "staging" else "production_deploy"
         target_url = payload.get("target_url")
         if not payload.get("provider") or not payload.get("release_id") or not payload.get("rollback_target"):
             raise ValueError("Provider, immutable release ID and rollback target are required before deployment")
         SourceVerifier._validate_url(target_url)
         result = self.gateway.execute(project_id, action, approval_id, payload)
+        if not isinstance(result, dict):
+            raise RuntimeError("Deployment provider returned no structured acceptance result")
+        provider_status = str(result.get("status", "")).strip().lower()
+        if provider_status in ("error", "failed", "failure", "rejected", "not_configured", "cancelled"):
+            raise RuntimeError("Deployment provider did not accept the release")
         deployment = self.repository.create(
             project_id, str(payload.get("provider") or "configured_provider"),
             environment, str(payload.get("release_id") or ""),
