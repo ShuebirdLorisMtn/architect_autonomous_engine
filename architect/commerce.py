@@ -573,6 +573,16 @@ class CommerceRepository:
                 (_now(),project_id,order_id,component),
             )
 
+    def get_fulfillment_intent(self, project_id, order_id, component):
+        with self.db() as db:
+            row=db.execute(
+                "SELECT project_id,order_id,component,idempotency_key,payload_hash,status,"
+                "result_json,created_at,updated_at FROM commerce_fulfillment_intents "
+                "WHERE project_id=? AND order_id=? AND component=?",
+                (project_id,order_id,component),
+            ).fetchone()
+        return dict(row) if row else None
+
     def fulfillment_intents(self, project_id=None, unresolved_only=False, limit=100):
         limit=max(1,min(int(limit),500))
         clauses=[]; args=[]
@@ -978,6 +988,42 @@ class CommerceService:
             raise RuntimeError("Fulfillment provider response lacked explicit acceptance and a stable fulfillment reference")
         self.repository.complete_fulfillment_intent(project_id,order_id,component,result)
         return result
+
+    def reconcile_fulfillment_intent(self, project_id, order_id, component, provider):
+        """Resolve a dispatching intent only from the adapter's exact independent lookup."""
+        intent=self.repository.get_fulfillment_intent(project_id,order_id,component)
+        if not intent:
+            raise ValueError("Fulfillment intent not found in this project")
+        if intent["status"]!="dispatching":
+            return {"status":intent["status"]}
+        evidence=provider.reconcile(intent)
+        if evidence is None:
+            return {"status":"unresolved","reason":"No exact local resource match was found; no retry or new dispatch was attempted."}
+        if (
+            not isinstance(evidence,dict)
+            or evidence.get("status")!="digital_license_issued"
+            or evidence.get("project_id")!=project_id
+            or evidence.get("order_id")!=order_id
+            or evidence.get("idempotency_key")!=intent["idempotency_key"]
+            or evidence.get("payload_hash")!=intent["payload_hash"]
+            or not evidence.get("fulfillment_id")
+            or evidence.get("reconciled") is not True
+        ):
+            raise RuntimeError("Reconciliation adapter returned evidence that did not exactly match the persisted intent")
+        accepted={"status":"digital_license_issued","fulfillment_id":evidence["fulfillment_id"]}
+        self.repository.complete_fulfillment_intent(project_id,order_id,component,accepted)
+        transition=self.repository.record_local_digital_fulfillment(
+            project_id,order_id,evidence["fulfillment_id"])
+        accepted["download_url"]="/api/digital-download/"+self.repository.digital_download_token(
+            evidence["fulfillment_id"],self.digital_license_secret)
+        accepted["order"]=self.repository.get_order(order_id)
+        accepted["reconciliation"]={
+            "status":"verified_local_match",
+            "asset_sha256":evidence.get("asset_sha256"),
+            "fulfillment_event_id":transition.get("event_id"),
+        }
+        accepted["customer_notification"]="owner_delivery_required"
+        return {"status":"reconciled","result":accepted}
 
     def dispatch_fulfillment(self, project_id, approval_id, order_id, idempotency_key,
                              digital_approval_id=None):
