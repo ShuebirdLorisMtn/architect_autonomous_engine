@@ -6,7 +6,7 @@ from urllib.parse import urlparse
 
 from architect.actions import ActionGateway
 from architect.providers import (DeploymentProvider, ProviderNotConfigured, ProviderTransportError,
-                                 PinnedProviderTransport, SandboxTransport)
+                                 ProviderReconciliationUnsupported, PinnedProviderTransport, SandboxTransport)
 from architect.store import Store
 
 
@@ -49,6 +49,22 @@ class ProviderGatewayTests(unittest.TestCase):
     def test_provider_health_discloses_sandbox_not_live(self):
         self.assertEqual(self.provider.health()["status"], "sandbox")
         self.assertFalse(self.provider.health()["network_enabled"])
+
+    def test_provider_health_discloses_reconciliation_is_unsupported(self):
+        health = self.provider.health()
+        self.assertFalse(health["connectivity_verified"])
+        self.assertFalse(health["reconciliation"]["supported"])
+        self.assertEqual(health["reconciliation"]["status"], "unsupported")
+
+    def test_generic_provider_refuses_to_infer_reconciliation(self):
+        with self.assertRaisesRegex(ProviderReconciliationUnsupported, "remain unresolved"):
+            self.provider.reconcile({
+                "project_id": self.project["id"],
+                "idempotency_key": "ambiguous-operation",
+                "payload_hash": "a" * 64,
+                "status": "dispatching",
+            })
+        self.assertEqual(self.transport.calls, [])
 
 
     def test_empty_success_response_is_not_treated_as_provider_acceptance(self):
