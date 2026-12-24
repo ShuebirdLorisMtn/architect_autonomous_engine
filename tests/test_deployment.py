@@ -21,7 +21,9 @@ class FakeGateway:
 class FakeVerifier:
     def __init__(self, status=200):
         self.status = status
+        self.urls = []
     def verify_url(self, url):
+        self.urls.append(url)
         return {"http_status": self.status, "content_sha256": "b" * 64}
 
 
@@ -78,6 +80,21 @@ class DeploymentTests(unittest.TestCase):
             self.service.deploy("project-1", "approval-1", self.payload())
         with self.service.repository.db() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM deployments").fetchone()[0], 0)
+
+    def test_production_requires_persisted_smoke_test_and_monitor_uses_it(self):
+        payload = self.payload()
+        payload["environment"] = "production"
+        with self.assertRaisesRegex(ValueError, "smoke-test URL"):
+            self.service.deploy("project-1", "approval-1", payload)
+        self.assertEqual(self.gateway.calls, [])
+
+        payload["smoke_url"] = "https://example.org/health"
+        deployed = self.service.deploy("project-1", "approval-1", payload)
+        deployment = deployed["deployment"]
+        self.assertEqual(deployment["smoke_url"], payload["smoke_url"])
+        result = self.service.check_health(deployment["id"])
+        self.assertEqual(result["smoke_status"], "passed")
+        self.assertIn(payload["smoke_url"], self.service.verifier.urls)
 
     def test_consecutive_health_failures_activate_emergency_stop(self):
         self.service.verifier = FakeVerifier(status=503)
