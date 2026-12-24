@@ -1362,5 +1362,28 @@ class ArchitectPlatformTests(unittest.TestCase):
             thread.join(timeout=5)
 
 
+    def test_external_action_intent_queue_requires_owner_authorization(self):
+        server=ArchitectHTTPServer(("127.0.0.1",0),make_handler(self.manager))
+        thread=threading.Thread(target=server.serve_forever,daemon=True)
+        thread.start()
+        base="http://127.0.0.1:"+str(server.server_address[1])
+        try:
+            with patch("architect.server.authorize",return_value=False):
+                request=urllib.request.Request(base+"/api/external-action-intents")
+                with self.assertRaises(urllib.error.HTTPError) as raised:
+                    urllib.request.urlopen(request,timeout=5)
+                self.assertEqual(raised.exception.code,401)
+            with patch("architect.server.authorize",return_value=True):
+                request=urllib.request.Request(base+"/api/external-action-intents?unresolved_only=true")
+                with urllib.request.urlopen(request,timeout=5) as response:
+                    self.assertEqual(response.status,200)
+                    self.assertEqual(json.loads(response.read()),[])
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+
+
+
 if __name__=="__main__":
     unittest.main()
