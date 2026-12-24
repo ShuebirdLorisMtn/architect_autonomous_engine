@@ -147,6 +147,15 @@ class DeploymentTests(unittest.TestCase):
         self.assertEqual(result["smoke_status"], "passed")
         self.assertIn(payload["smoke_url"], self.service.verifier.urls)
 
+    def test_production_smoke_test_must_match_deployed_hostname(self):
+        payload = self.payload()
+        payload["environment"] = "production"
+        payload["smoke_url"] = "https://health.example.net/health"
+        with self.assertRaisesRegex(ValueError, "deployed target hostname"):
+            self.service.deploy("project-1", "approval-1", payload)
+        self.assertEqual(self.gateway.calls, [])
+        self.assertEqual(self.service.repository.deployment_intents("project-1"), [])
+
     def test_production_smoke_test_fails_when_its_tls_is_invalid(self):
         payload = self.payload()
         payload["environment"] = "production"
