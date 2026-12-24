@@ -133,7 +133,6 @@ class DeploymentRepository:
                         release_id, target_url, provider_deployment_id,
                         rollback_target, smoke_url, provider_result):
         deployment_id,stamp=str(uuid.uuid4()),_now()
-        serialized=json.dumps(provider_result,sort_keys=True,default=str)
         with self.db() as db:
             row=db.execute(
                 "SELECT status FROM deployment_intents WHERE project_id=? AND idempotency_key=?",
@@ -151,12 +150,15 @@ class DeploymentRepository:
                 provider_deployment_id,"pending_verification",rollback_target,
                 stamp,stamp,next_check,300,smoke_url,
             ))
+            deployment_row=db.execute("SELECT * FROM deployments WHERE id=?",(deployment_id,)).fetchone()
+            response={"deployment":dict(deployment_row),"provider_result":provider_result}
+            serialized=json.dumps(response,sort_keys=True,default=str)
             db.execute(
                 "UPDATE deployment_intents SET status='accepted',deployment_id=?,result_json=?,updated_at=? "
                 "WHERE project_id=? AND idempotency_key=?",
                 (deployment_id,serialized,stamp,project_id,idempotency_key),
             )
-        return {"deployment":self.get(deployment_id),"provider_result":provider_result}
+        return response
 
     def mark_intent_rejected(self, project_id, idempotency_key):
         with self.db() as db:
