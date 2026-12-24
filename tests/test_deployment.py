@@ -11,8 +11,11 @@ class FakeGateway:
         self.store = self
         self.stopped = False
         self.result = {"deployment_id": "sandbox-deploy-1", "status": "sandbox_accepted"}
+        self.error = None
     def execute(self, project_id, action, approval_id, payload):
         self.calls.append((project_id, action, approval_id, dict(payload)))
+        if self.error:
+            raise self.error
         return dict(self.result)
     def set_emergency_stop(self, enabled, actor="owner"):
         self.stopped = enabled
@@ -52,6 +55,50 @@ class DeploymentTests(unittest.TestCase):
         self.assertEqual(self.gateway.calls[0][1], "deploy_staging")
         self.assertEqual(result["deployment"]["status"], "pending_verification")
         self.assertEqual(result["deployment"]["release_id"], "git:abc123")
+
+    def test_repeated_deploy_request_returns_original_record_without_second_provider_call(self):
+        payload=self.payload()
+        first=self.service.deploy("project-1","approval-1",payload)
+        second=self.service.deploy("project-1","approval-2",payload)
+        self.assertEqual(first["deployment"]["id"],second["deployment"]["id"])
+        self.assertEqual(len(self.gateway.calls),1)
+        with self.service.repository.db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM deployments").fetchone()[0],1)
+            self.assertEqual(db.execute(
+                "SELECT status FROM deployment_intents WHERE project_id=? AND idempotency_key=?",
+                ("project-1","deploy-1"),
+            ).fetchone()["status"],"accepted")
+
+    def test_deployment_idempotency_key_cannot_be_reused_for_changed_payload(self):
+        payload=self.payload()
+        self.service.deploy("project-1","approval-1",payload)
+        changed=dict(payload,target_url="https://different.example/")
+        with self.assertRaisesRegex(ValueError,"different payload"):
+            self.service.deploy("project-1","approval-2",changed)
+        self.assertEqual(len(self.gateway.calls),1)
+
+    def test_ambiguous_provider_failure_is_not_retried_automatically(self):
+        self.gateway.error=TimeoutError("provider response timed out")
+        payload=self.payload()
+        with self.assertRaises(TimeoutError):
+            self.service.deploy("project-1","approval-1",payload)
+        self.gateway.error=None
+        with self.assertRaisesRegex(RuntimeError,"unresolved dispatching state"):
+            self.service.deploy("project-1","approval-2",payload)
+        self.assertEqual(len(self.gateway.calls),1)
+        with self.service.repository.db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM deployments").fetchone()[0],0)
+            self.assertEqual(db.execute(
+                "SELECT status FROM deployment_intents WHERE project_id=? AND idempotency_key=?",
+                ("project-1","deploy-1"),
+            ).fetchone()["status"],"dispatching")
+
+    def test_deployment_requires_stable_idempotency_key(self):
+        payload=self.payload()
+        payload.pop("idempotency_key")
+        with self.assertRaisesRegex(ValueError,"idempotency key"):
+            self.service.deploy("project-1","approval-1",payload)
+        self.assertEqual(self.gateway.calls,[])
 
     def test_invalid_deployment_metadata_is_rejected_before_gateway(self):
         payload = self.payload()
