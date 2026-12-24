@@ -304,8 +304,13 @@ def make_handler(manager):
                     return self.send_json({"error":"limit must be an integer"},400)
                 if not 1<=limit<=500:
                     return self.send_json({"error":"limit must be between 1 and 500"},400)
-                return self.send_json(manager.store.external_action_intents(
-                    project_id,unresolved_only=unresolved_only,limit=limit))
+                intents=manager.store.external_action_intents(
+                    project_id,unresolved_only=unresolved_only,limit=limit)
+                for intent in intents:
+                    capability=manager.action_gateway.reconciliation_capability(intent["action_name"])
+                    intent["reconciliation_supported"]=capability.get("supported") is True
+                    intent["reconciliation_capability_status"]=capability.get("status","unsupported")
+                return self.send_json(intents)
             if path.startswith("/api/project/") and path.endswith("/budget"):
                 pid=path.split("/")[-2]
                 if not manager.store.project(pid):
