@@ -403,6 +403,9 @@ class CommerceRepository:
             ).fetchone()
         if not row:
             return None
+        # Pre-migration licenses have no stored dispatch fingerprint; they are visible but not auto-resolved.
+        if row["idempotency_key"] is None or row["request_hash"] is None:
+            return None
         if (
             row["idempotency_key"]!=key or row["request_hash"]!=digest
             or row["sku"]!=row["asset_sku"]
