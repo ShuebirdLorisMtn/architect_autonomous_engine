@@ -263,6 +263,14 @@ def make_handler(manager):
                 if project_id and not manager.store.project(project_id):
                     return self.send_json({"error":"Project not found"},404)
                 return self.send_json(manager.deployment.repository.deployment_intents(project_id))
+            if path=="/api/fulfillment-intents":
+                query=parse_qs(urlparse(self.path).query)
+                project_id=query.get("project_id",[None])[0]
+                if project_id and not manager.store.project(project_id):
+                    return self.send_json({"error":"Project not found"},404)
+                unresolved_only=query.get("unresolved_only",["false"])[0].lower() in ("1","true","yes")
+                return self.send_json(manager.commerce.repository.fulfillment_intents(
+                    project_id,unresolved_only=unresolved_only))
             if path=="/api/ledger":
                 project_id=parse_qs(urlparse(self.path).query).get("project_id",[None])[0]
                 if not project_id or not manager.store.project(project_id):
