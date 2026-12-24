@@ -341,6 +341,8 @@ class CommerceRepository:
             len(str(request_hash))!=64 or any(ch not in "0123456789abcdef" for ch in str(request_hash).lower())
         ):
             raise ValueError("Digital fulfillment request fingerprint is invalid")
+        if request_hash is not None:
+            request_hash=str(request_hash).lower()
         order=self.get_order(order_id)
         allowed_states=("paid","fulfilling") if order and order["fulfillment_kind"]=="hybrid" else ("paid",)
         if not order or order["project_id"]!=project_id or order["state"] not in allowed_states:
