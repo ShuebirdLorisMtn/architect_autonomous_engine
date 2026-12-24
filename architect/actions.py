@@ -104,6 +104,10 @@ class ActionGateway:
             project_id,intent["idempotency_key"],intent["action_name"],intent["payload_hash"],
             provider_name,evidence_hash,resource_ref,
         )
+        self.store.event(
+            project_id,"external_action.reconciled",
+            intent["action_name"]+":"+provider_name+":"+resource_ref,
+        )
         return {
             "status":"reconciled",
             "action_name":intent["action_name"],
