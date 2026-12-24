@@ -23,7 +23,8 @@ class DeploymentRepository:
                     environment TEXT NOT NULL, release_id TEXT NOT NULL, target_url TEXT NOT NULL,
                     provider_deployment_id TEXT, status TEXT NOT NULL, rollback_target TEXT,
                     created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
-                    next_check_at TEXT, health_interval_seconds INTEGER NOT NULL DEFAULT 300
+                    next_check_at TEXT, health_interval_seconds INTEGER NOT NULL DEFAULT 300,
+                    smoke_url TEXT
                 );
                 CREATE INDEX IF NOT EXISTS idx_deployments_project
                     ON deployments(project_id,created_at);
@@ -50,6 +51,8 @@ class DeploymentRepository:
                 db.execute("ALTER TABLE deployments ADD COLUMN next_check_at TEXT")
             if "health_interval_seconds" not in columns:
                 db.execute("ALTER TABLE deployments ADD COLUMN health_interval_seconds INTEGER NOT NULL DEFAULT 300")
+            if "smoke_url" not in columns:
+                db.execute("ALTER TABLE deployments ADD COLUMN smoke_url TEXT")
 
     def db(self):
         db = sqlite3.connect(self.path, timeout=30)
@@ -59,7 +62,7 @@ class DeploymentRepository:
         return _Connection(db)
 
     def create(self, project_id, provider, environment, release_id, target_url,
-               provider_deployment_id=None, rollback_target=None):
+               provider_deployment_id=None, rollback_target=None, smoke_url=None):
         if environment not in ("staging", "production", "preview"):
             raise ValueError("Deployment environment is invalid")
         if not project_id or not provider or not release_id or not target_url:
@@ -70,11 +73,11 @@ class DeploymentRepository:
             db.execute("""INSERT INTO deployments(
                 id,project_id,provider,environment,release_id,target_url,
                 provider_deployment_id,status,rollback_target,created_at,updated_at,
-                next_check_at,health_interval_seconds
-            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""", (
+                next_check_at,health_interval_seconds,smoke_url
+            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", (
                 deployment_id, project_id, provider, environment, release_id,
                 target_url, provider_deployment_id, "pending_verification",
-                rollback_target, stamp, stamp, next_check, 300,
+                rollback_target, stamp, stamp, next_check, 300, smoke_url,
             ))
         return self.get(deployment_id)
 
@@ -178,6 +181,11 @@ class DeploymentService:
             raise ValueError("Deployment environment must be explicitly staging or production")
         action = "deploy_staging" if environment == "staging" else "production_deploy"
         target_url = payload.get("target_url")
+        smoke_url = payload.get("smoke_url")
+        if environment == "production" and not smoke_url:
+            raise ValueError("Production deployment requires a configured HTTPS smoke-test URL")
+        if smoke_url:
+            SourceVerifier._validate_url(smoke_url)
         if not payload.get("provider") or not payload.get("release_id") or not payload.get("rollback_target"):
             raise ValueError("Provider, immutable release ID and rollback target are required before deployment")
         SourceVerifier._validate_url(target_url)
@@ -194,7 +202,7 @@ class DeploymentService:
             project_id, str(payload.get("provider") or "configured_provider"),
             environment, str(payload.get("release_id") or ""),
             target_url, provider_deployment_id,
-            payload.get("rollback_target"),
+            payload.get("rollback_target"), smoke_url=smoke_url,
         )
         return {"deployment": deployment, "provider_result": result}
 
@@ -217,8 +225,9 @@ class DeploymentService:
             tls_valid, tls_expires = self.tls_checker(deployment["target_url"])
         except Exception:
             tls_valid, tls_expires = False, None
+        smoke_url = smoke_url or deployment.get("smoke_url")
         smoke_status = "not_configured"
-        smoke_ok = True
+        smoke_ok = deployment.get("environment") != "production"
         if smoke_url:
             SourceVerifier._validate_url(smoke_url)
             smoke = self.verifier.verify_url(smoke_url)
