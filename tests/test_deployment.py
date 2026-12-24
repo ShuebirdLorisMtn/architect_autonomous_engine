@@ -69,7 +69,8 @@ class DeploymentTests(unittest.TestCase):
         self.gateway.result = {"status": "failed", "message": "provider rejected release"}
         with self.assertRaisesRegex(RuntimeError, "did not accept"):
             self.service.deploy("project-1", "approval-1", self.payload())
-        self.assertEqual(self.service.repository.due_health_checks(limit=10), [])
+        with self.service.repository.db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM deployments").fetchone()[0], 0)
 
     def test_consecutive_health_failures_activate_emergency_stop(self):
         self.service.verifier = FakeVerifier(status=503)
