@@ -104,6 +104,42 @@ class Store:
             BEFORE DELETE ON action_idempotency BEGIN
                 SELECT RAISE(ABORT, 'Action idempotency records are immutable');
             END;
+            CREATE TABLE IF NOT EXISTS external_action_intents(
+                project_id TEXT NOT NULL,
+                idempotency_key TEXT NOT NULL,
+                action_name TEXT NOT NULL,
+                payload_hash TEXT NOT NULL,
+                approval_id TEXT NOT NULL,
+                status TEXT NOT NULL CHECK(status IN ('dispatching','response_received')),
+                result_hash TEXT,
+                provider_resource_ref TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY(project_id,idempotency_key),
+                FOREIGN KEY(project_id) REFERENCES projects(id),
+                FOREIGN KEY(approval_id) REFERENCES approvals(id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_external_action_intents_status
+                ON external_action_intents(status,updated_at);
+            CREATE TRIGGER IF NOT EXISTS constrain_external_action_intent_update
+            BEFORE UPDATE ON external_action_intents
+            WHEN NEW.project_id IS NOT OLD.project_id
+              OR NEW.idempotency_key IS NOT OLD.idempotency_key
+              OR NEW.action_name IS NOT OLD.action_name
+              OR NEW.payload_hash IS NOT OLD.payload_hash
+              OR NEW.approval_id IS NOT OLD.approval_id
+              OR NEW.created_at IS NOT OLD.created_at
+              OR NOT (
+                  OLD.status='dispatching'
+                  AND NEW.status='response_received'
+                  AND NEW.result_hash IS NOT NULL
+                  AND length(NEW.result_hash)=64
+                  AND NEW.updated_at IS NOT OLD.updated_at
+              )
+            BEGIN SELECT RAISE(ABORT,'External action intent identity is immutable and permits one response transition'); END;
+            CREATE TRIGGER IF NOT EXISTS prevent_external_action_intent_delete
+            BEFORE DELETE ON external_action_intents
+            BEGIN SELECT RAISE(ABORT,'External action intents are immutable'); END;
             CREATE TABLE IF NOT EXISTS action_budgets(
                 project_id TEXT PRIMARY KEY,
                 daily_limit REAL NOT NULL CHECK(daily_limit>=0),
@@ -730,6 +766,14 @@ class Store:
                     "INSERT INTO action_approval_consumptions VALUES(?,?,?,?,?)",
                     (approval_id, project_id, action_name, payload_hash, utcnow()),
                 )
+                stamp=utcnow()
+                c.execute(
+                    "INSERT INTO external_action_intents("
+                    "project_id,idempotency_key,action_name,payload_hash,approval_id,status,"
+                    "result_hash,provider_resource_ref,created_at,updated_at"
+                    ") VALUES(?,?,?,?,?,'dispatching',NULL,NULL,?,?)",
+                    (project_id,idempotency_key.strip(),action_name,payload_hash,approval_id,stamp,stamp),
+                )
                 c.execute(
                     "INSERT INTO action_budget_reservations VALUES(?,?,?,?,?,?,?)",
                     (approval_id, project_id, action_name, float(cost_amount),
@@ -769,6 +813,52 @@ class Store:
                     (int(limit),),
                 )
             return [dict(row) for row in rows]
+
+    def record_external_action_response(self, project_id, idempotency_key, action_name,
+                                        payload_hash, result_hash, provider_resource_ref=None):
+        if not isinstance(result_hash,str) or len(result_hash)!=64 or any(
+            char not in "0123456789abcdef" for char in result_hash.lower()
+        ):
+            raise ValueError("External action result fingerprint must be a SHA-256 hex digest")
+        if provider_resource_ref is not None:
+            provider_resource_ref=str(provider_resource_ref).strip()
+            if not provider_resource_ref or len(provider_resource_ref)>512:
+                raise ValueError("Provider resource reference is invalid")
+        with self.db() as c:
+            cur=c.execute(
+                "UPDATE external_action_intents SET status='response_received',result_hash=?,"
+                "provider_resource_ref=?,updated_at=? WHERE project_id=? AND idempotency_key=? "
+                "AND action_name=? AND payload_hash=? AND status='dispatching'",
+                (result_hash.lower(),provider_resource_ref,utcnow(),project_id,
+                 idempotency_key,action_name,payload_hash),
+            )
+            if cur.rowcount!=1:
+                raise RuntimeError("Dispatching external action intent could not be advanced exactly once")
+        return self.external_action_intents(project_id, idempotency_key=idempotency_key)[0]
+
+    def external_action_intents(self, project_id=None, idempotency_key=None,
+                                unresolved_only=False, limit=200):
+        limit=max(1,min(int(limit),500))
+        clauses=[]
+        values=[]
+        if project_id:
+            clauses.append("project_id=?")
+            values.append(project_id)
+        if idempotency_key:
+            clauses.append("idempotency_key=?")
+            values.append(idempotency_key)
+        if unresolved_only:
+            clauses.append("status IN ('dispatching','response_received')")
+        query=(
+            "SELECT project_id,idempotency_key,action_name,payload_hash,approval_id,status,"
+            "result_hash,provider_resource_ref,created_at,updated_at FROM external_action_intents"
+        )
+        if clauses:
+            query+=" WHERE "+" AND ".join(clauses)
+        query+=" ORDER BY created_at DESC LIMIT ?"
+        values.append(limit)
+        with self.db() as c:
+            return [dict(row) for row in c.execute(query,values)]
 
     def record_action_audit(self, project_id, approval_id, action_name,
                             payload_hash, outcome, result_hash=None, actor="owner",
