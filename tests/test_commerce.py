@@ -354,7 +354,8 @@ class CommerceTests(unittest.TestCase):
                 return {"status":"accepted","purchase_order_id":"po-gateway-1"}
         gateway=ActionGateway(self.store)
         gateway.register("supplier_purchase_order",SupplierAdapter())
-        service=CommerceService(self.path,action_gateway=gateway,store=self.store)
+        service=self.service
+        service.action_gateway=gateway
         order=service.create_order(
             project_id=self.project["id"],order_reference="gateway-physical-order",
             amount_minor=9000,currency="USD",customer_ref="gateway-customer",
