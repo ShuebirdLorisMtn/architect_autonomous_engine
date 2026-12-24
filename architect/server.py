@@ -115,6 +115,23 @@ def make_handler(manager):
             self._request_started = time.monotonic()
             self.request_id = uuid.uuid4().hex
             super().__init__(*args, **kwargs)
+        def end_headers(self):
+            # Apply browser-facing protections consistently to HTML, JSON, downloads,
+            # errors, and webhook responses. HSTS is intentionally left to the HTTPS
+            # reverse proxy because this server may run on plain localhost HTTP.
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+            self.send_header(
+                "Content-Security-Policy",
+                "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+                "style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; "
+                "connect-src 'self'; object-src 'none'; base-uri 'self'; "
+                "frame-ancestors 'none'; form-action 'self'",
+            )
+            super().end_headers()
+
         def send_json(self,data,status=200,cors_origin=None):
             try:
                 request_path=urlparse(self.path).path
