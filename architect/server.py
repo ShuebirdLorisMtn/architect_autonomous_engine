@@ -480,6 +480,15 @@ def make_handler(manager):
                     result=manager.commerce.handle_provider_receipt_webhook(raw,signature)
                     return self.send_json(result,200)
                 data=self.read_body()
+                if request_path=="/api/external-action-intents/reconcile":
+                    project_id=str(data.get("project_id") or "")
+                    idempotency_key=str(data.get("idempotency_key") or "")
+                    if not project_id or not manager.store.project(project_id):
+                        return self.send_json({"error":"A valid project_id is required"},400)
+                    if not idempotency_key.strip() or len(idempotency_key)>256:
+                        return self.send_json({"error":"A valid idempotency_key is required"},400)
+                    result=manager.action_gateway.reconcile(project_id,idempotency_key.strip())
+                    return self.send_json(result,200)
                 if request_path=="/api/fulfillment-intents/reconcile":
                     project_id=str(data.get("project_id") or "")
                     order_id=str(data.get("order_id") or "")
