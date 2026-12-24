@@ -162,6 +162,27 @@ class CommerceRepository:
                 );
                 CREATE INDEX IF NOT EXISTS idx_commerce_events_order
                     ON commerce_events(order_id,received_at);
+                CREATE TABLE IF NOT EXISTS commerce_fulfillment_intents(
+                    project_id TEXT NOT NULL, order_id TEXT NOT NULL, component TEXT NOT NULL,
+                    idempotency_key TEXT NOT NULL, payload_hash TEXT NOT NULL,
+                    status TEXT NOT NULL CHECK(status IN ('dispatching','accepted','rejected')),
+                    result_json TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+                    PRIMARY KEY(project_id,order_id,component),
+                    UNIQUE(project_id,idempotency_key)
+                );
+                CREATE INDEX IF NOT EXISTS idx_fulfillment_intents_status
+                    ON commerce_fulfillment_intents(status,updated_at);
+                CREATE TRIGGER IF NOT EXISTS constrain_fulfillment_intent_update
+                BEFORE UPDATE ON commerce_fulfillment_intents
+                WHEN OLD.status!='dispatching' OR NEW.project_id!=OLD.project_id
+                  OR NEW.order_id!=OLD.order_id OR NEW.component!=OLD.component
+                  OR NEW.idempotency_key!=OLD.idempotency_key
+                  OR NEW.payload_hash!=OLD.payload_hash OR NEW.created_at!=OLD.created_at
+                  OR NEW.status NOT IN ('accepted','rejected')
+                BEGIN SELECT RAISE(ABORT,'Fulfillment intent may only resolve once'); END;
+                CREATE TRIGGER IF NOT EXISTS prevent_fulfillment_intent_delete
+                BEFORE DELETE ON commerce_fulfillment_intents
+                BEGIN SELECT RAISE(ABORT,'Fulfillment intent history is immutable'); END;
                 CREATE TRIGGER IF NOT EXISTS prevent_commerce_event_update
                 BEFORE UPDATE ON commerce_events BEGIN
                     SELECT RAISE(ABORT,'Commerce event history is immutable');
@@ -417,6 +438,86 @@ class CommerceRepository:
             rows=db.execute(
                 "SELECT * FROM commerce_order_transitions WHERE order_id=? ORDER BY transitioned_at,id",
                 (order_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def begin_fulfillment_intent(self, project_id, order_id, component, idempotency_key, payload):
+        component=str(component or "").strip()
+        key=str(idempotency_key or "").strip()
+        if not project_id or not order_id or not component or not key or len(key)>256:
+            raise ValueError("Project, order, fulfillment component and stable idempotency key are required")
+        digest=hashlib.sha256(json.dumps(
+            payload,sort_keys=True,separators=(",",":"),default=str
+        ).encode()).hexdigest()
+        stamp=_now()
+        with self.db() as db:
+            order=db.execute(
+                "SELECT 1 FROM commerce_orders WHERE id=? AND project_id=?",
+                (order_id,project_id),
+            ).fetchone()
+            if not order:
+                raise ValueError("Fulfillment order does not belong to this project")
+            existing=db.execute(
+                "SELECT * FROM commerce_fulfillment_intents WHERE project_id=? AND order_id=? AND component=?",
+                (project_id,order_id,component),
+            ).fetchone()
+            if existing:
+                if existing["idempotency_key"]!=key or existing["payload_hash"]!=digest:
+                    raise ValueError("Fulfillment retry conflicts with the original component payload or idempotency key")
+                if existing["status"]=="accepted":
+                    return {"status":"accepted","result":json.loads(existing["result_json"])}
+                raise RuntimeError("Fulfillment outcome is unresolved or rejected; reconcile the provider before any retry")
+            key_owner=db.execute(
+                "SELECT order_id,component FROM commerce_fulfillment_intents WHERE project_id=? AND idempotency_key=?",
+                (project_id,key),
+            ).fetchone()
+            if key_owner:
+                raise ValueError("Fulfillment idempotency key is already assigned to another order component")
+            db.execute(
+                "INSERT INTO commerce_fulfillment_intents VALUES(?,?,?,?,?,'dispatching',NULL,?,?)",
+                (project_id,order_id,component,key,digest,stamp,stamp),
+            )
+        return {"status":"dispatching","result":None}
+
+    def complete_fulfillment_intent(self, project_id, order_id, component, result):
+        result_json=json.dumps(result,sort_keys=True,separators=(",",":"),default=str)
+        with self.db() as db:
+            cursor=db.execute(
+                "UPDATE commerce_fulfillment_intents SET status='accepted',result_json=?,updated_at=? "
+                "WHERE project_id=? AND order_id=? AND component=? AND status='dispatching'",
+                (result_json,_now(),project_id,order_id,component),
+            )
+            if cursor.rowcount!=1:
+                row=db.execute(
+                    "SELECT status,result_json FROM commerce_fulfillment_intents "
+                    "WHERE project_id=? AND order_id=? AND component=?",
+                    (project_id,order_id,component),
+                ).fetchone()
+                if not row or row["status"]!="accepted" or row["result_json"]!=result_json:
+                    raise RuntimeError("Fulfillment intent could not be safely finalized")
+        return {"status":"accepted","result":result}
+
+    def reject_fulfillment_intent(self, project_id, order_id, component):
+        with self.db() as db:
+            db.execute(
+                "UPDATE commerce_fulfillment_intents SET status='rejected',updated_at=? "
+                "WHERE project_id=? AND order_id=? AND component=? AND status='dispatching'",
+                (_now(),project_id,order_id,component),
+            )
+
+    def fulfillment_intents(self, project_id=None, unresolved_only=False, limit=100):
+        limit=max(1,min(int(limit),500))
+        clauses=[]; args=[]
+        if project_id:
+            clauses.append("project_id=?"); args.append(project_id)
+        if unresolved_only:
+            clauses.append("status='dispatching'")
+        where=(" WHERE "+" AND ".join(clauses)) if clauses else ""
+        with self.db() as db:
+            rows=db.execute(
+                "SELECT project_id,order_id,component,idempotency_key,payload_hash,status,created_at,updated_at "
+                "FROM commerce_fulfillment_intents"+where+" ORDER BY updated_at DESC LIMIT ?",
+                (*args,limit),
             ).fetchall()
         return [dict(row) for row in rows]
 
@@ -788,6 +889,21 @@ class CommerceService:
                     result["customer_notification"]="blocked_by_consent_budget_or_action_policy"
         return result
 
+    def _execute_fulfillment_component(self, project_id, order_id, component,
+                                       action_name, approval_id, payload):
+        intent=self.repository.begin_fulfillment_intent(
+            project_id,order_id,component,payload.get("idempotency_key"),payload)
+        if intent["status"]=="accepted":
+            return intent["result"]
+        result=self.action_gateway.execute(project_id,action_name,approval_id,payload)
+        if not isinstance(result,dict) or result.get("status") in (
+            "failed","error","rejected","not_configured"
+        ):
+            self.repository.reject_fulfillment_intent(project_id,order_id,component)
+            raise RuntimeError("Fulfillment provider did not confirm acceptance")
+        self.repository.complete_fulfillment_intent(project_id,order_id,component,result)
+        return result
+
     def dispatch_fulfillment(self, project_id, approval_id, order_id, idempotency_key,
                              digital_approval_id=None):
         order=self.repository.get_order(order_id)
@@ -797,15 +913,15 @@ class CommerceService:
             raise RuntimeError("Fulfillment requires ActionGateway")
         kind=order["fulfillment_kind"]
         if kind=="digital":
-            if order["state"]!="paid":
+            if order["state"] not in ("paid","fulfilled"):
                 raise ValueError("Only paid digital orders may be fulfilled")
             payload={
                 "project_id":project_id,"order_id":order_id,"sku":order["sku"],
                 "fulfillment_kind":kind,"idempotency_key":idempotency_key,
                 "approved_cost_amount":0,"approved_cost_currency":"USD",
             }
-            result=self.action_gateway.execute(
-                project_id,"fulfill_digital",approval_id,payload)
+            result=self._execute_fulfillment_component(
+                project_id,order_id,"digital","fulfill_digital",approval_id,payload)
             if isinstance(result,dict) and result.get("status")=="digital_license_issued":
                 return self._finalize_digital_license(project_id,order,result)
             return result
@@ -831,12 +947,8 @@ class CommerceService:
                 "approved_cost_amount":str(Decimal(supply["total_cost_minor"])/Decimal("100")),
                 "approved_cost_currency":supply["currency"],
             }
-            physical_result=self.action_gateway.execute(
-                project_id,"supplier_purchase_order",approval_id,physical_payload)
-            if not isinstance(physical_result,dict) or physical_result.get("status") in (
-                "failed","error","rejected","not_configured"
-            ):
-                raise RuntimeError("Supplier purchase order was not accepted")
+            physical_result=self._execute_fulfillment_component(
+                project_id,order_id,"physical","supplier_purchase_order",approval_id,physical_payload)
             self.repository.record_local_fulfillment_started(
                 project_id,order_id,physical_payload["idempotency_key"],physical_result)
         if kind=="physical":
@@ -849,8 +961,8 @@ class CommerceService:
             "approved_cost_amount":0,"approved_cost_currency":"USD",
         }
         try:
-            digital_result=self.action_gateway.execute(
-                project_id,"fulfill_digital",digital_approval_id,digital_payload)
+            digital_result=self._execute_fulfillment_component(
+                project_id,order_id,"digital","fulfill_digital",digital_approval_id,digital_payload)
         except Exception:
             return {"status":"partial_fulfillment","physical":physical_result,
                     "digital_status":"blocked_by_approval_budget_or_policy",
