@@ -96,7 +96,7 @@ class ProviderGatewayTests(unittest.TestCase):
 
         transport=PinnedProviderTransport()
         with patch("architect.providers.SourceVerifier._validate_url",
-                   return_value=("provider.example","/orders",None)), \
+                   return_value=("provider.example","/orders",urlparse("https://provider.example/orders"))), \
              patch("architect.providers.SourceVerifier._resolve_public_ip",
                    return_value="203.0.113.10"), \
              patch("architect.providers._PinnedHTTPSConnection",Connection):
