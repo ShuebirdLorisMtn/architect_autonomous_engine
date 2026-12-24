@@ -896,11 +896,18 @@ class CommerceService:
         if intent["status"]=="accepted":
             return intent["result"]
         result=self.action_gateway.execute(project_id,action_name,approval_id,payload)
-        if not isinstance(result,dict) or result.get("status") in (
+        valid_reference = (
+            bool(str(result.get("fulfillment_id") or "").strip())
+            if component=="digital" and isinstance(result,dict)
+            else bool(str(result.get("purchase_order_id") or result.get("id") or "").strip())
+            if component=="physical" and isinstance(result,dict)
+            else False
+        )
+        if (not isinstance(result,dict) or result.get("status") in (
             "failed","error","rejected","not_configured"
-        ):
+        ) or not valid_reference):
             self.repository.reject_fulfillment_intent(project_id,order_id,component)
-            raise RuntimeError("Fulfillment provider did not confirm acceptance")
+            raise RuntimeError("Fulfillment provider response lacked explicit acceptance and a stable fulfillment reference")
         self.repository.complete_fulfillment_intent(project_id,order_id,component,result)
         return result
 
