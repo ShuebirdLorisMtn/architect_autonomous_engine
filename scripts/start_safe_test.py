@@ -8,6 +8,7 @@ The emergency stop remains enabled, so external actions stay blocked.
 from __future__ import annotations
 
 import argparse
+import os
 import secrets
 import tempfile
 from pathlib import Path
@@ -39,6 +40,8 @@ def main() -> int:
     parser.add_argument("--host", default="127.0.0.1",
                         help="Bind address. Keep loopback for local use; only use 0.0.0.0 behind a private authenticated port forward.")
     parser.add_argument("--port", type=int, default=8787)
+    parser.add_argument("--token-file",
+                        help="Write the generated owner token to a private file instead of printing it.")
     args = parser.parse_args()
 
     if not 0 <= args.port <= 65535:
@@ -84,7 +87,15 @@ def main() -> int:
         print("\nTHE ARCHITECT — SAFE INTERACTIVE TEST")
         print("-------------------------------------")
         print(f"Dashboard:     http://127.0.0.1:{actual_port}/")
-        print(f"Owner token:   {owner_token}")
+        if args.token_file:
+            token_path = Path(args.token_file).expanduser().resolve()
+            token_path.parent.mkdir(parents=True, exist_ok=True)
+            descriptor = os.open(token_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(descriptor, "w", encoding="utf-8") as token_stream:
+                token_stream.write(owner_token)
+            print(f"Owner token:   written to {token_path} (permissions 0600)")
+        else:
+            print(f"Owner token:   {owner_token}")
         print(f"Test project:  {project['id']} (13-role planning workspace)")
         print(f"Test lead:     {opportunity['id']} (no evidence; must remain unqualified)")
         print("Model:         OFFLINE fallback only")
