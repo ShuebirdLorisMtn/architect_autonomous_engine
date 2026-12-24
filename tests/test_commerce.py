@@ -225,6 +225,32 @@ class CommerceTests(unittest.TestCase):
             restarted.begin_fulfillment_intent(
                 self.project["id"],self.order["id"],"digital","digital-intent-1",changed)
 
+    def test_provider_timeout_leaves_fulfillment_unresolved_and_prevents_duplicate_dispatch(self):
+        class TimeoutGateway:
+            def __init__(self): self.calls=0
+            def execute(self,project_id,action,approval_id,payload):
+                self.calls+=1
+                raise TimeoutError("provider response timed out after dispatch")
+        gateway=TimeoutGateway()
+        self.service.action_gateway=gateway
+        self.authorize()
+        payment=self.stripe_event("evt-timeout-paid","payment_intent.succeeded",{
+            "metadata":{"project_id":self.project["id"],"order_id":self.order["id"]},
+            "amount_received":5000,"currency":"usd",
+        })
+        self.send_stripe(payment)
+        with self.assertRaises(TimeoutError):
+            self.service.dispatch_fulfillment(
+                self.project["id"],"owner-approval-timeout",self.order["id"],"timeout-key-1")
+        with self.assertRaisesRegex(RuntimeError,"outcome is unresolved"):
+            self.service.dispatch_fulfillment(
+                self.project["id"],"owner-approval-timeout-retry",self.order["id"],"timeout-key-1")
+        self.assertEqual(gateway.calls,1)
+        unresolved=self.service.repository.fulfillment_intents(
+            self.project["id"],unresolved_only=True)
+        self.assertEqual(len(unresolved),1)
+        self.assertEqual(unresolved[0]["component"],"digital")
+
     def test_fulfillment_idempotency_key_cannot_be_reused_for_another_component(self):
         payload={"idempotency_key":"shared-key","approved_cost_amount":0,
                  "approved_cost_currency":"USD"}
