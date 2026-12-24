@@ -106,15 +106,6 @@ class CommerceRepository:
                     UNIQUE(project_id,order_id)
                 );
                 DROP TRIGGER IF EXISTS constrain_digital_fulfillment_update;
-                CREATE TRIGGER constrain_digital_fulfillment_update
-                BEFORE UPDATE ON digital_fulfillments
-                WHEN NEW.id!=OLD.id OR NEW.project_id!=OLD.project_id OR NEW.order_id!=OLD.order_id
-                  OR NEW.asset_id!=OLD.asset_id OR NEW.token_hash!=OLD.token_hash
-                  OR NEW.expires_at!=OLD.expires_at OR NEW.created_at!=OLD.created_at
-                  OR NEW.idempotency_key IS NOT OLD.idempotency_key
-                  OR NEW.request_hash IS NOT OLD.request_hash
-                  OR NEW.downloads_remaining!=OLD.downloads_remaining-1
-                BEGIN SELECT RAISE(ABORT,'Digital fulfillment records only permit one-download decrements'); END;
                 CREATE TRIGGER IF NOT EXISTS prevent_digital_fulfillment_delete
                 BEFORE DELETE ON digital_fulfillments BEGIN SELECT RAISE(ABORT,'Digital fulfillment records are immutable'); END;
                 CREATE TABLE IF NOT EXISTS digital_download_events(
@@ -201,6 +192,17 @@ class CommerceRepository:
                 db.execute("ALTER TABLE digital_fulfillments ADD COLUMN idempotency_key TEXT")
             if "request_hash" not in fulfillment_columns:
                 db.execute("ALTER TABLE digital_fulfillments ADD COLUMN request_hash TEXT")
+            db.execute("""
+                CREATE TRIGGER constrain_digital_fulfillment_update
+                BEFORE UPDATE ON digital_fulfillments
+                WHEN NEW.id!=OLD.id OR NEW.project_id!=OLD.project_id OR NEW.order_id!=OLD.order_id
+                  OR NEW.asset_id!=OLD.asset_id OR NEW.token_hash!=OLD.token_hash
+                  OR NEW.expires_at!=OLD.expires_at OR NEW.created_at!=OLD.created_at
+                  OR NEW.idempotency_key IS NOT OLD.idempotency_key
+                  OR NEW.request_hash IS NOT OLD.request_hash
+                  OR NEW.downloads_remaining!=OLD.downloads_remaining-1
+                BEGIN SELECT RAISE(ABORT,'Digital fulfillment records only permit one-download decrements'); END;
+            """)
 
     def db(self):
         db = sqlite3.connect(self.path, timeout=30)
