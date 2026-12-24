@@ -94,6 +94,8 @@ class ExternalActionIntentTests(unittest.TestCase):
             self.project_id,idempotency_key=self.payload["idempotency_key"])[0]
         self.assertEqual(intent["status"],"dispatching")
         self.assertIsNone(intent["result_hash"])
+        with self.assertRaisesRegex(RuntimeError,"no verified provider lookup contract"):
+            gateway.reconcile(self.project_id,self.payload["idempotency_key"])
         gateway.register("test_external_action",_ReturningAdapter())
         with self.assertRaises(ApprovalRequired):
             gateway.execute(
@@ -132,6 +134,37 @@ class ExternalActionIntentTests(unittest.TestCase):
         stored=self.store.external_action_intents(
             self.project_id,idempotency_key=self.payload["idempotency_key"])[0]
         self.assertEqual(stored["reconciliation_status"],"unverified")
+
+    def test_legacy_external_action_intents_gain_reconciliation_columns(self):
+        import sqlite3
+        legacy_path=Path(self.temp.name)/"legacy-intents.db"
+        connection=sqlite3.connect(legacy_path)
+        connection.executescript("""
+            CREATE TABLE external_action_intents(
+                project_id TEXT NOT NULL,idempotency_key TEXT NOT NULL,
+                action_name TEXT NOT NULL,payload_hash TEXT NOT NULL,approval_id TEXT NOT NULL,
+                status TEXT NOT NULL,result_hash TEXT,provider_resource_ref TEXT,
+                created_at TEXT NOT NULL,updated_at TEXT NOT NULL,
+                PRIMARY KEY(project_id,idempotency_key)
+            );
+            CREATE TRIGGER constrain_external_action_intent_update
+            BEFORE UPDATE ON external_action_intents
+            BEGIN SELECT RAISE(ABORT,'legacy trigger'); END;
+            INSERT INTO external_action_intents VALUES(
+                'legacy-project','legacy-key','legacy-action','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+                'legacy-approval','dispatching',NULL,NULL,'2026-01-01T00:00:00+00:00','2026-01-01T00:00:00+00:00'
+            );
+        """)
+        connection.close()
+        migrated=Store(legacy_path)
+        row=migrated.external_action_intents(
+            "legacy-project",idempotency_key="legacy-key")[0]
+        self.assertEqual(row["reconciliation_status"],"unverified")
+        self.assertIsNone(row["reconciliation_evidence_hash"])
+        with migrated.db() as db:
+            columns={item["name"] for item in db.execute("PRAGMA table_info(external_action_intents)")}
+            self.assertIn("reconciliation_context_json",columns)
+            self.assertIn("reconciled_at",columns)
 
     def test_intent_identity_and_terminal_response_cannot_be_rewritten(self):
         gateway=ActionGateway(self.store)
