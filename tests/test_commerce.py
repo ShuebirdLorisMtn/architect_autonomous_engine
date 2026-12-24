@@ -623,10 +623,16 @@ class CommerceTests(unittest.TestCase):
             "project_id":self.project["id"],"order_id":self.order["id"],
             "idempotency_key":payload["idempotency_key"],"payload_hash":digest,
         }
-        reconciled=provider.reconcile(intent)
-        self.assertEqual(reconciled["status"],"digital_license_issued")
-        self.assertEqual(reconciled["fulfillment_id"],issued["fulfillment_id"])
-        self.assertTrue(reconciled["reconciled"])
+        reconciled=service.reconcile_fulfillment_intent(
+            self.project["id"],self.order["id"],"digital",provider)
+        self.assertEqual(reconciled["status"],"reconciled")
+        self.assertEqual(reconciled["result"]["fulfillment_id"],issued["fulfillment_id"])
+        self.assertIn("/api/digital-download/",reconciled["result"]["download_url"])
+        self.assertEqual(
+            service.repository.get_fulfillment_intent(
+                self.project["id"],self.order["id"],"digital")["status"],
+            "accepted",
+        )
         self.assertTrue(provider.health()["reconciliation"]["supported"])
         with self.assertRaisesRegex(ValueError,"does not exactly match"):
             provider.reconcile(dict(intent,idempotency_key="wrong-key"))
