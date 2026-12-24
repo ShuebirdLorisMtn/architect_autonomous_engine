@@ -629,6 +629,7 @@ class CommerceTests(unittest.TestCase):
         intent=service.repository.get_fulfillment_intent(
             self.project["id"],self.order["id"],"digital")
         self.assertEqual(intent["status"],"dispatching")
+        dispatching_intent=dict(intent)
         reconciled=service.reconcile_fulfillment_intent(
             self.project["id"],self.order["id"],"digital",provider)
         self.assertEqual(reconciled["status"],"reconciled")
@@ -644,12 +645,10 @@ class CommerceTests(unittest.TestCase):
             "accepted",
         )
         self.assertTrue(provider.health()["reconciliation"]["supported"])
-        intent=service.repository.get_fulfillment_intent(
-            self.project["id"],self.order["id"],"digital")
         with self.assertRaisesRegex(ValueError,"does not exactly match"):
-            provider.reconcile(dict(intent,idempotency_key="wrong-key"))
+            provider.reconcile(dict(dispatching_intent,idempotency_key="wrong-key"))
         with self.assertRaisesRegex(ValueError,"does not exactly match"):
-            provider.reconcile(dict(intent,payload_hash="b"*64))
+            provider.reconcile(dict(dispatching_intent,payload_hash="b"*64))
 
     def test_legacy_local_license_without_fingerprint_is_not_reconciled(self):
         import hashlib
