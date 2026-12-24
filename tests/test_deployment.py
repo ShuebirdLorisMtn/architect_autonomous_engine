@@ -92,6 +92,10 @@ class DeploymentTests(unittest.TestCase):
                 "SELECT status FROM deployment_intents WHERE project_id=? AND idempotency_key=?",
                 ("project-1","deploy-1"),
             ).fetchone()["status"],"dispatching")
+        queue=self.service.repository.deployment_intents("project-1")
+        self.assertEqual(len(queue),1)
+        self.assertEqual(queue[0]["status"],"dispatching")
+        self.assertEqual(queue[0]["idempotency_key"],"deploy-1")
 
     def test_deployment_requires_stable_idempotency_key(self):
         payload=self.payload()
