@@ -426,16 +426,19 @@ class CommerceRepository:
 
     def digital_download_token(self, fulfillment_id, secret):
         if not secret or len(str(secret))<32:
-            raise RuntimeError("Digital license signing secret is not configured")
+            raise RuntimeError("Digital download signing secret is not configured")
         with self.db() as db:
             row=db.execute(
-                "SELECT order_id FROM digital_fulfillments WHERE id=?",(fulfillment_id,)
+                "SELECT order_id,token_hash FROM digital_fulfillments WHERE id=?",(fulfillment_id,)
             ).fetchone()
         if not row:
             raise ValueError("Digital fulfillment not found")
-        return hmac.new(
+        token=hmac.new(
             str(secret).encode(),(fulfillment_id+":"+row["order_id"]).encode(),hashlib.sha256
         ).hexdigest()
+        if not hmac.compare_digest(hashlib.sha256(token.encode()).hexdigest(),row["token_hash"]):
+            raise PermissionError("Digital download signing secret does not match the issued license")
+        return token
 
     def resolve_digital_download(self, token, secret, consume=False):
         if not token or len(str(token))!=64 or not secret or len(str(secret))<32:
@@ -993,6 +996,10 @@ class CommerceService:
 
     def reconcile_fulfillment_intent(self, project_id, order_id, component, provider):
         """Resolve a dispatching intent only from the adapter's exact independent lookup."""
+        if component!="digital":
+            raise ValueError("Only local digital fulfillment has an exact reconciliation contract")
+        if len(self.digital_license_secret)<32:
+            raise RuntimeError("Digital license signing secret must be configured before fulfillment recovery")
         intent=self.repository.get_fulfillment_intent(project_id,order_id,component)
         if not intent:
             raise ValueError("Fulfillment intent not found in this project")
