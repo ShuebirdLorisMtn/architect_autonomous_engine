@@ -2,6 +2,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from pathlib import Path
+from urllib.parse import urlparse
 
 from architect.actions import ActionGateway
 from architect.providers import (DeploymentProvider, ProviderNotConfigured, ProviderTransportError,
@@ -68,7 +69,7 @@ class ProviderGatewayTests(unittest.TestCase):
 
         transport=PinnedProviderTransport()
         with patch("architect.providers.SourceVerifier._validate_url",
-                   return_value=("provider.example","/orders",None)), \
+                   return_value=("provider.example","/orders",urlparse("https://provider.example/orders"))), \
              patch("architect.providers.SourceVerifier._resolve_public_ip",
                    return_value="203.0.113.10"), \
              patch("architect.providers._PinnedHTTPSConnection",Connection):
