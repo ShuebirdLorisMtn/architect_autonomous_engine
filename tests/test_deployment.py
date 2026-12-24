@@ -10,9 +10,10 @@ class FakeGateway:
         self.calls = []
         self.store = self
         self.stopped = False
+        self.result = {"deployment_id": "sandbox-deploy-1", "status": "sandbox_accepted"}
     def execute(self, project_id, action, approval_id, payload):
         self.calls.append((project_id, action, approval_id, dict(payload)))
-        return {"deployment_id": "sandbox-deploy-1", "status": "sandbox_accepted"}
+        return dict(self.result)
     def set_emergency_stop(self, enabled, actor="owner"):
         self.stopped = enabled
 
@@ -56,6 +57,19 @@ class DeploymentTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.service.deploy("project-1", "approval-1", payload)
         self.assertEqual(self.gateway.calls, [])
+
+    def test_preview_environment_cannot_fall_through_to_production_deploy(self):
+        payload = self.payload()
+        payload["environment"] = "preview"
+        with self.assertRaisesRegex(ValueError, "staging or production"):
+            self.service.deploy("project-1", "approval-1", payload)
+        self.assertEqual(self.gateway.calls, [])
+
+    def test_explicit_provider_failure_is_not_recorded_as_a_deployment(self):
+        self.gateway.result = {"status": "failed", "message": "provider rejected release"}
+        with self.assertRaisesRegex(RuntimeError, "did not accept"):
+            self.service.deploy("project-1", "approval-1", self.payload())
+        self.assertEqual(self.service.repository.due_health_checks(limit=10), [])
 
     def test_consecutive_health_failures_activate_emergency_stop(self):
         self.service.verifier = FakeVerifier(status=503)
