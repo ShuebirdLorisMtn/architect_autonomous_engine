@@ -59,6 +59,8 @@ class DashboardJavaScriptTests(unittest.TestCase):
         self.assertIn("response was recorded, not independently reconciled", html)
         self.assertIn("/api/external-action-intents/reconcile", html)
         self.assertIn("Verify provider outcome", html)
+        self.assertIn("Open recovered digital download", html)
+        self.assertIn('data-intent-key', html)
         self.assertIn("reconciliation_evidence_hash", html)
         self.assertIn("Bootstrap priority:", html)
         self.assertIn("Every external action passes through ActionGateway", html)
