@@ -1,9 +1,11 @@
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from architect.actions import ActionGateway
-from architect.providers import DeploymentProvider, ProviderNotConfigured, SandboxTransport
+from architect.providers import (DeploymentProvider, ProviderNotConfigured, ProviderTransportError,
+                                 PinnedProviderTransport, SandboxTransport)
 from architect.store import Store
 
 
@@ -46,6 +48,61 @@ class ProviderGatewayTests(unittest.TestCase):
     def test_provider_health_discloses_sandbox_not_live(self):
         self.assertEqual(self.provider.health()["status"], "sandbox")
         self.assertFalse(self.provider.health()["network_enabled"])
+
+
+    def test_empty_success_response_is_not_treated_as_provider_acceptance(self):
+        class Response:
+            status = 204
+            def read(self, limit):
+                return b""
+
+        class Connection:
+            def __init__(self, *args, **kwargs):
+                self.closed = False
+            def request(self, *args, **kwargs):
+                pass
+            def getresponse(self):
+                return Response()
+            def close(self):
+                self.closed = True
+
+        transport=PinnedProviderTransport()
+        with patch("architect.providers.SourceVerifier._validate_url",
+                   return_value=("provider.example","/orders",None)), \
+             patch("architect.providers.SourceVerifier._resolve_public_ip",
+                   return_value="203.0.113.10"), \
+             patch("architect.providers._PinnedHTTPSConnection",Connection):
+            with self.assertRaisesRegex(ProviderTransportError,"empty success response"):
+                transport.request("POST","https://provider.example/orders","token",{
+                    "idempotency_key":"po-204",
+                })
+
+    def test_provider_response_must_be_a_json_object(self):
+        class Response:
+            status = 200
+            def read(self, limit):
+                return b'["accepted","resource-1"]'
+
+        class Connection:
+            def __init__(self, *args, **kwargs):
+                pass
+            def request(self, *args, **kwargs):
+                pass
+            def getresponse(self):
+                return Response()
+            def close(self):
+                pass
+
+        transport=PinnedProviderTransport()
+        with patch("architect.providers.SourceVerifier._validate_url",
+                   return_value=("provider.example","/orders",None)), \
+             patch("architect.providers.SourceVerifier._resolve_public_ip",
+                   return_value="203.0.113.10"), \
+             patch("architect.providers._PinnedHTTPSConnection",Connection):
+            with self.assertRaisesRegex(ProviderTransportError,"JSON object"):
+                transport.request("POST","https://provider.example/orders","token",{
+                    "idempotency_key":"po-array",
+                })
 
 
 if __name__ == "__main__":
