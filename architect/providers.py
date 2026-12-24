@@ -88,10 +88,17 @@ class PinnedProviderTransport:
                 raise ProviderTransportError("Provider response exceeded the permitted size")
             if response.status < 200 or response.status >= 300:
                 raise ProviderTransportError("Provider returned HTTP " + str(response.status))
+            if not raw:
+                raise ProviderTransportError(
+                    "Provider returned an empty success response; explicit acceptance and a resource reference cannot be verified"
+                )
             try:
-                return json.loads(raw.decode("utf-8")) if raw else {"status": "accepted"}
+                result=json.loads(raw.decode("utf-8"))
             except (UnicodeDecodeError, ValueError):
                 raise ProviderTransportError("Provider response was not valid JSON")
+            if not isinstance(result,dict):
+                raise ProviderTransportError("Provider response must be a JSON object with an explicit resource reference")
+            return result
         finally:
             connection.close()
 
