@@ -614,16 +614,23 @@ class CommerceTests(unittest.TestCase):
         self.store.set_emergency_stop(False)
         gateway=ActionGateway(self.store)
         provider=DigitalFulfillmentProvider(service.repository,service.digital_license_secret)
-        gateway.register("fulfill_digital",provider)
+        class LostProviderResponse:
+            key="digital_fulfillment"
+            def execute(self,request_payload):
+                provider.execute(request_payload)
+                raise TimeoutError("simulated provider response loss after local license issuance")
+            def reconciliation_descriptor(self,request_payload):
+                return provider.reconciliation_descriptor(request_payload)
+            def reconciliation_capability(self):
+                return provider.reconciliation_capability()
+            def reconcile(self,intent):
+                return provider.reconcile(intent)
+        gateway.register("fulfill_digital",LostProviderResponse())
+        service.action_gateway=gateway
         approval=self.store.request_action_approval(
             self.project["id"],"fulfill_digital",payload,"recover a simulated lost local response")
         self.store.decide_approval(approval,"approved")
-        class LostResponseGateway:
-            def execute(self,project_id,action_name,approval_id,request_payload):
-                gateway.execute(project_id,action_name,approval_id,request_payload)
-                raise TimeoutError("simulated response loss after local license issuance")
-        service.action_gateway=LostResponseGateway()
-        with self.assertRaisesRegex(TimeoutError,"simulated response loss"):
+        with self.assertRaisesRegex(TimeoutError,"simulated provider response loss"):
             service.dispatch_fulfillment(
                 self.project["id"],approval,self.order["id"],payload["idempotency_key"])
         intent=service.repository.get_fulfillment_intent(
@@ -645,6 +652,14 @@ class CommerceTests(unittest.TestCase):
             "accepted",
         )
         self.assertTrue(provider.health()["reconciliation"]["supported"])
+        gateway_result=gateway.reconcile(self.project["id"],payload["idempotency_key"])
+        self.assertEqual(gateway_result["status"],"reconciled")
+        self.assertEqual(gateway_result["provider"],"digital_fulfillment")
+        self.assertEqual(gateway_result["provider_resource_ref"],issued_id)
+        external_intent=self.store.external_action_intents(
+            self.project["id"],idempotency_key=payload["idempotency_key"])[0]
+        self.assertEqual(external_intent["status"],"dispatching")
+        self.assertEqual(external_intent["reconciliation_status"],"verified")
         with self.assertRaisesRegex(ValueError,"does not exactly match"):
             provider.reconcile(dict(dispatching_intent,idempotency_key="wrong-key"))
         with self.assertRaisesRegex(ValueError,"does not exactly match"):
