@@ -261,24 +261,47 @@ class StripeProvider(ProviderAdapter):
 
 
 class DigitalFulfillmentProvider:
-    """Local license issuer; execution still passes through ActionGateway."""
+    """Local license issuer with exact, read-only reconciliation against its own database."""
     def __init__(self, commerce_repository, signing_secret):
         self.repository=commerce_repository
         self.signing_secret=signing_secret or ""
 
+    def reconciliation_capability(self):
+        return {
+            "supported": True,
+            "status": "local_lookup",
+            "reason": "A license can be independently located by project, order, idempotency key and request fingerprint in the local fulfillment database.",
+            "external_provider": False,
+        }
+
     def health(self):
-        return {"status":"configured" if len(self.signing_secret)>=32 else "not_configured",
-                "provider":"digital_fulfillment","side_effects":"local_license_issuance"}
+        return {
+            "status":"configured" if len(self.signing_secret)>=32 else "not_configured",
+            "provider":"digital_fulfillment",
+            "side_effects":"local_license_issuance",
+            "reconciliation":self.reconciliation_capability(),
+        }
 
     def execute(self, payload):
         if not gateway_execution_active():
             raise PermissionError("Provider side effects must be invoked through ActionGateway")
         if len(self.signing_secret)<32:
             raise RuntimeError("ARCHITECT_DIGITAL_LICENSE_SECRET must contain at least 32 characters")
+        if not isinstance(payload,dict):
+            raise ValueError("Digital fulfillment payload must be an object")
+        request_hash=hashlib.sha256(
+            json.dumps(payload,sort_keys=True,separators=(",",":"),default=str).encode()
+        ).hexdigest()
         return self.repository.issue_digital_fulfillment(
             str(payload.get("project_id") or ""),str(payload.get("order_id") or ""),
-            self.signing_secret
+            self.signing_secret,str(payload.get("idempotency_key") or ""),request_hash
         )
+
+    def reconcile(self, intent):
+        """Return a result only when the exact local license matches the persisted intent."""
+        if not isinstance(intent,dict):
+            raise ValueError("A persisted fulfillment intent is required")
+        return self.repository.reconcile_digital_fulfillment(intent)
 
 
 class SearchIntentProvider(ProviderAdapter):
